@@ -67,7 +67,7 @@ export const NAV: readonly NavSection[] = [
     label: ru.nav.sections.catalog,
     items: [
       { id: 'tracks', label: items.tracks, icon: MusicalNoteIcon, path: '/tracks', op: 'GET /tracks/catalog' },
-      { id: 'releases', label: items.releases, icon: RectangleStackIcon, path: '/releases', op: 'GET /releases' },
+      { id: 'releases', label: items.releases, icon: RectangleStackIcon, path: '/releases', op: 'GET /releases/catalog' },
       { id: 'owners', label: items.owners, icon: UsersIcon, path: '/owners', op: 'GET /owners' },
       { id: 'artists', label: items.artists, icon: UserGroupIcon, path: '/artists', op: 'GET /artists' },
     ],

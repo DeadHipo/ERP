@@ -201,29 +201,37 @@ test('P8: a failed track directory shows the fallback look (the ISRC, «—»), 
   await expect(page.getByTestId('toast')).toHaveCount(0);
 });
 
-test('P7: the list has both UPCs with their net; the search is kept in the URL and opens the release', async ({ page }) => {
+test('P7 (D-273): a page of UPCs found by the UPC; «Заработал» is the net of the money of the page; the panel; the link opens the release', async ({ page }) => {
   await openAs(page, '/releases?q=27111');
   await settled(page);
   await expect(page.getByTestId('field-releases-q')).toHaveValue('27111');
+  const k11 = sc(11, 1);
   for (const [u, net] of [
     [upc(11, 1, 1), '100'],
     [upc(11, 1, 2), '50'],
   ] as const) {
     const row = page.getByTestId(`release-${u}`);
-    await expect(money(row, 'net')).toHaveAttribute('title', net);
-    // D-166: the pseudonyms over the tracks of the UPC, links to P12
-    await expect(row.getByTestId('artist-links')).toHaveText('A-111, P-111');
-    await expect(row.getByTestId(`artist-link-${sc(11, 1).artists.A}`).getByRole('link')).toHaveAttribute('href', `/artists/${sc(11, 1).artists.A}`);
+    await expect(money(row, 'earned')).toHaveAttribute('title', net);
+    // D-166, D-262: the split rows of its tracks (A) and, on a line of their own, the participations (P)
+    const links = row.getByTestId('artist-links');
+    await expect(links.getByTestId(`artist-link-${k11.artists.A}`)).toHaveText('A-111');
+    await expect(links.getByTestId('artist-participants')).toHaveText('P-111');
+    await expect(row.getByTestId(`artist-link-${k11.artists.A}`).getByRole('link')).toHaveAttribute('href', `/artists/${k11.artists.A}`);
+    await expect(row.locator('[data-col="trackCount"]')).not.toHaveText('');
   }
-  // the search finds a release by a pseudonym of its tracks
-  await page.getByTestId('field-releases-q').fill('P-111');
-  await expect(page).toHaveURL(/q=P-111/);
-  await expect(page.getByTestId(`release-${upc(11, 1, 1)}`)).toBeVisible();
-  await expect(page.getByTestId(`release-${upc(11, 1, 2)}`)).toBeVisible();
+  // the search is by the title or the UPC (Р3 of the plan): a UPC narrows the list to it
   await page.getByTestId('field-releases-q').fill(upc(11, 1, 2));
   await expect(page).toHaveURL(new RegExp(`q=${upc(11, 1, 2)}`));
   await expect(page.getByTestId(`release-${upc(11, 1, 1)}`)).toHaveCount(0);
-  await page.getByTestId(`release-${upc(11, 1, 2)}`).getByRole('link', { name: upc(11, 1, 2) }).click();
+  // a row click opens the panel of the release: its money by month, the tracks of the directory
+  await page.getByTestId(`release-${upc(11, 1, 2)}`).locator('[data-col="trackCount"]').click();
+  await expect(page).toHaveURL(new RegExp(`open=${upc(11, 1, 2)}`));
+  const panel = page.getByTestId('preview-panel');
+  await expect(panel.locator(`[data-preview="release:${upc(11, 1, 2)}"]`)).toBeVisible();
+  await expect(panel.getByTestId('preview-totals').locator('[data-col="net"]').getByTestId('money')).toHaveAttribute('title', '50');
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/open=/);
+  await page.getByTestId(`release-${upc(11, 1, 2)}`).getByRole('link', { name: upc(11, 1, 2) }).first().click();
   await expect(page).toHaveURL(new RegExp(`/releases/${upc(11, 1, 2)}$`));
   await settled(page);
   await expect(page.getByTestId('release-upc')).toHaveText(upc(11, 1, 2));

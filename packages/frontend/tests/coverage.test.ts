@@ -44,9 +44,6 @@ describe('operation coverage', () => {
         'POST /releases/:upc/platforms',
         'PATCH /releases/platforms/:id',
         'POST /releases/platforms/:id/remove',
-        // D-271: the releases page moves to them in S4
-        'GET /releases/catalog',
-        'POST /releases/query',
       ].sort(),
     );
     for (const r of refusals) expect(r.reason.length).toBeGreaterThan(15);

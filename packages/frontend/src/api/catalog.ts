@@ -20,6 +20,8 @@ export const catalog = {
   trackBreakdown: (isrc: string, month: string) =>
     call('GET', `/tracks/${id(isrc)}/breakdown/${id(month)}`, { schema: R.trackBreakdownSchema }),
   /** Releases (UPC) with track count and net of the loaded files (N8, no calculation). */
+  /** D-271: one page of the UPCs of the catalog of the releases (no names, no money). */
+  releaseCatalog: (query: z.input<typeof S.releaseCatalogQuery> = {}) => call('GET', '/releases/catalog', { query, schema: R.releaseCatalogPageSchema }),
   releases: (query: z.input<typeof S.releasesQuery> = {}) =>
     call('GET', '/releases', { query, schema: R.releasesSchema }),
   /** One release: its header, tracks and registry rows (N9); no money since D-257 (the money is `masterRows`). */

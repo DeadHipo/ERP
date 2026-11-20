@@ -84,6 +84,8 @@ export const OPERATION_COVERAGE = {
   'GET /tracks/:isrc/explain': { refusal: 'superseded by /tracks/:isrc/money and /breakdown/:month on the screens; kept for API users' },
 
   'GET /releases': { page: 'P7', route: '/releases', note: 'D-172: the registry columns [data-col="registered"], [data-col="trackCount"]' },
+  'GET /releases/catalog': { page: 'P7', route: '/releases', note: 'D-273: the grid of P7 by pages (DataGrid source): the UPCs found, sorted and paged by the server' },
+  'POST /releases/query': { page: 'P7', route: '/releases', note: 'D-273: useReleases (api/queries/releases.ts) through api/releases-loader.ts: release-name-<upc>, the type and date, the pseudonyms, the tracks and the registry row of the shown rows and of the panel' },
   'GET /releases/registry': { page: 'P7', route: '/releases', note: 'D-172: the view «Реестр» (?view=registry, rows registry-<labelId>-<upc>, isrcsInUnits)' },
   'POST /releases/preview': { page: 'P7', route: '/releases', note: 'D-195: action-import-releases → ReleaseImportDialog step 1 (field-releases-file, release-preview-totals, rows release-item-<line>)' },
   'POST /releases/preview/apply': { page: 'P7', route: '/releases', note: 'D-195: ReleaseImportDialog step 2 (release-accept-<upc>, action-releases-apply, release-apply-result)' },
@@ -150,8 +152,6 @@ export const OPERATION_COVERAGE = {
   'POST /releases/:upc/platforms': { refusal: 'D-266: the release metadata has no screen yet; the tab «Мета» of P8 comes with its own step' },
   'PATCH /releases/platforms/:id': { refusal: 'D-266: the release metadata has no screen yet; the tab «Мета» of P8 comes with its own step' },
   'POST /releases/platforms/:id/remove': { refusal: 'D-266: the release metadata has no screen yet; the tab «Мета» of P8 comes with its own step' },
-  'GET /releases/catalog': { refusal: 'D-271: the releases page moves to it in the step S4 of its plan (the grid of UPCs by pages)' },
-  'POST /releases/query': { refusal: 'D-271: the releases page moves to it in the step S4 of its plan (the release directory)' },
   'GET /reconciliation': { refusal: 'superseded by /overview, which returns the same rows with the queue and signal counts (one money call, P1)' },
   'GET /signals': { page: 'P21', route: '/signals/:name', note: 'one call with limit 5000 (the API cap) for the index and the lists; the grids page on the client; the label lists (filesWithoutLabel, statementsWithoutLabel, adsWithoutLabel, adOutsideBook, D-169) in pages/work/signals/label-signals.tsx' },
   'GET /overview': { page: 'P1', route: '/', note: 'also the queue summary of P2' },
