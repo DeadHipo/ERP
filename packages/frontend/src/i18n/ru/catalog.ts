@@ -385,6 +385,26 @@ export const catalog = {
   },
   release: {
     subtitle: 'Чьи деньги этого релиза, трек за треком и месяц за месяцем?',
+    /** D-275: the tabs of P8. */
+    tabs: { money: 'Деньги', meta: 'Мета' },
+    /** D-275: the tab «Мета» of a release (the rest of the strings are those of the track meta). */
+    meta: {
+      title: 'Мета релиза',
+      hint: 'Данные релиза по UPC с площадок: название как есть, артисты, тип, число треков, дата, обложка. На деньги не влияет.',
+      editTitle: 'Мета релиза {upc}',
+      fields: {
+        title: 'Название (как на площадках)',
+        artists: 'Артисты',
+        releaseType: 'Тип',
+        trackCount: 'Треков',
+        releaseDate: 'Дата выхода',
+        coverUrl: 'Обложка (ссылка)',
+        primaryPlatform: 'Откуда значения',
+      },
+      trackCountBad: 'Число треков — целое от 1 до 1000',
+      url: 'Ссылка на релиз',
+      cols: { platform: 'Площадка', link: 'Ссылка', title: 'Название', type: 'Тип', trackCount: 'Треков', date: 'Дата', status: 'Статус', source: 'Источник', actions: 'Действия' },
+    },
     tracks: 'Треки',
     months: 'Месяцы',
     noTracks: 'Треков с деньгами нет.',

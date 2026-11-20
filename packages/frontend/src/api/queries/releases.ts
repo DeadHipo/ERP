@@ -16,6 +16,8 @@ export const releaseKeys = {
   catalog: (q: QueryReleaseCatalog) => ['releases', 'catalog', q.labelId || null, q.q, q.sort, q.dir, q.limit, q.offset] as const,
   /** D-273: the release as it is shown, one cache entry per UPC; `['releases', 'view']` is every one of them. Not a money key. */
   view: (upc: string) => ['releases', 'view', upc] as const,
+  /** D-275: the release meta and its platform entries (a reference read, not money). */
+  meta: (upc: string) => ['releases', 'meta', upc] as const,
 };
 
 /** The request of one page of the catalog of the releases (D-271): the label view, the search, the order, the page. */
@@ -47,6 +49,8 @@ export const releaseQueries = {
     }),
   /** D-273: the release as it is shown, through the batch loader, fresh for ten minutes. */
   view: (upc: string) => queryOptions({ queryKey: releaseKeys.view(upc), queryFn: () => releasesLoader.load(upc), staleTime: RELEASE_VIEW_STALE_MS }),
+  /** D-275: the release meta of P8 «Мета» (open to every user). */
+  meta: (upc: string) => queryOptions({ queryKey: releaseKeys.meta(upc), queryFn: () => api.releases.meta(upc), staleTime: 0 }),
 };
 
 const NO_RELEASE = { release: null, artists: {} } as const;

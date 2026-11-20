@@ -38,12 +38,6 @@ describe('operation coverage', () => {
         'GET /health',
         'GET /reconciliation',
         'GET /tracks/:isrc/explain',
-        // D-266: the release metadata waits for its screen (the tab «Мета» of P8)
-        'GET /releases/:upc/meta',
-        'PATCH /releases/:upc/meta',
-        'POST /releases/:upc/platforms',
-        'PATCH /releases/platforms/:id',
-        'POST /releases/platforms/:id/remove',
       ].sort(),
     );
     for (const r of refusals) expect(r.reason.length).toBeGreaterThan(15);

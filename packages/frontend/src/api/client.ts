@@ -271,6 +271,14 @@ export const releases = {
     call('POST', '/releases/preview/apply', { query: uploadQuery(labelId), body, schema: R.releaseApplySchema }),
   registry: (query: z.input<typeof S.releaseRegistryQuery> = {}) =>
     call('GET', '/releases/registry', { query, schema: R.releaseRegistrySchema }),
+  /** The metadata of a release (D-265, D-266): read by every user, written under the UPC rule. */
+  meta: (upc: string) => call('GET', `/releases/${id(upc)}/meta`, { schema: R.releaseMetaViewSchema }),
+  setMeta: (upc: string, body: z.input<typeof S.releaseMetaBody>) => call('PATCH', `/releases/${id(upc)}/meta`, { body, schema: R.releaseMetaSchema }),
+  addPlatform: (upc: string, body: z.input<typeof S.releasePlatformBody>) =>
+    call('POST', `/releases/${id(upc)}/platforms`, { body, schema: R.releasePlatformSchema }),
+  updatePlatform: (platformId: string, body: z.input<typeof S.releasePlatformPatchBody>) =>
+    call('PATCH', `/releases/platforms/${id(platformId)}`, { body, schema: R.releasePlatformSchema }),
+  removePlatform: (platformId: string) => call('POST', `/releases/platforms/${id(platformId)}/remove`, { schema: R.releasePlatformSchema }),
   /** The release directory of a list of UPCs (D-271, 1 to 1000): a read sent as a POST; asked only through `releases-loader.ts`. */
   query: (upcs: readonly string[]) =>
     call('POST', '/releases/query', { body: { upcs: [...upcs] } satisfies z.input<typeof S.releasesQueryBody>, schema: R.releasesQueryResponseSchema, readOnly: true }),

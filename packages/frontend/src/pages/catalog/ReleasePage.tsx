@@ -7,6 +7,8 @@ import { useTracks } from '../../api/queries/tracks';
 import { useBreadcrumbLabel } from '../../components/breadcrumb-label';
 import { ArtistLinks } from '../../components/ArtistLinks';
 import { Cover } from '../../components/Cover';
+import { CardTabs } from '../../components/EntityCard';
+import { ReleaseMetaTab } from './release/ReleaseMetaTab';
 import { MonthsMoneyBlock } from '../../components/money-blocks/MonthsMoneyBlock';
 import { TracksMoneyBlock } from '../../components/money-blocks/TracksMoneyBlock';
 import { PageHeader } from '../../components/PageHeader';
@@ -86,18 +88,33 @@ export function ReleasePage() {
                 </ul>
               )}
             </section>
-            <section>
-              <h2 className="mb-2 text-sm font-medium">{t.tracks}</h2>
-              {data.tracks.length === 0 ? (
-                <p className="text-sm text-muted">{t.noTracks}</p>
-              ) : (
-                <TracksMoneyBlock prefix="release" query={byTrack} isrcs={isrcs} noUnits="zero" tracks={tracks} />
-              )}
-            </section>
-            <section>
-              <h2 className="mb-2 text-sm font-medium">{t.months}</h2>
-              <MonthsMoneyBlock prefix="release" query={byMonth} />
-            </section>
+            {/* D-275: the money of the release and its meta are two tabs (`?tab=money|meta`) */}
+            <CardTabs
+              defaultTab="money"
+              tabs={[
+                {
+                  id: 'money',
+                  label: t.tabs.money,
+                  content: (
+                    <div className="flex flex-col gap-4">
+                      <section>
+                        <h2 className="mb-2 text-sm font-medium">{t.tracks}</h2>
+                        {data.tracks.length === 0 ? (
+                          <p className="text-sm text-muted">{t.noTracks}</p>
+                        ) : (
+                          <TracksMoneyBlock prefix="release" query={byTrack} isrcs={isrcs} noUnits="zero" tracks={tracks} />
+                        )}
+                      </section>
+                      <section>
+                        <h2 className="mb-2 text-sm font-medium">{t.months}</h2>
+                        <MonthsMoneyBlock prefix="release" query={byMonth} />
+                      </section>
+                    </div>
+                  ),
+                },
+                { id: 'meta', label: t.tabs.meta, content: <ReleaseMetaTab upc={upc} /> },
+              ]}
+            />
           </div>
         )}
       </QueryView>
