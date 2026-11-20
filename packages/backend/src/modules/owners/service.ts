@@ -1,7 +1,8 @@
 import { CONTRACT_DOCUMENT_KINDS, DOCUMENT_KINDS, type DocumentKind } from '@erp/shared/document-kinds';
+import { RELEASE_TYPES } from '@erp/shared/release-types';
 import { TRACK_PLATFORMS, TRACK_PLATFORM_STATUSES, type TrackPlatformStatus } from '@erp/shared/track-platforms';
 import { ConflictError, NotFoundError, RuleViolationError, ValidationError } from '../../shared/errors';
-import { assertIsrc, newId, normalizeIsrc, normalizeName, normalizeUpc } from '../../shared/identifiers';
+import { assertIsrc, assertUpc, newId, normalizeIsrc, normalizeName, normalizeUpc } from '../../shared/identifiers';
 import { assertDate, nowIso } from '../../shared/dates';
 import type { Db } from '../../shared/pg-db';
 import type { OrgScope } from '../../shared/org-scope';
@@ -16,6 +17,8 @@ import type {
   TrackLabelRow,
   TrackMetaRow,
   TrackPlatformRow,
+  ReleaseMetaRow,
+  ReleasePlatformRow,
   TrackRow,
 } from './repository';
 import { createOwnersRepository } from './repository';
@@ -287,6 +290,37 @@ export interface TrackPlatformInput {
 export type TrackMetaView = Omit<TrackMetaRow, never>;
 export type TrackPlatformView = Omit<TrackPlatformRow, never>;
 
+// ---- the metadata of a release (D-265): shapes only; who may write is the facade's ----
+
+/** The editable fields of the metadata of a UPC; a field sent as null clears it, a field left out keeps its value. */
+export interface ReleaseMetaInput {
+  title?: string | null;
+  artists?: string | null;
+  releaseType?: string | null;
+  trackCount?: number | null;
+  releaseDate?: string | null;
+  coverUrl?: string | null;
+  primaryPlatform?: string | null;
+}
+
+/** A platform entry of a release: what was found on one platform for a UPC (`source` tells the loader's own). */
+export interface ReleasePlatformInput {
+  platform: string;
+  platformId?: string | null;
+  url?: string | null;
+  title?: string | null;
+  artists?: string | null;
+  releaseType?: string | null;
+  trackCount?: number | null;
+  releaseDate?: string | null;
+  coverUrl?: string | null;
+  status?: string;
+  source?: string;
+}
+
+export type ReleaseMetaRecord = Omit<ReleaseMetaRow, never>;
+export type ReleasePlatformRecord = Omit<ReleasePlatformRow, never>;
+
 const text = (v: string | null | undefined): string | null => {
   const t = typeof v === 'string' ? v.trim() : '';
   return t === '' ? null : t;
@@ -308,6 +342,18 @@ function platformOf(v: string | null | undefined, field = 'platform'): string | 
   if (!(TRACK_PLATFORMS as readonly string[]).includes(t))
     throw new ValidationError(`Unknown platform "${t}"`, { field, platforms: TRACK_PLATFORMS }, 'unknown_platform');
   return t;
+}
+function releaseTypeOf(v: string | null | undefined): string | null {
+  const t = text(v);
+  if (t === null) return null;
+  if (!(RELEASE_TYPES as readonly string[]).includes(t))
+    throw new ValidationError(`Unknown release type "${t}"`, { field: 'releaseType', releaseTypes: RELEASE_TYPES }, 'unknown_release_type');
+  return t;
+}
+function trackCountOf(v: number | null | undefined): number | null {
+  if (v === null || v === undefined) return null;
+  if (!Number.isInteger(v) || v <= 0) throw new ValidationError('The track count is a whole number above 0', { field: 'trackCount' });
+  return v;
 }
 function statusOf(v: string | undefined): TrackPlatformStatus {
   const t = v ?? 'found';
@@ -1228,6 +1274,105 @@ export function createOwnersService(db: Db, org: OrgScope) {
       async removePlatform(id: string): Promise<TrackPlatformView> {
         const cur = await this.platform(id);
         await repo.transaction(() => repo.trackMeta.removePlatform(id));
+        return cur;
+      },
+    },
+    /** The metadata of releases (D-265): one row per UPC (no history) and the platform entries (1 : N). */
+    releaseMeta: {
+      async of(upcs: string[]): Promise<ReleaseMetaRecord[]> {
+        return repo.releaseMeta.of(upcs.map(assertUpc));
+      },
+      async get(upcRaw: string): Promise<{ meta: ReleaseMetaRecord | null; platforms: ReleasePlatformRecord[] }> {
+        const upc = assertUpc(upcRaw);
+        const [rows, platforms] = await Promise.all([repo.releaseMeta.of([upc]), repo.releaseMeta.platforms([upc])]);
+        return { meta: rows[0] ?? null, platforms };
+      },
+      /** Sets the fields sent (null clears one, a field left out keeps its value); the row is created when missing. */
+      async set(upcRaw: string, input: ReleaseMetaInput, by: string): Promise<ReleaseMetaRecord> {
+        const upc = assertUpc(upcRaw);
+        const has = (k: keyof ReleaseMetaInput) => Object.prototype.hasOwnProperty.call(input, k) && input[k] !== undefined;
+        return repo.transaction(async () => {
+          const cur = (await repo.releaseMeta.of([upc]))[0];
+          const row = {
+            upc,
+            title: has('title') ? text(input.title) : (cur?.title ?? null),
+            artists: has('artists') ? text(input.artists) : (cur?.artists ?? null),
+            releaseType: has('releaseType') ? releaseTypeOf(input.releaseType) : (cur?.releaseType ?? null),
+            trackCount: has('trackCount') ? trackCountOf(input.trackCount) : (cur?.trackCount ?? null),
+            releaseDate: has('releaseDate') ? (input.releaseDate ? assertDate(input.releaseDate) : null) : (cur?.releaseDate ?? null),
+            coverUrl: has('coverUrl') ? httpUrl(input.coverUrl, 'coverUrl') : (cur?.coverUrl ?? null),
+            primaryPlatform: has('primaryPlatform') ? platformOf(input.primaryPlatform, 'primaryPlatform') : (cur?.primaryPlatform ?? null),
+            updatedAt: nowIso(),
+            updatedBy: by,
+          };
+          await repo.releaseMeta.put(row);
+          return (await repo.releaseMeta.of([upc]))[0] as ReleaseMetaRecord;
+        });
+      },
+      async platform(id: string): Promise<ReleasePlatformRecord> {
+        const row = await repo.releaseMeta.platform(id);
+        if (!row) throw new NotFoundError('Platform entry', id);
+        return row;
+      },
+      /** A new platform entry; the same platform and platform id twice on one UPC is `409 platform_taken`. */
+      async addPlatform(upcRaw: string, input: ReleasePlatformInput, by: string): Promise<ReleasePlatformRecord> {
+        const upc = assertUpc(upcRaw);
+        const id = newId();
+        await repo
+          .transaction(() =>
+            repo.releaseMeta.insertPlatform({
+              id,
+              upc,
+              platform: platformOf(input.platform) as string,
+              platformId: text(input.platformId),
+              url: httpUrl(input.url, 'url'),
+              title: text(input.title),
+              artists: text(input.artists),
+              releaseType: releaseTypeOf(input.releaseType),
+              trackCount: trackCountOf(input.trackCount),
+              releaseDate: input.releaseDate ? assertDate(input.releaseDate) : null,
+              coverUrl: httpUrl(input.coverUrl, 'coverUrl'),
+              status: statusOf(input.status),
+              source: text(input.source) ?? 'manual',
+              updatedAt: nowIso(),
+              updatedBy: by,
+            }),
+          )
+          .catch((e: unknown) => {
+            if (isUnique(e)) throw new ConflictError('This platform entry of the UPC exists already', 'platform_taken', { upc, platform: input.platform, platformId: input.platformId ?? null });
+            throw e;
+          });
+        return this.platform(id);
+      },
+      /** Changes the fields sent of a platform entry (null clears one); the UPC never changes. */
+      async updatePlatform(id: string, input: Partial<ReleasePlatformInput>, by: string): Promise<ReleasePlatformRecord> {
+        const cur = await this.platform(id);
+        const has = (k: keyof ReleasePlatformInput) => Object.prototype.hasOwnProperty.call(input, k) && input[k] !== undefined;
+        const patch = {
+          ...(has('platform') ? { platform: platformOf(input.platform) as string } : {}),
+          ...(has('platformId') ? { platformId: text(input.platformId) } : {}),
+          ...(has('url') ? { url: httpUrl(input.url, 'url') } : {}),
+          ...(has('title') ? { title: text(input.title) } : {}),
+          ...(has('artists') ? { artists: text(input.artists) } : {}),
+          ...(has('releaseType') ? { releaseType: releaseTypeOf(input.releaseType) } : {}),
+          ...(has('trackCount') ? { trackCount: trackCountOf(input.trackCount) } : {}),
+          ...(has('releaseDate') ? { releaseDate: input.releaseDate ? assertDate(input.releaseDate) : null } : {}),
+          ...(has('coverUrl') ? { coverUrl: httpUrl(input.coverUrl, 'coverUrl') } : {}),
+          ...(has('status') ? { status: statusOf(input.status) } : {}),
+          ...(has('source') ? { source: text(input.source) ?? 'manual' } : {}),
+          updatedAt: nowIso(),
+          updatedBy: by,
+        };
+        await repo.transaction(() => repo.releaseMeta.updatePlatform(cur.id, patch)).catch((e: unknown) => {
+          if (isUnique(e)) throw new ConflictError('This platform entry of the UPC exists already', 'platform_taken', { upc: cur.upc });
+          throw e;
+        });
+        return this.platform(id);
+      },
+      /** Removes a platform entry (no history, D-265). */
+      async removePlatform(id: string): Promise<ReleasePlatformRecord> {
+        const cur = await this.platform(id);
+        await repo.transaction(() => repo.releaseMeta.removePlatform(id));
         return cur;
       },
     },

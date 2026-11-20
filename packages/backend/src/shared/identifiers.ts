@@ -21,6 +21,16 @@ export function normalizeUpc(raw: string | null | undefined): string {
 }
 
 /**
+ * A UPC/EAN as a key (D-265): digits only after `normalizeUpc`, 11 to 14 of them (the catalog holds UPC-A with its
+ * leading zero dropped, 11 digits). Unlike `normalizeUpc`, it refuses anything else instead of returning ''.
+ */
+export function assertUpc(raw: string): string {
+  const upc = normalizeUpc(raw);
+  if (!/^\d{11,14}$/.test(upc) || upc.length !== (raw ?? '').trim().length) throw new ValidationError(`Invalid UPC "${raw}"`);
+  return upc;
+}
+
+/**
  * Name key used only for operator hints (possible duplicates) and for publishing writer aliases.
  * Never used to decide who gets master money.
  */

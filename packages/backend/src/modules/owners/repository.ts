@@ -9,6 +9,8 @@ import {
   merges,
   ownerAliases,
   owners,
+  releaseMeta,
+  releasePlatforms,
   releases,
   trackLabels,
   trackMeta,
@@ -28,6 +30,8 @@ export type TrackLabelRow = OrgFree<typeof trackLabels.$inferSelect>;
 export type ReleaseRow = OrgFree<typeof releases.$inferSelect>;
 export type TrackMetaRow = OrgFree<typeof trackMeta.$inferSelect>;
 export type TrackPlatformRow = OrgFree<typeof trackPlatforms.$inferSelect>;
+export type ReleaseMetaRow = OrgFree<typeof releaseMeta.$inferSelect>;
+export type ReleasePlatformRow = OrgFree<typeof releasePlatforms.$inferSelect>;
 
 /** `col = ANY($1)` with the whole list as one array parameter (no parameter-count limit for long lists). */
 const anyOf = (col: AnyColumn, ids: string[]): SQL => sql`${col} = any(${sql.param(ids)}::text[])`;
@@ -59,6 +63,8 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
     releases: orgFree(releases),
     trackMeta: orgFree(trackMeta),
     trackPlatforms: orgFree(trackPlatforms),
+    releaseMeta: orgFree(releaseMeta),
+    releasePlatforms: orgFree(releasePlatforms),
   };
   return {
     transaction: <T>(fn: () => Promise<T>): Promise<T> => db.transaction(fn),
@@ -392,6 +398,41 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
       },
       removePlatform: async (id: string) => {
         await orm().delete(trackPlatforms).where(orgWhere(org, trackPlatforms, eq(trackPlatforms.id, id)));
+      },
+    },
+    /** The metadata of releases (D-265): one row per UPC and the platform entries. */
+    releaseMeta: {
+      of: (upcs: string[]): Promise<ReleaseMetaRow[]> =>
+        upcs.length === 0 ? Promise.resolve([]) : orm().select(C.releaseMeta).from(releaseMeta).where(orgWhere(org, releaseMeta, anyOf(releaseMeta.upc, upcs))),
+      /** Inserts the row of the UPC or replaces it whole (no history). */
+      put: async (row: OrgFree<typeof releaseMeta.$inferInsert>) => {
+        const patch = { ...row } as Partial<typeof row>;
+        delete patch.upc;
+        const updated = await orm()
+          .update(releaseMeta)
+          .set(patch)
+          .where(orgWhere(org, releaseMeta, eq(releaseMeta.upc, row.upc)))
+          .returning({ upc: releaseMeta.upc });
+        if (updated.length === 0) await orm().insert(releaseMeta).values(orgRow(org, row));
+      },
+      platforms: (upcs: string[]): Promise<ReleasePlatformRow[]> =>
+        upcs.length === 0
+          ? Promise.resolve([])
+          : orm()
+              .select(C.releasePlatforms)
+              .from(releasePlatforms)
+              .where(orgWhere(org, releasePlatforms, anyOf(releasePlatforms.upc, upcs)))
+              .orderBy(asc(releasePlatforms.platform), asc(releasePlatforms.updatedAt)),
+      platform: async (id: string): Promise<ReleasePlatformRow | undefined> =>
+        (await orm().select(C.releasePlatforms).from(releasePlatforms).where(orgWhere(org, releasePlatforms, eq(releasePlatforms.id, id))))[0],
+      insertPlatform: async (row: OrgFree<typeof releasePlatforms.$inferInsert>) => {
+        await orm().insert(releasePlatforms).values(orgRow(org, row));
+      },
+      updatePlatform: async (id: string, patch: Partial<OrgFree<typeof releasePlatforms.$inferInsert>>) => {
+        await orm().update(releasePlatforms).set(patch).where(orgWhere(org, releasePlatforms, eq(releasePlatforms.id, id)));
+      },
+      removePlatform: async (id: string) => {
+        await orm().delete(releasePlatforms).where(orgWhere(org, releasePlatforms, eq(releasePlatforms.id, id)));
       },
     },
     releases: {

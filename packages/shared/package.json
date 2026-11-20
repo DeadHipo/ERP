@@ -16,6 +16,7 @@
     "./mcp-connection": "./src/mcp-connection.ts",
     "./track-platforms": "./src/track-platforms.ts",
     "./track-title": "./src/track-title.ts",
+    "./release-types": "./src/release-types.ts",
     "./isrc": "./src/isrc.ts"
   },
   "dependencies": {

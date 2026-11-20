@@ -184,3 +184,45 @@ export const trackPlatforms = s.table('track_platforms', {
   updatedAt: isoTimestamp('updated_at').notNull(),
   updatedBy: text('updated_by').notNull(),
 });
+
+/**
+ * The metadata of a release (D-265, 0040): one row per UPC, what the screens show; the title as the platform gives it
+ * (no version cut off); no history. Navigation only: the calculation never reads it.
+ */
+export const releaseMeta = s.table(
+  'release_meta',
+  {
+    orgId: text('org_id').notNull(),
+    upc: text('upc').notNull(),
+    title: text('title'),
+    artists: text('artists'),
+    releaseType: text('release_type'),
+    trackCount: integer('track_count'),
+    releaseDate: date('release_date', { mode: 'string' }),
+    coverUrl: text('cover_url'),
+    primaryPlatform: text('primary_platform'),
+    updatedAt: isoTimestamp('updated_at').notNull(),
+    updatedBy: text('updated_by').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.upc] })],
+);
+
+/** What was found on each platform for a release (D-265, 0040): 1 : N, unique by (upc, platform, platform id). */
+export const releasePlatforms = s.table('release_platforms', {
+  orgId: text('org_id').notNull(),
+  id: text('id').primaryKey(),
+  upc: text('upc').notNull(),
+  platform: text('platform').notNull(),
+  platformId: text('platform_id'),
+  url: text('url'),
+  title: text('title'),
+  artists: text('artists'),
+  releaseType: text('release_type'),
+  trackCount: integer('track_count'),
+  releaseDate: date('release_date', { mode: 'string' }),
+  coverUrl: text('cover_url'),
+  status: text('status', { enum: ['found', 'not_found', 'error'] }).notNull(),
+  source: text('source').notNull(),
+  updatedAt: isoTimestamp('updated_at').notNull(),
+  updatedBy: text('updated_by').notNull(),
+});
