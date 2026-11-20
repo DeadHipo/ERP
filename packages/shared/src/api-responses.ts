@@ -1758,6 +1758,14 @@ export const trackCatalogPageSchema = z.object({
   offset: z.number().int().describe('The ISRCs skipped before this page'),
 });
 export type TrackCatalogPage = z.infer<typeof trackCatalogPageSchema>;
+
+/** `GET /releases/catalog` (D-271): one page of UPCs. */
+export const releaseCatalogPageSchema = z.object({
+  upcs: z.array(z.string()).describe('D-271: the UPCs of the page, in the order asked'),
+  total: z.number().int().describe('D-271: UPCs of the whole list after the search, before limit and offset'),
+  limit: z.number().int().describe('D-271: the size of this page (default 50, at most 500)'),
+  offset: z.number().int().describe('D-271: the UPCs skipped before this page'),
+});
 export type TrackCatalogItem = z.infer<typeof trackCatalogItemSchema>;
 export type TrackSummaryItem = z.infer<typeof trackSummaryItemSchema>;
 

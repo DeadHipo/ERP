@@ -478,6 +478,21 @@ export const trackCatalogQuery = labelQuery.extend({
   dir: z.enum(['asc', 'desc']).optional().describe('D-262: the direction of the order (default asc); a track without a title stays last'),
 });
 
+/** `GET /releases/catalog` (D-271): one page of the UPCs of the catalog of the releases. */
+export const releaseCatalogQuery = labelQuery.extend({
+  ...pageQuery.shape,
+  q: z.string().max(200).optional().describe('D-271: text to find (any case) in the shown title of the release or in the UPC (spaces and dashes ignored)'),
+  sort: z
+    .enum(['upc', 'title', 'date'])
+    .optional()
+    .describe('D-271: the order: by UPC (default), by the shown title (`displayReleaseTitleOf`) or by the release date (the meta, else the registry row); no title or date last'),
+  dir: z.enum(['asc', 'desc']).optional().describe('D-271: the direction of the order (default asc); no title or date stays last'),
+});
+/** `POST /releases/query` (D-271): the UPCs whose directory is asked; a read, sent as a POST for the length of the list. */
+export const releasesQueryBody = z.object({
+  upcs: z.array(z.string().max(32)).min(1).max(1000).describe('The UPCs to describe, 1 to 1000 (11 to 14 digits; a repeated one counts once)'),
+});
+
 export const releasesQuery = z.object({ q: z.string().optional().describe('Text to find in the title, the artist or the UPC'), ...pageQuery.shape, ...labelQuery.shape });
 export const releaseQuery = labelQuery;
 

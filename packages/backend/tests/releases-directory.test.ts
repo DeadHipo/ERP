@@ -131,6 +131,34 @@ describe('the release directory of the facade (D-270)', () => {
   });
 });
 
+describe('the catalog of the releases (D-271)', () => {
+  it('the set: under a label its files, its registry and the catalog rows of its ISRCs; under «Все» everything', async () => {
+    const { f, A, B } = await world();
+    const all = await f.releaseCatalogPage({});
+    expect([...all.upcs].sort()).toEqual([UA, UB, US, UR, UM, UC].sort());
+    expect(all).toMatchObject({ total: 6, limit: 50, offset: 0 });
+    expect([...(await f.releaseCatalogPage({ label: A })).upcs].sort()).toEqual([UA, US].sort());
+    expect([...(await f.releaseCatalogPage({ label: B })).upcs].sort()).toEqual([UB, US, UR, UM].sort());
+    await expect(f.releaseCatalogPage({ label: 'no-such-label' })).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('search by the shown title or the UPC; sort by title and date with the empty ones last; pages', async () => {
+    const { f } = await world();
+    expect((await f.releaseCatalogPage({ q: 'shared' })).upcs).toEqual([US]);
+    expect((await f.releaseCatalogPage({ q: '2000-0000-00004' })).upcs).toEqual([UR]);
+    expect((await f.releaseCatalogPage({ q: 'meta m' })).upcs).toEqual([UM]);
+    const byTitle = (await f.releaseCatalogPage({ sort: 'title' })).upcs;
+    expect(byTitle).toEqual([UM, UA, UR, UB, US, UC]);
+    expect((await f.releaseCatalogPage({ sort: 'title', dir: 'desc' })).upcs).toEqual([US, UB, UR, UA, UM, UC]);
+    expect((await f.releaseCatalogPage({ sort: 'date' })).upcs).toEqual([UA, UR, UB, US, UM, UC]);
+    expect((await f.releaseCatalogPage({ sort: 'upc', limit: 2, offset: 1 })).upcs).toEqual([UB, US]);
+    // the title the catalog sorts by is the one the directory gives the screen
+    const dir = (await f.releasesOf(byTitle)).releases;
+    const shown = byTitle.map((u) => (dir[u] ? displayReleaseTitleOf(dir[u], null) : null));
+    expect(shown).toEqual(['Meta M', 'Registry A', 'Registry R of B', 'Release B', 'Shared A', null]);
+  });
+});
+
 describe('the shared helpers of a release (D-270)', () => {
   it('displayReleaseTitleOf: the meta, the registry row of the page label (else the first), the report; empty or the UPC is no title', () => {
     const reg = [

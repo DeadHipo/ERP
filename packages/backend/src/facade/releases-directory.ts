@@ -1,4 +1,5 @@
 import type { ArtistView, ReleaseEntry, ReleaseMetaView } from '@erp/shared/api-responses';
+import { displayReleaseTitleOf, pageRegistryRow } from '@erp/shared/release-title';
 import { assertUpc } from '../shared/identifiers';
 import type { FacadeContext } from './context';
 import type { ReleaseMetaRecord } from '../modules/owners';
@@ -20,6 +21,11 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The pair keys `isrc|upc` in the order of the rule: the album line (`|upc`, no ISRC) first, then by key. */
 const pairOrder = (a: string, b: string) => (a.startsWith('|') === b.startsWith('|') ? cmp(a, b) : a.startsWith('|') ? -1 : 1);
+
+/** The page of the catalog of the releases (D-271): 50 rows by default, at most 500 (the request schema). */
+const CATALOG_PAGE = 50;
+const TITLE_ORDER = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
+const WELL_FORMED = /^\d{11,14}$/;
 
 /** The labels whose files a viewer reads (`undefined` = every loaded file). */
 const filesOf = (viewer: Viewer) => (viewer.kind === 'all' ? {} : { labelIds: [...viewer.labelIds] });
@@ -64,6 +70,70 @@ export function releaseMetaViewOf(r: ReleaseMetaRecord): ReleaseMetaView {
 export function releasesDirectoryApi(ctx: FacadeContext) {
   const { owners, splits, labels, db } = ctx;
   return {
+    /**
+     * One page of the UPCs of the catalog of the releases (D-271): under a label the UPCs of the report pairs of its
+     * files (the album lines too), of its registry rows and of the catalog rows (`owners.tracks`) whose ISRC is in its
+     * files; under «Все» the same over every file, every registry row and every catalog row (a file without a label
+     * counts only there). `q` (any case) is found in the shown title (`displayReleaseTitleOf`: the release meta, the
+     * registry row of the page's label, the report title of the viewer's files) or in the UPC (spaces and dashes
+     * ignored). `sort`: `upc` (default), `title` (Russian order; no title last either way), `date` (the meta's, else the
+     * registry row's, no date last either way); ties by the UPC. No money, no calculation; the names of the rows come
+     * from `releasesOf`, the money from `masterRows`.
+     */
+    async releaseCatalogPage(
+      f: { label?: string; q?: string; sort?: 'upc' | 'title' | 'date'; dir?: 'asc' | 'desc'; limit?: number; offset?: number },
+      viewer: Viewer = ALL_VIEWER,
+    ) {
+      const labelId = f.label;
+      if (labelId !== undefined) await labels.getLabel(labelId); // 404 for an unknown label
+      const setPairs = await ctx.sources.pairAttributes(labelId !== undefined ? { labelIds: [labelId] } : {});
+      const { titles } = await releaseReportTitles(ctx, viewer);
+      const read = await db.snapshot(async () => ({
+        registry: await owners.releases.list(labelId !== undefined ? { labelId } : {}),
+        trackRows: await owners.listTracks(),
+      }));
+      const fileIsrcs = new Set<string>();
+      const set = new Set<string>();
+      for (const k of setPairs.keys()) {
+        const [isrc, upc] = k.split('|') as [string, string];
+        if (upc !== '') set.add(upc);
+        if (isrc !== '') fileIsrcs.add(isrc);
+      }
+      for (const r of read.registry) if (r.upc !== '') set.add(r.upc);
+      for (const t of read.trackRows) if (t.upc && t.isrc && (labelId === undefined || fileIsrcs.has(t.isrc))) set.add(t.upc);
+      const upcs = [...set];
+      const metaOf = new Map((await owners.releaseMeta.of(upcs.filter((u) => WELL_FORMED.test(u)))).map((m) => [m.upc, m]));
+      // the registry rows the title may read: those of the labels the viewer sees, the last updated first
+      const rowsOf = new Map<string, typeof read.registry>();
+      for (const r of [...read.registry].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || cmp(a.labelId, b.labelId)))
+        if (viewerSees(viewer, r.labelId)) (rowsOf.get(r.upc) ?? rowsOf.set(r.upc, []).get(r.upc))?.push(r);
+      const page = labelId ?? null;
+      const shown = new Map<string, { title: string | null; date: string | null }>();
+      for (const upc of upcs) {
+        const m = metaOf.get(upc);
+        const rows = rowsOf.get(upc) ?? [];
+        const title = displayReleaseTitleOf({ upc, meta: m ? { title: m.title } : null, reportTitle: titles.get(upc)?.title ?? null, registry: rows }, page);
+        const row = pageRegistryRow(rows, page);
+        const date = m?.releaseDate ?? (row?.releasedAt ? row.releasedAt.slice(0, 10) : null);
+        shown.set(upc, { title, date });
+      }
+      const needle = (f.q ?? '').trim().toLocaleLowerCase('ru');
+      const digits = needle.replace(/[-\s]/g, '');
+      const found =
+        needle === ''
+          ? upcs
+          : upcs.filter((u) => (digits !== '' && u.includes(digits)) || (shown.get(u)?.title ?? '').toLocaleLowerCase('ru').includes(needle));
+      const sign = f.dir === 'desc' ? -1 : 1;
+      const lastIfNull = (a: string | null, b: string | null, order: (x: string, y: string) => number) =>
+        a === null || b === null ? (a === b ? 0 : a === null ? 1 : -1) : sign * order(a, b);
+      if (f.sort === 'title') found.sort((a, b) => lastIfNull(shown.get(a)?.title ?? null, shown.get(b)?.title ?? null, (x, y) => TITLE_ORDER.compare(x, y)) || cmp(a, b));
+      else if (f.sort === 'date') found.sort((a, b) => lastIfNull(shown.get(a)?.date ?? null, shown.get(b)?.date ?? null, cmp) || cmp(a, b));
+      else found.sort((a, b) => sign * cmp(a, b));
+      const limit = f.limit ?? CATALOG_PAGE;
+      const offset = f.offset ?? 0;
+      return { upcs: found.slice(offset, offset + limit), total: found.length, limit, offset };
+    },
+
     /**
      * The release directory of some UPCs (D-270): `releases` by UPC and the `artists` (by pseudonym id) they name. No
      * money.

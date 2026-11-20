@@ -111,6 +111,9 @@ export function aggregatesRouter(facade: Facade, opts: { tmpDir: string }) {
     const body = parse(S.releaseApplyBody, req.body);
     res.status(201).json(await facade.applyReleases({ labelId: q.label, changes: body.changes }, viewerOf(res)));
   });
+  // the catalog and the directory of the releases (D-271): navigation, not money
+  r.get('/releases/catalog', async (req, res) => res.json(await facade.releaseCatalogPage(parse(S.releaseCatalogQuery, req.query), viewerOf(res))));
+  r.post('/releases/query', async (req, res) => res.json(await facade.releasesOf(parse(S.releasesQueryBody, req.body).upcs, viewerOf(res))));
   r.get('/releases/:upc', async (req, res) =>
     res.json(await facade.release(param(req, 'upc'), parse(S.releaseQuery, req.query).label)),
   );

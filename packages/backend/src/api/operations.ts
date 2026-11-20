@@ -618,6 +618,30 @@ const operations: ApiOperation[] = [
     response: R.trackCatalogPageSchema,
   },
   {
+    method: 'get',
+    path: '/releases/catalog',
+    access: 'org',
+    ability: { action: 'read', subject: 'releases', scope: 'label' },
+    tag: 'releases',
+    summary:
+      'One page of the UPCs of the catalog of the releases (D-271): under a label the UPCs of its files, its registry rows and the catalog rows of its ISRCs; under «Все» every one; found by `q` in the shown title or the UPC; sorted by UPC, shown title or release date; always paged (50 by default, at most 500). Only the UPCs: their names come from POST /releases/query, their money from POST /money/master/query. No money, no calculation',
+    query: S.releaseCatalogQuery,
+    response: R.releaseCatalogPageSchema,
+  },
+  {
+    method: 'post',
+    path: '/releases/query',
+    access: 'org',
+    ability: { action: 'read', subject: 'releases', scope: 'record' },
+    readOnly: true,
+    tag: 'releases',
+    summary:
+      "The release directory (D-271), a read sent as a POST (D-246): by UPC the release meta (open to all), the titles of the registry and of the reports, its tracks and pseudonyms and the registry rows of the labels the user sees; another book's UPC is absent unless it has a release meta (then only that). No money",
+    body: S.releasesQueryBody,
+    response: R.releasesQueryResponseSchema,
+    errors: ['400 validation_error: not a UPC (11 to 14 digits), or more than 1000'],
+  },
+  {
     method: 'post',
     path: '/tracks/query',
     access: 'org',

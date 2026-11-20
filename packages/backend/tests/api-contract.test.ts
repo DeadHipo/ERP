@@ -689,6 +689,11 @@ const OPERATOR = 'contract-test';
     await call('get', '/releases/registry', { query: { q: 'r-1' } });
     await call('get', '/tracks/summary', { query: { isrcs: `${I1},${I2}` } });
     // D-262: one page of ISRCs; a pseudonym of a split row finds its ISRC (the split row of a1)
+    // the catalog and the directory of the releases (D-271): a page of UPCs, then their entries; no audit row for the read
+    const releasePage = await call('get', '/releases/catalog', { query: { q: '', sort: 'title', dir: 'asc', limit: '100', offset: '0' } });
+    expect(releasePage.upcs).toContain(UPC);
+    const releaseDir = await call('post', '/releases/query', { body: { upcs: [UPC, UPC] } });
+    expect(Object.keys(releaseDir.releases)).toEqual([UPC]);
     const catalogPage = await call('get', '/tracks/catalog', { query: { q: 'synth one', sort: 'title', dir: 'desc', limit: '100', offset: '0' } });
     expect(catalogPage).toMatchObject({ limit: 100, offset: 0 });
     expect(catalogPage.isrcs).toContain(I1);
