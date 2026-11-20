@@ -500,7 +500,6 @@ export const releasesQueryBody = z.object({
   upcs: z.array(z.string().max(32)).min(1).max(1000).describe('The UPCs to describe, 1 to 1000 (11 to 14 digits; a repeated one counts once)'),
 });
 
-export const releasesQuery = z.object({ q: z.string().optional().describe('Text to find in the title, the artist or the UPC'), ...pageQuery.shape, ...labelQuery.shape });
 export const releaseQuery = labelQuery;
 
 // ---- advertising expenses (D-155, D-156) ----

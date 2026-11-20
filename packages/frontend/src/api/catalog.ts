@@ -22,8 +22,6 @@ export const catalog = {
   /** Releases (UPC) with track count and net of the loaded files (N8, no calculation). */
   /** D-271: one page of the UPCs of the catalog of the releases (no names, no money). */
   releaseCatalog: (query: z.input<typeof S.releaseCatalogQuery> = {}) => call('GET', '/releases/catalog', { query, schema: R.releaseCatalogPageSchema }),
-  releases: (query: z.input<typeof S.releasesQuery> = {}) =>
-    call('GET', '/releases', { query, schema: R.releasesSchema }),
   /** One release: its header, tracks and registry rows (N9); no money since D-257 (the money is `masterRows`). */
   release: (upc: string, query: z.input<typeof S.releaseQuery> = {}) => call('GET', `/releases/${id(upc)}`, { query, schema: R.releaseSchema }),
   /**

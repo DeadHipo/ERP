@@ -693,10 +693,6 @@ describe('the label as a book (D-168)', () => {
     expect(text((await f.trackSummary({ label: echo, isrcs: `${I(1)},${I(2)}` })).items)).toBe(text(summary.filter((i) => i.isrc === I(2))));
     const catalog = (await f.trackCatalog()).items;
     expect(text((await f.trackCatalog({ label: echo })).items)).toBe(text(catalog.filter((i) => i.isrc === I(2) || i.isrc === I(4))));
-    // the releases: the UPC with the Echo8 tracks only, the net of the Echo8 units
-    const releases = (await f.releases(undefined, echo)).items;
-    expect(releases.map((r) => [r.upc, r.trackCount, r.net])).toEqual([[UPC, 2, '150']]);
-    expect((await f.releases()).items.map((r) => [r.trackCount, r.net])).toEqual([[4, '290']]);
     // D-257: the card names the tracks, the money of the release is `masterRows`
     expect((await f.release(UPC, echo)).tracks.map((t) => t.isrc)).toEqual([I(2), I(4)]);
     const releaseTracks = await f.masterRows({ scope: { kind: 'release', upc: UPC }, grain: 'isrc' }, echo);
@@ -848,7 +844,6 @@ describe('the book by the account of the file (D-169)', () => {
     }
     const catalog = (await f.trackCatalog()).items;
     expect(text((await f.trackCatalog({ label: zero })).items)).toBe(text(catalog.filter((i) => i.isrc === I(1))));
-    expect((await f.releases(undefined, echo)).items.map((r) => [r.upc, r.trackCount, r.net])).toEqual([[UPC, 1, '40']]);
     reads.length = 0;
     // D-257: the card reads no units and names the tracks of the label's files; the money is `masterRows`
     expect((await f.release(UPC, echo)).tracks.map((t) => t.isrc)).toEqual([I(2)]);

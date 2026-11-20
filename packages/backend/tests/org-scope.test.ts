@@ -421,7 +421,6 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'PATCH /releases/platforms/:id': (x) => ({ params: { id: x.releasePlatform }, body: { title: 'Into A' } }),
     'POST /releases/platforms/:id/remove': (x) => ({ params: { id: x.releasePlatform } }),
     'GET /tracks/:isrc/breakdown/:month': (x) => ({ params: { isrc: x.isrc, month: '2026-07' } }),
-    'GET /releases': (x) => ({ query: { q: x.upc } }),
     'GET /releases/:upc': (x) => ({ params: { upc: x.upc } }),
     'GET /documents/:id/uses': (x) => ({ params: { id: x.document } }),
     'GET /tracks/:isrc/explain': (x) => ({ params: { isrc: x.isrc } }),

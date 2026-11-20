@@ -5,11 +5,9 @@ import { releasesLoader } from '../releases-loader';
 import * as api from '../client';
 import { catalog } from '../catalog';
 import { labelQuery } from '../../lib/label';
-import { MONEY_QUERY } from './core';
 
 // The release reads take the label view (D-168): `labelId` '' = «Все».
 export const releaseKeys = {
-  list: (q?: string, labelId = '') => ['releases', 'list', q ?? null, labelId || null] as const,
   /** Not a money key (D-257): the card of a release has no money and runs no calculation. */
   detail: (upc: string, labelId = '') => ['releases', 'detail', upc, labelId || null] as const,
   /** Not a money key: the registry has no money (D-172). */
@@ -34,9 +32,6 @@ export interface QueryReleaseCatalog {
 const RELEASE_VIEW_STALE_MS = 600_000;
 
 export const releaseQueries = {
-  /** P7: net per UPC of the loaded files (N8); `q` filters on the server; under a label its tracks and units. */
-  list: (q?: string, labelId = '') =>
-    queryOptions({ queryKey: releaseKeys.list(q, labelId), queryFn: () => catalog.releases({ q: q || undefined, ...labelQuery(labelId) }), ...MONEY_QUERY }),
   /** P8: the header, the tracks and the registry rows of a UPC (N9), a reference read: no money, no calculation (D-257). */
   detail: (upc: string, labelId = '') =>
     queryOptions({ queryKey: releaseKeys.detail(upc, labelId), queryFn: () => catalog.release(upc, labelQuery(labelId)) }),

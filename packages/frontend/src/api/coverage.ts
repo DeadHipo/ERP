@@ -83,7 +83,6 @@ export const OPERATION_COVERAGE = {
   'POST /money/master/query': { page: 'P8', route: '/releases/:upc', note: 'D-253: useMasterRows (api/queries/money.ts), one request per block: components/money-blocks/TracksMoneyBlock (grain isrc: release-track-<isrc>, release-tracks-total) and MonthsMoneyBlock (grain month: release-month-<month>, release-months-total); D-255: also the second phase of P5 /tracks (pages/catalog/TracksPage.tsx, grain isrc, one request: the ISRCs of the rows on the screen, or no list under «Посчитать все» all=1; the cells follow MoneyValue of money-blocks, a row without units reads «—»)' },
   'GET /tracks/:isrc/explain': { refusal: 'superseded by /tracks/:isrc/money and /breakdown/:month on the screens; kept for API users' },
 
-  'GET /releases': { page: 'P7', route: '/releases', note: 'D-172: the registry columns [data-col="registered"], [data-col="trackCount"]' },
   'GET /releases/catalog': { page: 'P7', route: '/releases', note: 'D-273: the grid of P7 by pages (DataGrid source): the UPCs found, sorted and paged by the server' },
   'POST /releases/query': { page: 'P7', route: '/releases', note: 'D-273: useReleases (api/queries/releases.ts) through api/releases-loader.ts: release-name-<upc>, the type and date, the pseudonyms, the tracks and the registry row of the shown rows and of the panel' },
   'GET /releases/registry': { page: 'P7', route: '/releases', note: 'D-172: the view «Реестр» (?view=registry, rows registry-<labelId>-<upc>, isrcsInUnits)' },

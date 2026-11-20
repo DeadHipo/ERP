@@ -32,7 +32,6 @@ export const MONEY_KEYS: readonly (readonly [string, string])[] = [
   ['tracks', 'money'],
   // D-251: the master money as rows (`POST /money/master/query`), one request per block (R2′)
   ['money', 'master'],
-  ['releases', 'list'],
   // D-257: no ['releases', 'detail']: the card of a release has no money, its blocks read ['money', 'master']
   ['documents', 'uses'],
   ['ads', 'list'],

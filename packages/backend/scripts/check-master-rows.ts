@@ -250,7 +250,7 @@ async function saveBaseline(f: Facade, books: Book[], labels: number, file: stri
     bookOfStep = book.name;
     enter('releases');
     // the UPCs with the net of the files (no calculation), the largest first
-    const list = await f.releases(undefined, book.labelId);
+    const list = await oldReleaseList();
     const top = topByNet(list.items, TOP_RELEASES).map((r) => r.upc);
     const releases: BaselineRelease[] = [];
     for (const upc of top) {
@@ -484,10 +484,21 @@ function markdown(report: {
 }
 
 /** The whole run; the exit code. Whatever it throws is reported by the caller as a step, a class and a place. */
+/** D-274: the release list of the old `GET /releases` is gone; `main` refuses the two release options before this is reached. */
+function oldReleaseList(): Promise<{ items: { upc: string; net: string }[] }> {
+  return Promise.reject(new Error('the release list left with GET /releases (D-274)'));
+}
+
 async function main(): Promise<number> {
   enter('arguments');
   if (!args.ok) {
     console.error(`check-master-rows: ${args.error}`);
+    return 1;
+  }
+  // D-274: the release slice stood on the release list `GET /releases` (its count and file net per book), which left
+  // with the releases page of D-273; that slice was the one-time check of D-259. The ISRC slice runs as before.
+  if (args.save !== undefined || args.baseline !== undefined) {
+    console.error('check-master-rows: the release baseline left with GET /releases (D-274); run without --save-release-baseline / --release-baseline');
     return 1;
   }
   // the baseline is read and checked before anything is asked of the stores
@@ -544,7 +555,7 @@ async function main(): Promise<number> {
         if (!entry) continue;
         bookOfStep = book.name;
         enter('releases');
-        const list = await f.releases(undefined, book.labelId);
+        const list = await oldReleaseList();
         if (!sameFingerprint(entry.list, listFingerprint(list.items))) changed.push(book.name);
       }
       bookOfStep = '';

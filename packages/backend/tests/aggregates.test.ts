@@ -333,18 +333,22 @@ describe('GET /tracks/:isrc/breakdown/:month (N7)', () => {
 });
 
 describe('releases (N8, N9)', () => {
-  it('GET /releases groups the tracks by UPC with the net of the loaded files and filters by q', async () => {
+  it('D-274 (GET /releases left): the catalog of the releases finds the UPC, the directory names its tracks and pseudonyms, the money by UPC is its net', async () => {
     const { c } = await world();
     const app = appOf(c);
-    const res = await request(app).get('/api/v1/releases').expect(200);
-    expect(res.body.items).toEqual([expect.objectContaining({ upc: UPC, trackCount: 4, net: '233' })]);
-    // D-166: the pseudonyms over the tracks of the UPC (A and P on I1, M on I2, U on I4), by pseudonym; q finds a pseudonym too
-    expect(res.body.items[0].artists.map((a: { pseudonym: string }) => a.pseudonym)).toEqual(['A', 'M', 'P', 'U']);
-    const hit = await request(app).get('/api/v1/releases').query({ q: UPC.slice(2, 6) }).expect(200);
-    expect(hit.body.items).toHaveLength(1);
-    expect((await request(app).get('/api/v1/releases').query({ q: 'm' }).expect(200)).body.items).toHaveLength(1);
-    const miss = await request(app).get('/api/v1/releases').query({ q: 'no-such-release' }).expect(200);
-    expect(miss.body.items).toEqual([]);
+    const page = await request(app).get('/api/v1/releases/catalog').expect(200);
+    expect(page.body.upcs).toEqual([UPC]);
+    expect((await request(app).get('/api/v1/releases/catalog').query({ q: UPC.slice(2, 6) }).expect(200)).body.upcs).toEqual([UPC]);
+    expect((await request(app).get('/api/v1/releases/catalog').query({ q: 'no-such-release' }).expect(200)).body.upcs).toEqual([]);
+    const dir = await request(app).post('/api/v1/releases/query').send({ upcs: [UPC] }).expect(200);
+    const entry = dir.body.releases[UPC] as { isrcs: string[]; artists: string[]; participants: string[] };
+    // the tracks of the release are its report pairs ∪ its catalog rows (D-270): one more than the 4 catalog rows the old list counted
+    expect(entry.isrcs).toHaveLength(5);
+    // D-166, D-262: the pseudonyms over the tracks of the UPC (A and P on I1, M on I2, U on I4), split rows and participations
+    const names = [...entry.artists, ...entry.participants].map((id) => (dir.body.artists[id] as { pseudonym: string }).pseudonym).sort();
+    expect(names).toEqual(['A', 'M', 'P', 'U']);
+    const money = await request(app).post('/api/v1/money/master/query').send({ scope: { kind: 'upcs', upcs: [UPC] }, grain: 'upc' }).expect(200);
+    expect(money.body.rows.map((r: { upc: string; sums: { net: string } }) => [r.upc, r.sums.net])).toEqual([[UPC, '233']]);
   });
 
   it('GET /releases/:upc names the tracks; their money and the months (POST /money/master/query) add up to the units', async () => {

@@ -663,7 +663,6 @@ const OPERATOR = 'contract-test';
     expect(directory.releases[UPC]).toMatchObject({ upc: UPC });
     for (const id of directory.tracks[I1].artists as string[]) expect(directory.artists[id]).toMatchObject({ id });
     expect(((await R.get('/api/v1/audit').query({ limit: '500' }).expect(200)).body.items as unknown[]).length, 'POST /tracks/query leaves no audit row').toBe(auditBeforeQuery);
-    await call('get', '/releases', { query: { label: zero.id } });
     await call('get', '/releases/:upc', { params: { upc: UPC }, query: { label: zero.id } });
     // the release registry (D-172): the Believe release export of the label (synthetic), the registry read
     const releaseFile = tmpPath('contract-releases.csv');
@@ -700,7 +699,6 @@ const OPERATOR = 'contract-test';
     expect(catalogPage.total).toBe(catalogPage.isrcs.length);
     await call('get', '/tracks/:isrc/money', { params: { isrc: I1 } });
     await call('get', '/tracks/:isrc/breakdown/:month', { params: { isrc: I1, month: '2026-07' } });
-    await call('get', '/releases', { query: { q: UPC } });
     await call('get', '/releases/:upc', { params: { upc: UPC } });
     const releaseAnswer = await call('get', '/releases/:upc', { params: { upc: UPC } });
     // the master money as rows (D-248), a read sent as a POST (D-246): the money of the release and of a list, no audit row

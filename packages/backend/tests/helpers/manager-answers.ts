@@ -28,7 +28,6 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   'GET /tracks/:isrc/money': 'x',
   'GET /tracks/:isrc/breakdown/:month': 'x',
   'GET /tracks/:isrc/explain': 'x',
-  'GET /releases': 'L',
   'GET /releases/:upc': 'L',
   'GET /documents': 'L',
   'POST /documents': 'L',

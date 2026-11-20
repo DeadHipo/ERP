@@ -690,17 +690,6 @@ const operations: ApiOperation[] = [
   },
   {
     method: 'get',
-    path: '/releases',
-    access: 'org',
-    ability: { action: 'read_money', subject: 'releases', scope: 'label' },
-    tag: 'releases',
-    summary:
-      'Releases (UPC) with track count and net of the loaded files; q filters UPC, title, artist (17 N8)',
-    query: S.releasesQuery,
-    response: R.releasesSchema,
-  },
-  {
-    method: 'get',
     path: '/releases/:upc',
     access: 'org',
     ability: { action: 'read_money', subject: 'releases', scope: 'label' },

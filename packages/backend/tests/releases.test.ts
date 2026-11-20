@@ -6,7 +6,7 @@ import { calculate } from '../src/facade/calculation';
 import { releaseSignals } from '../src/facade/release-registry';
 import { labelsViewer } from '../src/facade/viewer';
 import { exportDateTime, exportUpc, parseBelieveExport } from '../src/modules/owners';
-import { releaseApplySchema, releasePreviewSchema, releaseRegistrySchema, releaseSchema, releasesSchema } from '@erp/shared/api-responses';
+import { releaseApplySchema, releasePreviewSchema, releaseRegistrySchema, releaseSchema } from '@erp/shared/api-responses';
 import { Case, I } from './helpers/golden-case';
 import { tmpPath, TMP } from './helpers/fixtures';
 import { writer } from './helpers/writer';
@@ -326,17 +326,18 @@ describe('the release registry on the stack (D-172, D-195)', () => {
     expect([sZero.releasesIncomplete.length, sZero.releasesUnknown.length]).toEqual([1, 1]);
   });
 
-  it('GET /releases and /releases/:upc carry the registry: the label’s row under a label, every label’s under «Все»', async () => {
+  it('the release directory (D-274: GET /releases left) and /releases/:upc carry the registry: the label’s row under a label, every label’s under «Все»', async () => {
     const w = await world();
     const { f, zero, echo } = w;
     await importOf(w, BASE);
     await importOf(w, [{ title: 'Release R-1 Echo', tracks: '1', upc: UPC_A }], echo);
-    const list = await f.releases(undefined, zero);
-    expect(releasesSchema.safeParse(JSON.parse(JSON.stringify(list))).success).toBe(true);
-    expect(list.items.map((r) => [r.upc, r.registered, r.registry?.releaseTitle ?? null])).toEqual([
-      [UPC_A, true, 'Release R-1'],
-      [UPC_C, false, null],
+    // the directory under a viewer of 0to8 names the 0to8 row only; under «Все» both rows, the last updated first
+    const own = (await f.releasesOf([UPC_A, UPC_C], labelsViewer([zero]))).releases;
+    expect([UPC_A, UPC_C].map((u) => [u, own[u]?.registry.map((r) => r.releaseTitle) ?? null])).toEqual([
+      [UPC_A, ['Release R-1']],
+      [UPC_C, []],
     ]);
+    expect((await f.releasesOf([UPC_A])).releases[UPC_A]?.registry.map((r) => r.labelId).sort()).toEqual([zero, echo].sort());
     const one = await f.release(UPC_A, zero);
     expect(releaseSchema.safeParse(JSON.parse(JSON.stringify(one))).error?.issues ?? []).toEqual([]);
     expect(one.registry.map((r) => [r.labelName, r.releaseTitle])).toEqual([['0to8', 'Release R-1']]);

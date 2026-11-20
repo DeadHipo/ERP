@@ -88,14 +88,6 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
   // the report names and the registry rows are the helpers of the track directory (D-245, `tracks.ts`)
   const nameMaps = (filter: { isrcs?: string[]; upcs?: string[] } = {}) => namesOfPairs(ctx, filter);
   const registryByUpc = (labelId: string | undefined, upcs?: string[]) => registryRowsByUpc(ctx, labelId, upcs);
-  /** One row per UPC: the label's, or under «Все» the last updated one (then the smaller label id). */
-  const registryRows = async (labelId: string | undefined) =>
-    new Map(
-      [...(await registryByUpc(labelId)).entries()].map(([upc, rows]) => [
-        upc,
-        [...rows].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.labelId.localeCompare(b.labelId))[0],
-      ]),
-    );
 
   /**
    * The tracks without money (D-162, the first phase of P5): every ISRC that earns in the loaded files, is registered,
@@ -423,69 +415,6 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
       const month = assertMonth(monthRaw);
       return { isrc, month, rows: await sources.breakdown(isrc, month) };
     },
-
-    /** Releases (N8): the tracks of module 1 grouped by UPC with the net of the loaded files; no calculation. */
-    async releases(q?: string, label?: string) {
-      // under a label (D-168): the tracks of the label's ISRCs and the net of the label's units
-      const lc = await labelContext(label);
-      const [{ tracks, artistsOf, registry }, net, { attrs }] = await Promise.all([
-        db.snapshot(async () => {
-          const tracks = (await owners.listTracks()).filter((t) => !lc || (t.isrc !== null && lc.visible.isrcs.has(t.isrc)));
-          // the pseudonyms of a UPC (D-166): those of its tracks (rows, participations, registry links)
-          const [splitList, partList, index] = await Promise.all([
-            splits.listSplits(),
-            splits.listParticipations(),
-            owners.artistIndex() as Promise<ArtistIndex>,
-          ]);
-          // the release registry (D-172, no money): of the label under a label, the last updated row of a UPC under «Все»
-          const registry = await registryRows(lc?.book.id);
-          return { tracks, artistsOf: artistsByIsrc({ splits: splitList, participations: partList, index }), registry };
-        }),
-        sources.netByUpc(lc ? { labelIds: [lc.book.id] } : {}),
-        nameMaps(),
-      ]);
-      const byUpc = groupBy(
-        tracks.filter((t) => t.upc),
-        (t) => t.upc as string,
-      );
-      // The first pair (smallest `isrc|upc` key) of every UPC in one pass: a scan of all pairs per UPC took 13 s (D-150).
-      const firstKey = new Map<string, string>();
-      for (const k of attrs.keys()) {
-        const upc = k.slice(k.indexOf('|') + 1);
-        const cur = firstKey.get(upc);
-        if (cur === undefined || k < cur) firstKey.set(upc, k);
-      }
-      const firstPair = (upc: string) => {
-        const k = firstKey.get(upc);
-        return k ? attrs.get(k) : undefined;
-      };
-      const needle = q?.trim().toLowerCase();
-      const items = [...byUpc.entries()]
-        .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([upc, ts]) => {
-          const p = firstPair(upc);
-          return {
-            upc,
-            title: p?.releaseTitle ?? '',
-            artistName: p?.artistName ?? '',
-            artists: unionArtists(artistsOf, ts.map((t) => t.isrc).filter((x): x is string => !!x)),
-            trackCount: ts.length,
-            net: net.get(upc) ?? '0',
-            registered: registry.has(upc),
-            registry: registry.get(upc) ?? null,
-          };
-        })
-        .filter(
-          (r) =>
-            !needle ||
-            r.upc.includes(needle) ||
-            r.title.toLowerCase().includes(needle) ||
-            r.artistName.toLowerCase().includes(needle) ||
-            r.artists.some((a) => a.pseudonym.toLowerCase().includes(needle)),
-        );
-      return { items };
-    },
-
     /**
      * One release (N9): its header, tracks and registry rows. No money and no calculation (D-257): the money of
      * the tracks and of the report months is `masterRows` (scope `release`).

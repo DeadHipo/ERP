@@ -169,7 +169,7 @@ export function tracksApi(ctx: FacadeContext) {
           participants: partRefs ? partRefs.map((a) => a.id) : null,
         };
         for (const upc of upcs ?? []) {
-          // the registry row of a label the viewer has: the last updated one, then the smaller label id (as `registryRows`)
+          // the registry row of a label the viewer has: the last updated one, then the smaller label id (as the old release list did)
           const row = (read.registry.get(upc) ?? [])
             .filter((r) => viewerSees(viewer, r.labelId))
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.labelId.localeCompare(b.labelId))[0];

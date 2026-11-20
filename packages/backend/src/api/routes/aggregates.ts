@@ -79,10 +79,6 @@ export function aggregatesRouter(facade: Facade, opts: { tmpDir: string }) {
   r.get('/tracks/:isrc/breakdown/:month', async (req, res) =>
     res.json(await facade.trackBreakdown(param(req, 'isrc'), param(req, 'month'))),
   );
-  r.get('/releases', async (req, res) => {
-    const q = parse(S.releasesQuery, req.query);
-    res.json(pagedField(res, await facade.releases(q.q, q.label), 'items', q));
-  });
   // the release registry (D-172, no money): before /releases/:upc (a static segment before the parameter)
   r.get('/releases/registry', async (req, res) => res.json(await facade.releaseRegistry(parse(S.releaseRegistryQuery, req.query))));
   // D-195: the preview of a release export against the registry (nothing written); the label is checked before the body

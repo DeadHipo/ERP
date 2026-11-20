@@ -1864,23 +1864,6 @@ const releaseRegistryRowSchema = z.object({
   updatedAt: timestamp.describe('The last change of the row'),
 });
 
-export const releasesSchema = z.object({
-  items: z.array(
-    z.object({
-      upc: z.string().describe(D.upc),
-      title: z.string(),
-      artistName: z.string().describe('The artist string of the first report pair of the UPC (text)'),
-      artists: z.array(artistRefSchema).describe('The pseudonyms of the registry over the tracks of the UPC, by pseudonym'),
-      trackCount: z.number().int().describe(D.trackCount),
-      net: money.describe('Net of the loaded Believe files, all months'),
-      registered: z.boolean().describe('The UPC is in the release registry (D-172): of the label under a label, of any label under «Все»'),
-      registry: releaseRegistryRowSchema
-        .nullable()
-        .describe('The registry row (D-172): of the label under a label, the last updated one under «Все»; null = not registered'),
-    }),
-  ),
-  ...pageFields,
-});
 export const releaseSchema = z.object({
   upc: z.string().describe(D.upc),
   title: z.string(),
