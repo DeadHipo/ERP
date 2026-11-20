@@ -468,10 +468,13 @@ export type MasterQueryBody = z.infer<typeof masterQueryBody>;
 export const masterQueryQuery = labelQuery;
 export const trackCatalogQuery = labelQuery.extend({
   ...pageQuery.shape,
-  catalog: z
-    .enum(['all', 'current'])
+  q: z
+    .string()
+    .max(200)
     .optional()
-    .describe('D-172: `current` = only the ISRCs whose open label-history interval is the label (or any, without a label); default the files of the label too'),
+    .describe('D-262: text to find (any case) in the title of the track meta, a pseudonym of a split row or participation, or the ISRC (dashes and spaces ignored)'),
+  sort: z.enum(['isrc', 'title']).optional().describe('D-262: the order of the list: by ISRC (default) or by the shown title (`displayTitleOf`); a track without a title is last'),
+  dir: z.enum(['asc', 'desc']).optional().describe('D-262: the direction of the order (default asc); a track without a title stays last'),
 });
 
 export const releasesQuery = z.object({ q: z.string().optional().describe('Text to find in the title, the artist or the UPC'), ...pageQuery.shape, ...labelQuery.shape });

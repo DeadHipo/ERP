@@ -612,9 +612,10 @@ const operations: ApiOperation[] = [
     access: 'org',
     ability: { action: 'read', subject: 'tracks', scope: 'label' },
     tag: 'tracks',
-    summary: 'Every ISRC that earns or is registered, with UPCs, names, split and participation flags; no money, no calculation (D-162); under a label the ISRCs of its units (D-168)',
+    summary:
+      'One page of the ISRCs of the catalog (D-262): every ISRC that earns or is registered (D-162), under a label the ISRCs of its units (D-168); found by `q` in the meta title, a pseudonym of a split row or participation, or the ISRC; sorted by ISRC or by the shown title; always paged (50 by default, at most 500). Only the ISRCs: their names come from POST /tracks/query, their money from POST /money/master/query. No money, no calculation',
     query: S.trackCatalogQuery,
-    response: R.trackCatalogSchema,
+    response: R.trackCatalogPageSchema,
   },
   {
     method: 'post',

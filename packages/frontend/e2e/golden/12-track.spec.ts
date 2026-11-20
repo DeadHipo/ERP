@@ -206,61 +206,65 @@ test('the card: header, tabs in the URL, documents, the lines link; the breadcru
   await expect(page.getByTestId('track-lines-link')).toBeVisible();
 });
 
-test('P5 «Треки»: the summary row of an ISRC, the quick filters in the URL, the account and month scope', async ({ page }) => {
+test('P5 «Треки»: the row of an ISRC (the directory and «Заработал»), the panel of the track, the account and month scope', async ({ page }) => {
   const i = isrc(11, 1, 1);
-  // D-162, D-255: the rows come without money (the catalog, not a money request), the money of the visible rows is
-  // one request of the master rows with their ISRCs
+  // D-262, D-263: the rows are one page of ISRCs of the catalog (not a money request); the visible rows are named by
+  // the directory and earn by one request of the master rows with their ISRCs
   const asked = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/api/v1/money/master/query'));
+  const catalog = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/v1/tracks/catalog');
   const summaries: string[] = [];
   page.on('request', (r) => {
     if (new URL(r.url()).pathname === '/api/v1/tracks/summary') summaries.push(r.url());
   });
   await openAs(page, `/tracks?q=${i}`);
-  // the rows (the catalog) come first, the money of the visible row a moment later: wait for that call, then settle
+  // the search is the server's: the catalog page is asked with `q`, the default order and size
+  const catalogUrl = new URL((await catalog).url());
+  expect(Object.fromEntries(catalogUrl.searchParams)).toEqual({ q: i, sort: 'isrc', dir: 'asc', limit: '50', offset: '0' });
   expect((await asked).postDataJSON()).toEqual({ scope: { kind: 'isrcs', isrcs: [i] }, grain: 'isrc' });
   await settled(page);
   expectMoneyCalls(page, 1);
-  await expect(page.getByTestId('tracks-visible-money')).toBeVisible();
   const row = page.getByTestId(`track-${i}`);
   await expect(row).toBeVisible();
-  // «screen = API»: the cells are the fields of the answer
+  // «screen = API»: «Заработал» is the net of the answer (the ISRC of two UPCs: 100 + 50)
   expect(await expectTracksMoneyIsApi(page, [i])).toEqual([i]);
-  await expect(row.locator('[data-col="net"] [data-testid="money"]')).toHaveAttribute('title', '150');
-  await expect(row.locator('[data-col="B"] [data-testid="money"]')).toHaveAttribute('title', '82.5');
-  await expect(row.locator('[data-col="ours"] [data-testid="money"]')).toHaveAttribute('title', '67.5');
-  await expect(row.getByTestId('chip-has-split-yes')).toBeVisible();
-  // D-166: «Артисты» are the pseudonyms of the registry (the split row of A, the participation of P), each a link to P12
+  await expect(row.locator('[data-col="earned"] [data-testid="money"]')).toHaveAttribute('title', '150');
+  // D-166, D-262: «Артисты» are the split rows of the directory (A) and, on a line of their own, the participations (P)
   const k11 = sc(11, 1);
-  await expect(row.getByTestId('artist-links')).toHaveText(`A-111, P-111`);
+  const links = row.getByTestId('artist-links');
+  await expect(links.getByTestId(`artist-link-${k11.artists.A}`)).toHaveText('A-111');
+  await expect(links.getByTestId('artist-participants')).toHaveText('P-111');
   await expect(row.getByTestId(`artist-link-${k11.artists.A}`).getByRole('link')).toHaveAttribute('href', `/artists/${k11.artists.A}`);
   await expect(row.getByTestId(`artist-link-${k11.artists.P}`).getByRole('link')).toHaveAttribute('href', `/artists/${k11.artists.P}`);
-  await page.getByTestId(`artist-link-${k11.artists.A}`).getByRole('link').click();
+  // a link of a row keeps its own navigation (the row does not open its panel)
+  await row.getByTestId(`artist-link-${k11.artists.A}`).getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`/artists/${k11.artists.A}`));
   await expect(page.getByTestId('artist-page-title')).toHaveText('A-111');
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/tracks\\?q=${i}`));
-  await expect(page.getByTestId(`track-${i}`).getByTestId('artist-links')).toHaveText('A-111, P-111');
+  await expect(page.getByTestId(`track-${i}`).getByTestId('artist-participants')).toHaveText('P-111');
+  // D-263: a click on the row opens the panel of the track: its money by report month (one more money request)
+  const byMonth = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/api/v1/money/master/query') && (r.postDataJSON() as { grain: string }).grain === 'month');
+  await page.getByTestId(`track-${i}`).locator('[col-id="earned"]').click();
+  await expect(page).toHaveURL(new RegExp(`open=${i}`));
+  expect((await byMonth).postDataJSON()).toEqual({ scope: { kind: 'isrcs', isrcs: [i] }, grain: 'month' });
+  const panel = page.getByTestId('preview-panel');
+  await expect(panel.locator(`[data-preview="track:${i}"]`)).toBeVisible();
+  await expect(panel.getByTestId('preview-totals').locator('[data-col="net"]').getByTestId('money')).toHaveAttribute('title', '150');
+  await expect(panel.getByTestId('preview-totals').locator('[data-col="B"]').getByTestId('money')).toHaveAttribute('title', '82.5');
+  await expect(panel.getByTestId('preview-totals').locator('[data-col="ours"]').getByTestId('money')).toHaveAttribute('title', '67.5');
+  await expect(panel.getByTestId('preview-card-link')).toHaveAttribute('href', `/tracks/${i}`);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('preview-panel')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/open=/);
   await page.getByTestId('field-tracks-q').fill(isrc(8, 4, 1));
   await expect(page).toHaveURL(/q=QZTST2708401/);
-  await expect(page.getByTestId(`track-${isrc(8, 4, 1)}`).getByTestId('chip-has-split-no')).toBeVisible();
   // an ISRC without a row, participation or registry link: the artist string of the report, text with the hint, no link
   const bare = page.getByTestId(`track-${isrc(8, 4, 1)}`).getByTestId('artist-links');
   await expect(bare.getByTestId('artist-unregistered')).toHaveText('Synthetic Artist');
   await expect(bare.getByTestId('artist-unregistered')).toHaveAttribute('title', /Нет в реестре/);
   await expect(bare.getByRole('link')).toHaveCount(0);
-  // the new visible row gets its money by a second call of its own ISRC; the full calculation is one click away
-  await expect(page.getByTestId(`track-${isrc(8, 4, 1)}`).locator('[data-col="ours"] [data-testid="money"]')).toHaveAttribute('title', '0'); // D-175: no split → C
+  // the new visible row gets its money by a second call of its own ISRC
   expect(await expectTracksMoneyIsApi(page, [isrc(8, 4, 1)])).toEqual([isrc(8, 4, 1)]);
-  // «Посчитать все»: the same rows of the catalog, the money of every ISRC by one request without a list
-  const everything = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/api/v1/money/master/query') && (r.postDataJSON() as { scope: { isrcs?: string[] } }).scope.isrcs === undefined);
-  await page.getByTestId('action-compute-all').click();
-  expect((await everything).postDataJSON()).toEqual({ scope: { kind: 'isrcs' }, grain: 'isrc' });
-  await settled(page);
-  await expect(page.getByTestId('tracks-all-money')).toBeVisible();
-  await expect(page.getByTestId(`track-${isrc(8, 4, 1)}`).locator('[data-col="ours"] [data-testid="money"]')).toHaveAttribute('title', '0'); // D-175: no split → C
-  expect(await expectTracksMoneyIsApi(page, [isrc(8, 4, 1)], { all: true })).toEqual([isrc(8, 4, 1)]);
-  await page.getByTestId('action-visible-only').click();
-  await expect(page.getByTestId('tracks-visible-money')).toBeVisible();
   // without an account or month the page never asks the summary
   expect(summaries).toEqual([]);
   await page.getByTestId(`track-${isrc(8, 4, 1)}`).locator('[col-id="isrc"]').getByRole('link').click();
@@ -280,31 +284,33 @@ test('P5 «Треки»: the summary row of an ISRC, the quick filters in the UR
   await expect(page.getByTestId('tracks-scope')).toBeVisible();
   await expect(page.getByTestId('tracks-count')).toHaveText('Строк: 1');
   await expect(page.getByTestId(`track-${isrc(10, 1, 2)}`).locator('[data-col="B"] [data-testid="money"]')).toHaveAttribute('title', '25');
-  // the quick search finds a track by its pseudonym (D-166)
+  // the search of the catalog finds a track by its participant (D-166, D-262)
   await openAs(page, '/tracks?q=P-111');
   await expect(page.getByTestId(`track-${i}`)).toBeVisible();
-  await expect(page.getByTestId('tracks-count')).toHaveText('Строк: 1');
+  await expect(page.locator('.ag-paging-row-summary-panel')).toContainText('из 1');
 });
 
-test('P5 «Посчитать все»: a failed money request shows the error of the money block, the rows of the catalog stay', async ({ page }) => {
+test('P5: a failed money request of the page shows its error above the grid, the rows stay; the order travels in the URL', async ({ page }) => {
   const i = isrc(11, 1, 1);
   let fail = true;
   await page.route('**/api/v1/money/master/query*', (route) =>
     fail ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'mocked', statusCode: 500 } }) }) : route.continue(),
   );
-  await openAs(page, `/tracks?q=${i}&all=1`);
+  await openAs(page, `/tracks?q=${i}`);
   const row = page.getByTestId(`track-${i}`);
   await expect(row).toBeVisible();
   await expect(page.getByTestId('tracks-money-error').getByTestId('error-code')).toHaveText('internal');
-  await expect(row.locator('[data-col="net"]')).toHaveAttribute('data-testid', 'money-pending');
+  await expect(row.locator('[data-col="earned"]')).toHaveAttribute('data-testid', 'money-pending');
   fail = false;
   await page.getByTestId('tracks-money-error').getByTestId('action-retry').click();
-  await expect(row.locator('[data-col="net"] [data-testid="money"]')).toHaveAttribute('title', '150');
+  await expect(row.locator('[data-col="earned"] [data-testid="money"]')).toHaveAttribute('title', '150');
   await expect(page.getByTestId('tracks-money-error')).toHaveCount(0);
-  // the money columns sort under «Посчитать все»: the sort travels in the URL
-  await page.locator('.ag-header-cell[col-id="net"]').click();
-  await expect(page).toHaveURL(/grid=/);
-  await expect(row.locator('[data-col="net"] [data-testid="money"]')).toHaveAttribute('title', '150');
+  // D-262: the title sorts on the server, the order is a readable parameter of the URL
+  const sorted = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/v1/tracks/catalog' && new URL(r.url()).searchParams.get('sort') === 'title');
+  await page.locator('.ag-header-cell[col-id="title"]').click();
+  await sorted;
+  await expect(page).toHaveURL(/sort=title/);
+  await expect(row.locator('[data-col="earned"] [data-testid="money"]')).toHaveAttribute('title', '150');
 });
 
 test('P5 by pages: a row whose ISRC is not in the ISRC format is not asked and says so («?»), the other rows get their money', async ({ page }) => {
@@ -312,9 +318,11 @@ test('P5 by pages: a row whose ISRC is not in the ISRC format is not asked and s
   const odd = `${i}X`; // synthetic: one character too long for an ISRC
   await page.route('**/api/v1/tracks/catalog*', async (route) => {
     const res = await route.fetch();
-    const body = (await res.json()) as { items: { isrc: string }[] };
-    const like = body.items.find((x) => x.isrc === i);
-    if (like) body.items.push({ ...like, isrc: odd });
+    const body = (await res.json()) as { isrcs: string[]; total: number };
+    if (body.isrcs.includes(i)) {
+      body.isrcs.push(odd);
+      body.total += 1;
+    }
     await route.fulfill({ response: res, json: body });
   });
   const asked = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/api/v1/money/master/query'));
@@ -323,18 +331,14 @@ test('P5 by pages: a row whose ISRC is not in the ISRC format is not asked and s
   expect((await asked).postDataJSON()).toEqual({ scope: { kind: 'isrcs', isrcs: [i] }, grain: 'isrc' });
   await settled(page);
   expectMoneyCalls(page, 1);
-  await expect(page.getByTestId('tracks-count')).toHaveText('Строк: 2');
+  await expect(page.locator('.ag-paging-row-summary-panel')).toContainText('из 2');
   expect(await expectTracksMoneyIsApi(page, [i])).toEqual([i]);
-  const row = page.getByTestId(`track-${odd}`);
-  for (const col of ['net', 'B', 'C', 'ours']) {
-    const cell = row.locator(`[data-col="${col}"]`);
-    await expect(cell).toHaveAttribute('data-money-not-asked', 'true');
-    await expect(cell).not.toHaveAttribute('data-no-units', 'true');
-    await expect(cell).toHaveText('?');
-    await expect(cell).toHaveAttribute('title', /ISRC не по формату/);
-  }
-  await expect(row.getByTestId('money-pending')).toHaveCount(0);
-  await expect(row.getByTestId('money')).toHaveCount(0);
+  const cell = page.getByTestId(`track-${odd}`).locator('[data-col="earned"]');
+  await expect(cell).toHaveAttribute('data-money-not-asked', 'true');
+  await expect(cell).not.toHaveAttribute('data-no-units', 'true');
+  await expect(cell).toHaveText('?');
+  await expect(cell).toHaveAttribute('title', /ISRC не по формату/);
+  await expect(page.getByTestId(`track-${odd}`).getByTestId('money-pending')).toHaveCount(0);
   await expect(page.getByTestId('tracks-money-error')).toHaveCount(0);
 });
 

@@ -639,7 +639,6 @@ const OPERATOR = 'contract-test';
     const history = await call('post', '/tracks/:isrc/label', { params: { isrc: I3 }, body: { labelId: zero.id, from: '2026-07-15' } });
     expect(history).toEqual([expect.objectContaining({ labelId: zero.id, validFrom: '2026-07-01', validTo: null, source: 'operator' })]);
     expect(await call('get', '/tracks/:isrc/labels', { params: { isrc: I3 } })).toEqual(history);
-    await call('get', '/tracks/catalog', { query: { label: zero.id, catalog: 'current' } });
     // the metadata of a recording (D-238): set, a platform entry added, changed and removed
     expect(await call('get', '/tracks/:isrc/meta', { params: { isrc: I3 } })).toEqual({ isrc: I3, meta: null, platforms: [] });
     const meta = await call('patch', '/tracks/:isrc/meta', { params: { isrc: I3 }, body: { title: 'Song - Slowed', version: 'Slowed', durationMs: 123000, coverUrl: 'https://example.com/c.jpg' } });
@@ -681,11 +680,11 @@ const OPERATOR = 'contract-test';
     expect(registry.items.map((r: { upc: string }) => r.upc)).toEqual([UPC]);
     await call('get', '/releases/registry', { query: { q: 'r-1' } });
     await call('get', '/tracks/summary', { query: { isrcs: `${I1},${I2}` } });
-    const catalogItems = await call('get', '/tracks/catalog');
-    // D-166: the pseudonyms of the registry on the ISRC (the split row of a1), the artist string of the report apart
-    expect(catalogItems.items.find((i: { isrc: string }) => i.isrc === I1)?.artists).toEqual(
-      expect.arrayContaining([{ id: a1.id, pseudonym: 'Synth One' }]),
-    );
+    // D-262: one page of ISRCs; a pseudonym of a split row finds its ISRC (the split row of a1)
+    const catalogPage = await call('get', '/tracks/catalog', { query: { q: 'synth one', sort: 'title', dir: 'desc', limit: '100', offset: '0' } });
+    expect(catalogPage).toMatchObject({ limit: 100, offset: 0 });
+    expect(catalogPage.isrcs).toContain(I1);
+    expect(catalogPage.total).toBe(catalogPage.isrcs.length);
     await call('get', '/tracks/:isrc/money', { params: { isrc: I1 } });
     await call('get', '/tracks/:isrc/breakdown/:month', { params: { isrc: I1, month: '2026-07' } });
     await call('get', '/releases', { query: { q: UPC } });

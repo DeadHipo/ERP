@@ -229,9 +229,10 @@ describe('the label history on the stack (D-172)', () => {
     expect(ok.filter((r) => r.source === 'operator').map((r) => r.validFrom)).toEqual(['2026-04-01']);
   });
 
-  it('the catalog under a label: the files of the label and the ISRCs of its open interval; catalog=current only the latter', async () => {
+  it('the catalog under a label (D-264): the files of the label and every ISRC that is or was in its catalog', async () => {
     const w = await world();
     const { f, echo } = w;
+    const zero = f.testLabels['0to8'];
     await f.deriveTrackLabels({ apply: true });
     const all = await f.trackCatalog({ label: echo });
     expect(all.items.map((i) => [i.isrc, i.catalogLabelName, i.catalogFrom])).toEqual([
@@ -241,8 +242,13 @@ describe('the label history on the stack (D-172)', () => {
     // I(3) moves to Echo8 by the operator: in the catalog of Echo8 although no Echo8 file has it
     await f.setTrackLabel(I(3), { labelId: echo, from: '2026-04-01' });
     expect((await f.trackCatalog({ label: echo })).items.map((i) => i.isrc)).toEqual([I(1), I(2), I(3)]);
-    expect((await f.trackCatalog({ label: f.testLabels['0to8'], catalog: 'current' })).items.map((i) => i.isrc)).toEqual([]);
-    expect((await f.trackCatalog({ label: echo, catalog: 'current' })).items.map((i) => i.isrc)).toEqual([I(1), I(2), I(3)]);
     expect((await f.trackCatalog()).items.find((i) => i.isrc === I(3))).toMatchObject({ catalogLabelId: echo, catalogFrom: '2026-04-01' });
+    // and leaves it again: it stays in the list of Echo8 (it was its), its catalog label now is 0to8
+    await f.setTrackLabel(I(3), { labelId: echo, from: '2026-04-01', to: '2026-06-01' }); // the interval of Echo8 closes
+    await f.setTrackLabel(I(3), { labelId: zero, from: '2026-06-01' });
+    const echoAfter = (await f.trackCatalog({ label: echo })).items;
+    expect(echoAfter.map((i) => i.isrc)).toEqual([I(1), I(2), I(3)]);
+    expect(echoAfter.find((i) => i.isrc === I(3))).toMatchObject({ catalogLabelId: zero, catalogFrom: '2026-06-01' });
+    expect((await f.trackCatalog({ label: zero })).items.map((i) => i.isrc)).toContain(I(3));
   });
 });

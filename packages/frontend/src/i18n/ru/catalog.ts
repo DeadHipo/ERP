@@ -1,12 +1,26 @@
 /** Каталог pages: tracks, the track card, releases. */
 export const catalog = {
   money: { net: 'Получено', B: 'B: чужие', C: 'C: ждут', ours: 'Наше', labelShare: 'Доля лейбла', total: 'Итого' },
+  /** D-263: the preview panel of a track (P5). */
+  preview: {
+    artists: 'Артисты',
+    catalogLabel: 'Лейбл каталога',
+    upcs: 'UPC',
+    months: 'Месяцы',
+    monthsCount: '{n}: {from} – {to}',
+    noMoney: 'денег нет',
+    byMonth: 'По месяцам отчёта',
+  },
   tracks: {
     title: 'Треки',
     subtitle: 'Какие ISRC зарабатывают, сколько в B, C и нашем по каждому (за счёт и месяц, если заданы) и у каких нет сплита?',
     filterAccount: 'Счёт',
     filterMonth: 'Отчётный месяц',
     q: 'Поиск: ISRC, название, артист (псевдоним или строка отчёта), UPC',
+    /** D-262: the search of the catalog page is the server's: the title of the meta, a pseudonym, the ISRC. */
+    /** D-263: the accessible name of the overlay of a track. */
+    previewLabel: 'Трек',
+    qCatalog: 'Поиск: ISRC, название (мета), псевдоним (сплит или участие)',
     hasSplit: 'Сплит',
     all: 'все',
     withSplit: 'есть сплит',
@@ -37,13 +51,13 @@ export const catalog = {
       months: 'Месяцы',
       hasSplit: 'Сплит',
       hasParticipations: 'Участия',
+      /** D-263: the net of the track (A, received), all its report months. */
+      earned: 'Заработал',
+      earnedHint: 'Получено по треку (A = B + C + наше) за все отчётные месяцы; подробности — в панели трека',
     },
     yes: 'есть',
     no: 'нет',
     /** D-172 */
-    catalogCurrent: 'Только каталог лейбла',
-    catalogCurrentHint: 'ISRC, чей открытый интервал истории лейбла = выбранный лейбл (без файлов лейбла)',
-    catalogAll: 'Весь каталог',
   },
   /** D-172: the label history of an ISRC (navigation, not money) and the P5/P7 column. */
   catalogLabel: {

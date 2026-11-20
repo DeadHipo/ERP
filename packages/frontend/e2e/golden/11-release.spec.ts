@@ -186,7 +186,7 @@ test('S11 on P5: the shown row is named by the directory, one query for the rows
   // cells are its fields: the ISRC of two UPCs has both releases in its row (100 + 50)
   expectMoneyCalls(page, 1);
   expect(await expectTracksMoneyIsApi(page, [i])).toEqual([i]);
-  await expect(row.locator('[data-col="net"] [data-testid="money"]')).toHaveAttribute('title', '150');
+  await expect(row.locator('[data-col="earned"] [data-testid="money"]')).toHaveAttribute('title', '150');
 });
 
 test('P8: a failed track directory shows the fallback look (the ISRC, «—»), the money stays', async ({ page }) => {

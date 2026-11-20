@@ -25,7 +25,7 @@ function entryOf(res: z.output<typeof R.tracksQueryResponseSchema>, key: string)
     const release = res.releases[upc];
     if (release) releases[upc] = release;
   }
-  for (const artistId of track?.artists ?? []) {
+  for (const artistId of [...(track?.artists ?? []), ...(track?.participants ?? [])]) {
     const artist = res.artists[artistId];
     if (artist) artists[artistId] = artist;
   }

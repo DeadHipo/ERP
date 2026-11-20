@@ -7,12 +7,22 @@ import { catalog } from '../catalog';
 import { labelQuery } from '../../lib/label';
 import { MONEY_QUERY } from './core';
 
+/** The request of one catalog page (D-262): the label view, the search, the order and the page (D-264: no `catalog`). */
+export interface QueryTrackCatalog {
+  labelId: string;
+  q: string;
+  sort: 'isrc' | 'title';
+  dir: 'asc' | 'desc';
+  limit: number;
+  offset: number;
+}
+
 // The track reads take the label view (D-168): `labelId` '' = «Все»; the key carries it, so a switch refetches.
 export const trackKeys = {
   list: () => ['tracks', 'list'] as const,
   explain: (isrc: string) => ['tracks', 'explain', isrc] as const,
   summary: (account?: string, month?: string, labelId = '') => ['tracks', 'summary', account ?? null, month ?? null, labelId || null] as const,
-  catalog: (labelId = '', current = false) => ['tracks', 'catalog', labelId || null, current ? 'current' : 'all'] as const,
+  catalog: (q: QueryTrackCatalog) => ['tracks', 'catalog', q.labelId || null, q.q, q.sort, q.dir, q.limit, q.offset] as const,
   labels: (isrc: string) => ['tracks', 'labels', isrc] as const,
   meta: (isrc: string) => ['tracks', 'meta', isrc] as const,
   /** The track as it is shown (D-250): one cache entry per ISRC; `['tracks', 'view']` is every one of them. Not a money key. */
@@ -36,11 +46,22 @@ export const trackQueries = {
       queryFn: () => catalog.trackSummary({ account, month, ...labelQuery(labelId) }),
       ...MONEY_QUERY,
     }),
-  /** P5 (D-162): the rows without money (a reference list, no calculation); under a label the ISRCs of its units. */
-  catalog: (labelId = '', current = false) =>
+  /**
+   * P5 (D-262): one page of the ISRCs of the catalog, found, sorted and paged by the server (no names, no money);
+   * asked by the data source of the grid through `fetchQuery`.
+   */
+  catalog: (q: QueryTrackCatalog) =>
     queryOptions({
-      queryKey: trackKeys.catalog(labelId, current),
-      queryFn: () => catalog.trackCatalog({ ...labelQuery(labelId), ...(current ? { catalog: 'current' as const } : {}) }),
+      queryKey: trackKeys.catalog(q),
+      queryFn: () =>
+        catalog.trackCatalog({
+          ...labelQuery(q.labelId),
+          ...(q.q !== '' ? { q: q.q } : {}),
+          sort: q.sort,
+          dir: q.dir,
+          limit: q.limit,
+          offset: q.offset,
+        }),
     }),
   /** The label history of the ISRC (D-172, P6): navigation, no money. */
   labels: (isrc: string) => queryOptions({ queryKey: trackKeys.labels(isrc), queryFn: () => api.tracks.labels(isrc), staleTime: 0 }),
@@ -108,4 +129,13 @@ export function useTracks(isrcs: readonly string[]) {
  */
 export function useCachedTrack(isrc: string): TrackView | null | undefined {
   return useQuery({ ...trackQueries.view(isrc), enabled: false }).data?.track;
+}
+
+/**
+ * The whole directory entry of an ISRC as the cache has it (D-262): the track with the releases and pseudonyms it
+ * names, never asked from here (the page asks the shown rows with `useTracks`). `undefined` until it arrives; the
+ * track is null for an ISRC the directory does not know.
+ */
+export function useCachedTrackEntry(isrc: string) {
+  return useQuery({ ...trackQueries.view(isrc), enabled: false }).data;
 }

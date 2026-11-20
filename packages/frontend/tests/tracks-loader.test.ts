@@ -17,10 +17,12 @@ const viewOf = (isrc: string, over: Partial<TrackView> = {}): TrackView => ({
   isrc,
   catalogTitle: `Song ${isrc}`,
   reportTitle: null,
+  reportArtist: null,
   meta: null,
   catalogLabel: null,
   upcs: [`upc-${isrc}`, 'upc-shared'],
   artists: [`artist-${isrc}`, 'artist-shared'],
+  participants: [],
   ...over,
 });
 

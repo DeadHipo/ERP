@@ -49,6 +49,16 @@ const orNull = (v: string | null | undefined): string | null => (v === null || v
 /** Plain code-unit order, the same on every machine. */
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/**
+ * The catalog title of an ISRC (D-245): the first non-empty `title` of its rows of `owners.tracks` in the order
+ * (upc, id), a row without a UPC last (as ORDER BY upc, id); null = none. The directory and the sort of the catalog
+ * (D-262) read it here, so both name a track alike.
+ */
+export function catalogTitleOf(rows: readonly { id: string; upc: string | null; title: string }[]): string | null {
+  const sorted = [...rows].sort((a, b) => (a.upc === null ? (b.upc === null ? 0 : 1) : b.upc === null ? -1 : cmp(a.upc, b.upc)) || cmp(a.id, b.id));
+  return orNull(sorted.find((t) => t.title !== '')?.title);
+}
+
 export function tracksApi(ctx: FacadeContext) {
   const { owners, splits, labels, db } = ctx;
   return {
@@ -91,16 +101,23 @@ export function tracksApi(ctx: FacadeContext) {
         const history = await owners.trackLabels.list({ isrcs });
         const labelNames = new Map((await labels.listLabels()).map((l) => [l.id, l.name]));
         const index = await owners.artistIndex();
-        const artistsOf = artistsByIsrc({
-          splits: await splits.listSplits({ isrcs }),
-          participations: await splits.listParticipations({ isrcs }),
-          index,
-        });
+        const splitList = await splits.listSplits({ isrcs });
+        const partList = await splits.listParticipations({ isrcs });
+        // D-262: the pseudonyms of the split rows apart from those of the participations; a pseudonym that is a row in
+        // any version of the history is an artist only (a participation that became a row, the sample case)
+        const artistsOf = artistsByIsrc({ splits: splitList, participations: [], index });
+        const participantsOf = artistsByIsrc({ splits: [], participations: partList, index });
+        for (const [isrc, refs] of participantsOf) {
+          const rows = new Set((artistsOf.get(isrc) ?? []).map((a) => a.id));
+          const rest = refs.filter((a) => !rows.has(a.id));
+          if (rest.length > 0) participantsOf.set(isrc, rest);
+          else participantsOf.delete(isrc);
+        }
         const upcs = [
           ...new Set([...[...pairUpcs.values()].flatMap((s) => [...s]), ...trackRows.map((t) => t.upc ?? '')].filter((u) => u !== '')),
         ];
         const registry = await registryByUpc(ctx, undefined, upcs, labelNames);
-        return { trackRows, meta, history, labelNames, index, artistsOf, registry };
+        return { trackRows, meta, history, labelNames, index, artistsOf, participantsOf, registry };
       });
 
       // the rows of `owners.tracks` of an ISRC in the order (upc, id), a row without a UPC last (as ORDER BY upc, id)
@@ -139,14 +156,17 @@ export function tracksApi(ctx: FacadeContext) {
           ? [...new Set([...(pairUpcs.get(isrc) ?? []), ...rows.map((t) => t.upc ?? '')].filter((u) => u !== ''))].sort(cmp)
           : null;
         const refs = visible ? (read.artistsOf.get(isrc) ?? []) : null;
+        const partRefs = visible ? (read.participantsOf.get(isrc) ?? []) : null;
         tracks[isrc] = {
           isrc,
-          catalogTitle: orNull(rows.find((t) => t.title !== '')?.title),
+          catalogTitle: catalogTitleOf(rows),
           reportTitle: visible ? orNull(byIsrc.get(isrc)?.trackTitle) : null,
+          reportArtist: visible ? orNull(byIsrc.get(isrc)?.artistName) : null,
           meta,
           catalogLabel: h ? { id: h.labelId, name: read.labelNames.get(h.labelId) ?? '?' } : null,
           upcs,
           artists: refs ? refs.map((a) => a.id) : null,
+          participants: partRefs ? partRefs.map((a) => a.id) : null,
         };
         for (const upc of upcs ?? []) {
           // the registry row of a label the viewer has: the last updated one, then the smaller label id (as `registryRows`)
@@ -172,7 +192,7 @@ export function tracksApi(ctx: FacadeContext) {
           else if (kept.title === null && kept.labelName === null) kept.title = reported;
         }
         // the owner of a pseudonym as GET /splits and GET /participations give it: the resolved owner of the index
-        for (const a of refs ?? []) artists[a.id] ??= { id: a.id, pseudonym: a.pseudonym, ownerId: read.index.get(a.id)?.ownerId ?? null };
+        for (const a of [...(refs ?? []), ...(partRefs ?? [])]) artists[a.id] ??= { id: a.id, pseudonym: a.pseudonym, ownerId: read.index.get(a.id)?.ownerId ?? null };
       }
       return { tracks, releases, artists };
     },

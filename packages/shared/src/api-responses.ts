@@ -1747,6 +1747,17 @@ export const trackCatalogItemSchema = z.object({
   meta: trackMetaRef,
 });
 export const trackCatalogSchema = z.object({ items: z.array(trackCatalogItemSchema), ...pageFields });
+/**
+ * `GET /tracks/catalog` since D-262: one page of the ISRCs of the catalog (found, filtered and sorted by the server),
+ * nothing else; the screen names them by `POST /tracks/query` and asks their money by `POST /money/master/query`.
+ */
+export const trackCatalogPageSchema = z.object({
+  isrcs: z.array(z.string()).describe('The ISRCs of the page, in the order asked'),
+  total: z.number().int().describe('ISRCs of the whole list after the search and the filters, before limit and offset'),
+  limit: z.number().int().describe('The size of this page (default 50, at most 500)'),
+  offset: z.number().int().describe('The ISRCs skipped before this page'),
+});
+export type TrackCatalogPage = z.infer<typeof trackCatalogPageSchema>;
 export type TrackCatalogItem = z.infer<typeof trackCatalogItemSchema>;
 export type TrackSummaryItem = z.infer<typeof trackSummaryItemSchema>;
 
@@ -2244,6 +2255,10 @@ export const trackViewSchema = z.object({
   isrc: z.string().describe(`D-244: ${D.isrc}`),
   catalogTitle: z.string().nullable().describe('D-244: our title of the track (the first non-empty one of our catalog); null = none'),
   reportTitle: z.string().nullable().describe('D-244: the title in the Believe reports; null = none or not visible to this user'),
+  reportArtist: z
+    .string()
+    .nullable()
+    .describe('D-262: the artist string of the first report pair of the ISRC (key order), as the reports give it: text, not a pseudonym; null = none or not visible to this user'),
   meta: trackViewMetaSchema.nullable().describe('D-244: the track meta (D-238); null = none yet'),
   catalogLabel: z
     .object({
@@ -2256,7 +2271,11 @@ export const trackViewSchema = z.object({
   artists: z
     .array(z.string().describe(`D-244: ${D.artistId}`))
     .nullable()
-    .describe('D-244: the ids of the pseudonyms of its splits and participations, keys of `artists`; null = not visible to this user'),
+    .describe('D-262: the ids of the pseudonyms of its split rows (any version), keys of `artists`; null = not visible to this user'),
+  participants: z
+    .array(z.string().describe(`D-262: ${D.artistId}`))
+    .nullable()
+    .describe('D-262: the ids of the pseudonyms of its participations (any period) that are no split row of it, keys of `artists`; null = not visible to this user'),
 });
 export type TrackView = z.infer<typeof trackViewSchema>;
 

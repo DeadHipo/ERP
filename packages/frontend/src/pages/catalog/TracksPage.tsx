@@ -1,29 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColDef } from 'ag-grid-community';
 import type { MasterRow, TrackCatalogItem, TrackSummaryItem } from '@erp/shared/api-responses';
 import * as api from '../../api/client';
 import { useAction } from '../../api/queries/core';
-import { useMasterRows } from '../../api/queries/money';
-import { trackQueries, useCachedTrack, useTracks } from '../../api/queries/tracks';
+import { trackQueries, useCachedTrack, useCachedTrackEntry, useTracks } from '../../api/queries/tracks';
 import { ActionButton } from '../../components/ActionButton';
-import { ArtistLinks, artistsText } from '../../components/ArtistLinks';
+import { ArtistLinks, artistsHint, artistsText } from '../../components/ArtistLinks';
 import { TrackName } from '../../components/TrackName';
 import { EntityLink } from '../../components/EntityLink';
 import { FormDialog } from '../../components/FormDialog';
 import { PageHeader } from '../../components/PageHeader';
-import { PageState, QueryView, StaleBadge } from '../../components/PageState';
-import { DataGrid } from '../../components/grid/DataGrid';
+import { PageState, QueryView } from '../../components/PageState';
+import { DataGrid, type GridSource } from '../../components/grid/DataGrid';
 import { MoneyValue } from '../../components/money-blocks/MoneyCells';
-import { rowsByIsrc } from '../../components/money-blocks/rows';
-import { SelectField } from '../../components/fields/SelectField';
 import { TextField } from '../../components/fields/TextField';
-import { isrcKey } from '../../lib/isrc';
 import { compareDecimal } from '../../lib/money';
 import { useLabel } from '../../lib/label';
 import { fmt, ru } from '../../i18n/ru';
 import { useUrlParam } from './components/url';
+import { TrackPreview } from './track/TrackPreview';
+import { PreviewOverlay } from '../../components/preview/EntityPanel';
+import { useMasterRows } from '../../api/queries/money';
+import { rowsByIsrc } from '../../components/money-blocks/rows';
+import { isrcKey } from '../../lib/isrc';
 import { FlagChip } from './components/FlagChip';
 
 const t = ru.catalog.tracks;
@@ -41,17 +42,11 @@ type RowMoney = Pick<MasterRow, 'sums' | 'months'>;
  */
 type TrackRow = Omit<TrackCatalogItem, 'registered'> & { money?: RowMoney | null; moneyNotAsked?: true };
 
-/** The most ISRCs one `POST /money/master/query` takes (`masterQueryBody`); a grid page is far smaller. */
-const MAX_ASKED = 5000;
-
-type CatalogFields = Pick<TrackCatalogItem, 'catalogLabelId' | 'catalogLabelName' | 'catalogFrom'>;
-const NO_CATALOG: CatalogFields = { catalogLabelId: null, catalogLabelName: null, catalogFrom: null };
-
 /**
- * A summary item as a row (the account / month mode); its catalog label (D-172) comes from the catalog read of the
- * same label view. Its money is the item's own sums and months, in the shape of a master row.
+ * A summary item as a row (the account / month mode, the P1 drill-down). Its money is the item's own sums and months,
+ * in the shape of a master row. D-262: the catalog page has no catalog label to lend it, so the column is empty here.
  */
-const rowOfSummary = (i: TrackSummaryItem, catalogOf: Map<string, CatalogFields>): TrackRow => ({
+const rowOfSummary = (i: TrackSummaryItem): TrackRow => ({
   isrc: i.isrc,
   upcs: i.upcs,
   title: i.title,
@@ -60,175 +55,129 @@ const rowOfSummary = (i: TrackSummaryItem, catalogOf: Map<string, CatalogFields>
   hasSplit: i.hasSplit,
   hasParticipations: i.hasParticipations,
   meta: i.meta,
-  ...(catalogOf.get(i.isrc) ?? NO_CATALOG),
+  catalogLabelId: null,
+  catalogLabelName: null,
+  catalogFrom: null,
   money: { sums: i, ...(i.months.from !== null && i.months.to !== null ? { months: { from: i.months.from, to: i.months.to, count: i.months.count } } : {}) },
 });
 
+/** A row of the catalog page (D-262): its ISRC; everything else comes from the directory and the money of the page. */
+type PageRow = { isrc: string };
+const pageRowId = (r: PageRow) => r.isrc;
+const pageRowTestId = (r: PageRow) => `track-${r.isrc}`;
+
 /**
- * P5 «Треки» (D-162, D-255). The rows come from `GET /tracks/catalog` (no money). Their money is one block of the
- * master money (`useMasterRows`, grain `isrc`, one request):
- *
- * - by pages (the default): the ISRCs of the rows on the screen (`{ kind: 'isrcs', isrcs }`); a page seen before keeps
- *   its numbers; the money columns do not sort;
- * - «Посчитать все» (`all=1`): every ISRC (`{ kind: 'isrcs' }` without a list); the money columns sort.
- *
- * A row the answer does not name has no units and reads «—». With an account or month (the P1 drill-down) the page is
- * one `GET /tracks/summary` of every row, as before: the master rows have no such filters. Every row is filtered on
- * the client.
+ * The money of the rows on the screen (D-263): one `POST /money/master/query` at the grain `isrc`, by ISRC; `rows`
+ * undefined while it is asked. An ISRC asked without a row has no units («—»).
+ */
+const PageMoney = createContext<{ asked: ReadonlySet<string>; rows: Map<string, MasterRow> | undefined }>({ asked: new Set(), rows: undefined });
+
+/**
+ * P5 «Треки» (D-162, D-262). Without an account or month the grid is fed by `GET /tracks/catalog` page by page (the data
+ * source of `DataGrid`): the server finds (`q`, after a pause of typing), sorts (a click on the ISRC or title header)
+ * and pages the ISRCs; the page, its size and the sort live in `?grid=`. The rows on the screen are named by
+ * the track directory (`useTracks`, `POST /tracks/query`, D-250): title, pseudonyms, catalog label, UPCs; each cell
+ * reads its track from the cache. Their money (`POST /money/master/query`) comes back in the next step. With an account or month (the P1 drill-down) the
+ * page is one `GET /tracks/summary` of every row, filtered on the client, as before.
  */
 export function TracksPage() {
   const [account, setAccount] = useUrlParam('account');
   const [month, setMonth] = useUrlParam('month');
-  const [all, setAll] = useUrlParam('all');
-  const [hasSplit, setHasSplit] = useUrlParam('hasSplit');
-  const [q, setQ] = useUrlParam('q');
-  // D-172: `catalog=current` = only the ISRCs whose open label-history interval is the label (any, under «Все»)
-  const [catalogParam, setCatalogParam] = useUrlParam('catalog');
-  const current = catalogParam === 'current';
+  const [q] = useUrlParam('q');
   const [creating, setCreating] = useState(false);
   const scoped = account !== '' || month !== '';
-  const allMode = !scoped && all === '1';
-  // every row has its money (or will, by one answer): the money columns sort
-  const full = scoped || allMode;
-  // the label view (D-168): the ISRCs of the label's units and their money alone
+  // the label view (D-168): the ISRCs of the label's units alone
   const { labelId } = useLabel();
+  const [, setParams] = useSearchParams();
+  // the search changes the key of the data source: the grid asks again from the first page itself
+  const setParam = (name: string, value: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(name, value);
+        else next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
   const summary = useQuery({ ...trackQueries.summary(account || undefined, month || undefined, labelId), enabled: scoped });
-  // the catalog read (no money) also gives the catalog label of the rows of a full summary
-  const catalog = useQuery(trackQueries.catalog(labelId, current));
-  const catalogOf = useMemo(
-    () => new Map((catalog.data?.items ?? []).map((i): [string, CatalogFields] => [i.isrc, { catalogLabelId: i.catalogLabelId, catalogLabelName: i.catalogLabelName, catalogFrom: i.catalogFrom }])),
-    [catalog.data],
-  );
-  // The ISRCs on the screen (page, sort, filter), settled for a moment before they are asked.
-  const [visible, setVisible] = useState<readonly string[]>([]);
-  const [asked, setAsked] = useState<readonly string[]>([]);
+  // the search goes to the server after a pause of typing; the page goes back to the first one at every key
+  const [askedQ, setAskedQ] = useState(q.trim());
   useEffect(() => {
-    const timer = setTimeout(() => setAsked(visible), 150);
+    const timer = setTimeout(() => setAskedQ(q.trim()), 300);
     return () => clearTimeout(timer);
-  }, [visible]);
-  // The list of the money request: only strings in the ISRC format (the server refuses the whole list otherwise),
-  // each once, sorted, so the same rows are the same cache entry. The cut at `MAX_ASKED` is never reached: the list is
-  // the rows of one grid page (50, 100 or 500, `DataGrid`); it only keeps the request inside the limit of the schema.
-  const askedIsrcs = useMemo(() => [...new Set(asked.flatMap((i) => isrcKey(i) ?? []))].sort().slice(0, MAX_ASKED), [asked]);
-  const pageMoney = useMasterRows({ kind: 'isrcs', isrcs: askedIsrcs }, 'isrc', { enabled: !full && askedIsrcs.length > 0 });
-  const allMoney = useMasterRows({ kind: 'isrcs' }, 'isrc', { enabled: allMode });
-  const money = allMode ? allMoney : pageMoney;
-  // The tracks of the rows on the screen (D-250), in both modes: asked here, like the money, and read from the
-  // cache by the title cell of each row (`TitleCell`); the rows and their texts stay those of the catalog.
-  useTracks(asked);
-  // The money seen so far, by ISRC: a row keeps its numbers while the next page is asked. `null` = asked, no units.
-  const moneyRef = useRef(new Map<string, RowMoney | null>());
-  const [moneyVersion, setMoneyVersion] = useState(0);
-  useEffect(() => {
-    if (!pageMoney.data) return;
-    // the answer is the one of `askedIsrcs` (the key of the query): an ISRC asked and not answered has no units
-    const rowOf = rowsByIsrc(pageMoney.data.rows);
-    for (const i of askedIsrcs) moneyRef.current.set(i, rowOf.get(i) ?? null);
-    setMoneyVersion((v) => v + 1);
-  }, [pageMoney.data, askedIsrcs]);
-  // a new label changes every row's money: forget what was seen under the old one
-  useEffect(() => {
-    moneyRef.current.clear();
-    setMoneyVersion((v) => v + 1);
-  }, [labelId]);
-  const onVisibleRowsChanged = useCallback((rows: TrackRow[]) => {
-    const next = rows.map((r) => r.isrc).sort();
+  }, [q]);
+  // The data source of the grid (D-262): one page of the catalog per request, through the query cache; the key names
+  // what the rows depend on outside the grid (the label view, the search).
+  const queryClient = useQueryClient();
+  const source = useMemo<GridSource<PageRow>>(
+    () => ({
+      key: JSON.stringify([labelId, askedQ]),
+      fetch: async ({ offset, limit, sort }) => {
+        const sortBy = sort?.[0] === 'title' ? 'title' : 'isrc';
+        const page = await queryClient.fetchQuery(trackQueries.catalog({ labelId, q: askedQ, sort: sortBy, dir: sort?.[1] ?? 'asc', limit, offset }));
+        return { rows: page.isrcs.map((isrc) => ({ isrc })), total: page.total };
+      },
+    }),
+    [queryClient, labelId, askedQ],
+  );
+  // The ISRCs on the screen (the loaded rows of the page) are named by the directory (the cells read the cache) and
+  // asked their money in one request (D-263): only the strings in the ISRC format, the server refuses the list else.
+  const [visible, setVisible] = useState<readonly string[]>([]);
+  const onVisibleRowsChanged = useCallback((rows: PageRow[]) => {
+    const next = rows.map((r) => r.isrc);
     setVisible((prev) => (prev.join(',') === next.join(',') ? prev : next));
   }, []);
-  const columns = useMemo(() => trackColumns(full), [full]);
+  useTracks(visible);
+  const moneyIsrcs = useMemo(() => [...new Set(visible.flatMap((i) => isrcKey(i) ?? []))].sort(), [visible]);
+  const pageMoney = useMasterRows({ kind: 'isrcs', isrcs: moneyIsrcs }, 'isrc', { enabled: !scoped && moneyIsrcs.length > 0 });
+  const moneyOfPage = useMemo(
+    () => ({ asked: new Set(moneyIsrcs), rows: pageMoney.data ? rowsByIsrc(pageMoney.data.rows) : undefined }),
+    [moneyIsrcs, pageMoney.data],
+  );
+  // The preview panel of a track (D-263): `?open=<isrc>`, an overlay; the grid marks the row, ‹ › and ↑ / ↓ in the
+  // panel move to the neighbours of the page (none for an ISRC that is not on it).
+  const [open, setOpen] = useUrlParam('open');
+  const onOpen = useCallback((key: string | null) => setOpen(key ?? ''), [setOpen]);
+  // a step goes from the last track asked, not the one drawn: two quick ↓ move two rows
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  const neighbour = (isrc: string, by: -1 | 1) => {
+    const i = visible.indexOf(isrc);
+    return i < 0 ? undefined : visible[i + by];
+  };
+  const step = (by: -1 | 1) => {
+    const target = neighbour(openRef.current, by);
+    if (target === undefined) return;
+    openRef.current = target;
+    setOpen(target);
+  };
+  const hasPrev = open !== '' && neighbour(open, -1) !== undefined;
+  const hasNext = open !== '' && neighbour(open, 1) !== undefined;
   // The P1 drill-down (B or ours of an account and month) opens the list sorted by that column, largest first; the
   // column travels in the router state, so the link itself stays `/tracks?account&month`.
   const location = useLocation();
-  const sortBy = (location.state as { sortBy?: unknown } | null)?.sortBy;
-  const defaultSort = full && (sortBy === 'B' || sortBy === 'ours') ? ([sortBy, 'desc'] as const) : undefined;
+  const sortByState = (location.state as { sortBy?: unknown } | null)?.sortBy;
+  const defaultSort = sortByState === 'B' || sortByState === 'ours' ? ([sortByState, 'desc'] as const) : undefined;
+  const columns = useMemo(() => trackColumns(true), []);
   const needle = q.trim().toLocaleLowerCase('ru');
-  const keep = useCallback(
-    (i: TrackRow) =>
-      // With an account or month scope the API still lists every track (zeros outside the scope): show those with units in it.
-      (!scoped || (i.money?.months?.count ?? 0) > 0) &&
-      (hasSplit === '' || (hasSplit === 'yes') === i.hasSplit) &&
-      (needle === '' ||
-        [i.isrc, i.title, i.meta?.title ?? '', i.meta?.version ?? '', i.artistName, ...i.artists.map((a) => a.pseudonym), ...i.upcs].some((s) =>
-          s.toLocaleLowerCase('ru').includes(needle),
-        )),
-    [scoped, hasSplit, needle],
-  );
   const fullRows = useMemo(
     () =>
       summary.data
         ? summary.data.items
-            .filter((i) => !current || catalogOf.has(i.isrc))
-            .map((i) => rowOfSummary(i, catalogOf))
-            .filter(keep)
+            .filter((i) => (i.months?.count ?? 0) > 0)
+            .map(rowOfSummary)
+            .filter(
+              (i) =>
+                needle === '' ||
+                [i.isrc, i.title, i.meta?.title ?? '', i.meta?.version ?? '', i.artistName, ...i.artists.map((a) => a.pseudonym), ...i.upcs].some((x) =>
+                  x.toLocaleLowerCase('ru').includes(needle),
+                ),
+            )
         : [],
-    [summary.data, keep, current, catalogOf],
-  );
-  const pagedRows = useMemo(
-    () =>
-      catalog.data
-        ? catalog.data.items
-            .map(({ registered: _registered, ...i }): TrackRow => {
-              const key = isrcKey(i.isrc);
-              return key === null ? { ...i, moneyNotAsked: true } : { ...i, money: moneyRef.current.get(key) };
-            })
-            .filter(keep)
-        : [],
-    // moneyVersion: the money of a page arrived (the map is a ref)
-    [catalog.data, keep, moneyVersion],
-  );
-  // «Посчитать все»: the same rows of the catalog; the money of each is its row of the one answer over every ISRC
-  const allRowOf = useMemo(() => (allMoney.data ? rowsByIsrc(allMoney.data.rows) : undefined), [allMoney.data]);
-  const allRows = useMemo(
-    () =>
-      catalog.data
-        ? catalog.data.items
-            .map(({ registered: _registered, ...i }): TrackRow => ({ ...i, money: allRowOf ? (allRowOf.get(isrcKey(i.isrc) ?? i.isrc) ?? null) : undefined }))
-            .filter(keep)
-        : [],
-    [catalog.data, keep, allRowOf],
-  );
-  const grid = (rows: TrackRow[]) => (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
-        <span data-testid="tracks-count">{fmt(t.count, { n: rows.length })}</span>
-        {!scoped ? (
-          full ? (
-            <>
-              <span data-testid="tracks-all-money">{t.allMoney}</span>
-              <button type="button" className="text-accent hover:underline" data-testid="action-visible-only" onClick={() => setAll('')}>
-                {t.visibleOnly}
-              </button>
-            </>
-          ) : (
-            <>
-              <span data-testid="tracks-visible-money">{t.visibleMoney}</span>
-              <button type="button" className="text-accent hover:underline" data-testid="action-compute-all" onClick={() => setAll('1')}>
-                {t.computeAll}
-              </button>
-            </>
-          )
-        ) : null}
-        {/* by pages every request is shown as a refresh (D-162); «Посчитать все» has the long panel until its answer */}
-        {!scoped ? <StaleBadge show={money.isFetching && (!allMode || money.data !== undefined)} /> : null}
-      </div>
-      {/* the states of the money block: the rows of the catalog stay under them */}
-      {!scoped && money.isError && money.data === undefined ? (
-        <div data-testid="tracks-money-error">
-          <PageState variant="error" error={money.error} onRetry={() => void money.refetch()} />
-        </div>
-      ) : allMode && money.data === undefined ? (
-        <PageState variant="long" />
-      ) : null}
-      <DataGrid
-        rowData={rows}
-        columnDefs={columns}
-        getRowId={(r) => r.isrc}
-        rowTestId={(r) => `track-${r.isrc}`}
-        defaultSort={defaultSort}
-        gridStateKey="grid"
-        onVisibleRowsChanged={onVisibleRowsChanged}
-      />
-    </div>
+    [summary.data, needle],
   );
   const emptyAction = (
     <Link to="/sources" className="text-accent hover:underline">
@@ -247,7 +196,7 @@ export function TracksPage() {
         }
       />
       <div className="mb-3 flex flex-wrap items-end gap-3">
-        {account || month ? (
+        {scoped ? (
           <div className="flex items-center gap-2 text-sm" data-testid="tracks-scope">
             {fmt(t.scope, { account: account || '—', month: month || '—' })}
             <button
@@ -264,43 +213,190 @@ export function TracksPage() {
           </div>
         ) : null}
         <div className="w-72">
-          <TextField name="tracks-q" label={t.q} value={q} onChange={setQ} type="search" />
-        </div>
-        <ActionButton
-          name="catalog-current"
-          write={false}
-          variant={current ? 'primary' : 'secondary'}
-          onPress={() => setCatalogParam(current ? '' : 'current')}
-        >
-          <span data-active={current ? 'true' : 'false'} title={t.catalogCurrentHint}>
-            {current ? t.catalogAll : t.catalogCurrent}
-          </span>
-        </ActionButton>
-        <div className="w-72">
-          <SelectField
-            name="tracks-has-split"
-            label={t.hasSplit}
-            value={hasSplit || 'all'}
-            onChange={(v) => setHasSplit(v === 'all' ? '' : v)}
-            options={[
-              { id: 'all', label: t.all },
-              { id: 'yes', label: t.withSplit },
-              { id: 'no', label: t.withoutSplit },
-            ]}
+          <TextField
+            name="tracks-q"
+            label={scoped ? t.q : t.qCatalog}
+            value={q}
+            onChange={(v) => setParam('q', v)}
+            type="search"
           />
         </div>
       </div>
       {scoped ? (
         <QueryView query={summary} money isEmpty={(d) => d.items.length === 0} emptyMessage={t.empty} emptyAction={emptyAction}>
-          {() => grid(fullRows)}
+          {() => (
+            <div className="flex flex-col gap-2">
+              <span className="text-xs text-muted" data-testid="tracks-count">
+                {fmt(t.count, { n: fullRows.length })}
+              </span>
+              <DataGrid rowData={fullRows} columnDefs={columns} getRowId={(r) => r.isrc} rowTestId={(r) => `track-${r.isrc}`} defaultSort={defaultSort} gridStateKey="grid" />
+            </div>
+          )}
         </QueryView>
       ) : (
-        <QueryView query={catalog} isEmpty={(d) => d.items.length === 0} emptyMessage={t.empty} emptyAction={emptyAction}>
-          {() => grid(allMode ? allRows : pagedRows)}
-        </QueryView>
+        <>
+          <PreviewOverlay open={open !== ''} onClose={() => setOpen('')} label={t.previewLabel}>
+            {open ? (
+              <TrackPreview
+                key={open}
+                isrc={open}
+                onClose={() => setOpen('')}
+                onPrev={hasPrev ? () => step(-1) : undefined}
+                onNext={hasNext ? () => step(1) : undefined}
+              />
+            ) : null}
+          </PreviewOverlay>
+          {/* a failed money request of the page: its error above the grid, the rows stay (D-255) */}
+          {pageMoney.isError && pageMoney.data === undefined ? (
+            <div data-testid="tracks-money-error" className="mb-2">
+              <PageState variant="error" error={pageMoney.error} onRetry={() => void pageMoney.refetch()} />
+            </div>
+          ) : null}
+          <PageMoney.Provider value={moneyOfPage}>
+            <DataGrid
+              source={source}
+              columnDefs={PAGE_COLUMNS}
+              getRowId={pageRowId}
+              rowTestId={pageRowTestId}
+              gridStateKey="grid"
+              rowHeight={60}
+              onVisibleRowsChanged={onVisibleRowsChanged}
+              openKey={open || null}
+              onOpen={onOpen}
+            />
+          </PageMoney.Provider>
+        </>
       )}
       {creating ? <CreateTrackDialog onClose={() => setCreating(false)} /> : null}
     </div>
+  );
+}
+
+/**
+ * The columns of the catalog page (D-262): after the chevron of the preview panel (D-263, the grid's own) the ISRC,
+ * what the track directory says of the row (D-250) and what it earned (D-263). Only the ISRC and the title sort, by
+ * the server (`displayTitleOf`); a directory cell is empty until its track arrives.
+ */
+const PAGE_COLUMNS: ColDef<PageRow>[] = [
+  {
+    colId: 'isrc',
+    headerName: t.cols.isrc,
+    minWidth: 150,
+    valueGetter: (p) => p.data?.isrc,
+    cellRenderer: (p: { data?: PageRow }) => (p.data ? <EntityLink kind="isrc" id={p.data.isrc} /> : null),
+  },
+  // the cover, the title and «version · ISRC» of the track (D-242, D-250)
+  {
+    colId: 'title',
+    headerName: t.cols.title,
+    minWidth: 240,
+    valueGetter: (p) => p.data?.isrc,
+    cellRenderer: (p: { data?: PageRow }) => (p.data ? <TitleCell isrc={p.data.isrc} title="" /> : null),
+  },
+  // the pseudonyms of the track in the directory's order (D-166, D-245)
+  {
+    colId: 'artist',
+    headerName: t.cols.artist,
+    minWidth: 160,
+    sortable: false,
+    valueGetter: (p) => p.data?.isrc,
+    cellRenderer: (p: { data?: PageRow }) => (p.data ? <ArtistsCell isrc={p.data.isrc} /> : null),
+  },
+  // D-263: the net of the track (all its report months), from the one money request of the page
+  {
+    colId: 'earned',
+    headerName: t.cols.earned,
+    headerTooltip: t.cols.earnedHint,
+    minWidth: 130,
+    sortable: false,
+    valueGetter: (p) => p.data?.isrc,
+    cellRenderer: (p: { data?: PageRow }) => (p.data ? <EarnedCell isrc={p.data.isrc} /> : null),
+  },
+  // D-172: the label of the open label-history interval; not the book
+  {
+    colId: 'catalogLabel',
+    headerName: ru.catalog.catalogLabel.col,
+    headerTooltip: ru.catalog.catalogLabel.hint,
+    minWidth: 140,
+    sortable: false,
+    valueGetter: (p) => p.data?.isrc,
+    cellRenderer: (p: { data?: PageRow }) => (p.data ? <CatalogLabelCell isrc={p.data.isrc} /> : null),
+  },
+  {
+    colId: 'upcs',
+    headerName: t.cols.upcs,
+    minWidth: 150,
+    sortable: false,
+    valueGetter: (p) => p.data?.isrc,
+    cellRenderer: (p: { data?: PageRow }) => (p.data ? <UpcsCell isrc={p.data.isrc} /> : null),
+  },
+];
+
+/**
+ * The pseudonyms of a row from the cached directory entry; nothing until it arrives. The artists on one line, the
+ * participants (D-262) on the next after a chip «участие»; each line is cut with «…», the hint has every name.
+ */
+function ArtistsCell({ isrc }: { isrc: string }) {
+  const entry = useCachedTrackEntry(isrc);
+  if (!entry) return null;
+  const of = (ids: readonly string[] | null | undefined) => (ids ?? []).flatMap((id) => entry.artists[id] ?? []);
+  const artists = of(entry.track?.artists);
+  const participants = of(entry.track?.participants);
+  return (
+    <span className="block min-w-0 truncate leading-normal" title={artistsHint(artists, participants)}>
+      <ArtistLinks artists={artists} participants={participants} reportName={entry.track?.reportArtist ?? undefined} />
+    </span>
+  );
+}
+
+/**
+ * What a row earned (D-263): the net of its row of the page's money; «…» while the money is asked, «—» for an ISRC
+ * without units, «?» for a string that is not an ISRC (it is not asked by pages, D-255).
+ */
+function EarnedCell({ isrc }: { isrc: string }) {
+  const money = useContext(PageMoney);
+  const key = isrcKey(isrc);
+  if (key === null)
+    return (
+      <span data-col="earned" data-money-not-asked="true" className="text-muted" title={t.moneyNotAsked}>
+        {t.moneyNotAskedMark}
+      </span>
+    );
+  if (!money.asked.has(key) || money.rows === undefined)
+    return (
+      <span data-col="earned" data-testid="money-pending" className="text-muted">
+        {t.moneyPending}
+      </span>
+    );
+  const row = money.rows.get(key);
+  return (
+    <span data-col="earned" data-no-units={row === undefined ? 'true' : undefined} className="font-medium">
+      <MoneyValue sums={row?.sums} col="net" />
+    </span>
+  );
+}
+
+/** The catalog label of a row (D-172) from the cached directory entry. */
+function CatalogLabelCell({ isrc }: { isrc: string }) {
+  const entry = useCachedTrackEntry(isrc);
+  if (!entry) return null;
+  const label = entry.track?.catalogLabel ?? null;
+  return (
+    <span data-col="catalogLabel" data-label-id={label?.id ?? ''}>
+      {label?.name ?? ru.catalog.catalogLabel.none}
+    </span>
+  );
+}
+
+/** The UPCs of a row from the cached directory entry, each a link to its release. */
+function UpcsCell({ isrc }: { isrc: string }) {
+  const entry = useCachedTrackEntry(isrc);
+  return (
+    <span className="flex flex-col leading-tight">
+      {(entry?.track?.upcs ?? []).map((u) => (
+        <EntityLink key={u} kind="upc" id={u} />
+      ))}
+    </span>
   );
 }
 

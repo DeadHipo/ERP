@@ -24,3 +24,8 @@ body {
   color: var(--foreground);
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
+
+/* D-263: the row whose preview panel is open, marked like a selected row */
+.ag-row.ag-row-open {
+  background-color: var(--grid-selected);
+}

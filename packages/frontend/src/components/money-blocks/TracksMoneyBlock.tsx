@@ -59,7 +59,12 @@ export function TracksMoneyBlock(props: {
                 </Td>
                 <Td col="artists">
                   {/* the pseudonyms of the track in the directory's order; nothing until its track arrives */}
-                  {track === undefined ? null : <ArtistLinks artists={(track?.artists ?? []).flatMap((id) => tracks.artist(id) ?? [])} />}
+                  {track === undefined ? null : (
+                    <ArtistLinks
+                      artists={(track?.artists ?? []).flatMap((id) => tracks.artist(id) ?? [])}
+                      participants={(track?.participants ?? []).flatMap((id) => tracks.artist(id) ?? [])}
+                    />
+                  )}
                 </Td>
                 <MoneyCells sums={rowOf.get(isrc)?.sums ?? (props.noUnits === 'zero' ? NO_UNITS : undefined)} />
               </tr>

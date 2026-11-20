@@ -259,7 +259,7 @@ describe('GET /tracks/summary (N5)', () => {
     ]);
     expect(empty.artists).toEqual([]);
     expect(unknown.artists).toEqual([]);
-    const catalog = (await request(appOf(c)).get('/api/v1/tracks/catalog').expect(200)).body.items as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const catalog = (await c.f.trackCatalog()).items;
     expect(catalog.map((i) => [i.isrc, i.artists])).toEqual(items.map((i) => [i.isrc, i.artists]));
     const page = (await request(appOf(c)).get('/api/v1/tracks/summary').query({ isrcs: I(1) }).expect(200)).body.items as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(page.map((i) => [i.isrc, i.artists])).toEqual([[I(1), t1.artists]]);

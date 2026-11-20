@@ -33,10 +33,8 @@ export function aggregatesRouter(facade: Facade, opts: { tmpDir: string }) {
     const { limit, offset, ...q } = parse(S.trackSummaryQuery, req.query);
     res.json(pagedField(res, await facade.trackSummary(q), 'items', { limit, offset }));
   });
-  r.get('/tracks/catalog', async (req, res) => {
-    const { limit, offset, ...q } = parse(S.trackCatalogQuery, req.query);
-    res.json(pagedField(res, await facade.trackCatalog(q), 'items', { limit, offset }));
-  });
+  // D-262: one page of ISRCs, always paged (50 by default), found and sorted by the server
+  r.get('/tracks/catalog', async (req, res) => res.json(await facade.trackCatalogPage(parse(S.trackCatalogQuery, req.query))));
   // the track directory (D-245): a read sent as a POST (D-246), no operator and no audit row
   r.post('/tracks/query', async (req, res) => res.json(await facade.tracksOf(parse(S.tracksQueryBody, req.body).isrcs, viewerOf(res))));
   // the master money as rows (D-248): a read sent as a POST (D-246); the right is `can()` by `?label=`, no viewer

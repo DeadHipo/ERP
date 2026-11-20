@@ -9,6 +9,8 @@ import { nameMaps as namesOfPairs, registryByUpc as registryRowsByUpc } from './
 import { ownersReach } from './owner-scope';
 import { artistsByIsrc, unionArtists, type ArtistIndex } from './track-artists';
 import { metaLookup } from './track-meta-lite';
+import { catalogTitleOf } from './tracks';
+import { baseTitleOf, displayTitleOf } from '@erp/shared/track-title';
 
 /**
  * The owner id list of `GET /owners/payables?ids=` (comma-separated). At most 200: UUIDs are long and the request line
@@ -34,6 +36,11 @@ import type { FacadeContext, PayoutArea } from './context';
 import { cutCalculation, cutFilter, cutOperations } from './as-of';
 import type { splitsApi } from './splits';
 import { ALL_VIEWER, viewerHolds, viewerSees, type Viewer } from './viewer';
+
+/** The page of `GET /tracks/catalog` without `limit` (D-262). */
+const CATALOG_PAGE = 50;
+/** The order of the shown titles (D-262): Russian collation, any case and accent alike, numbers by value. */
+const TITLE_ORDER = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
 
 // Money aggregates for the screens (D-142, 17 N4..N13): every one is a view of ONE calculation, grouped in JS.
 // Nothing here decides who gets what: the numbers are sums of the layers' own allocations, and the C side is the same
@@ -89,6 +96,82 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
         [...rows].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.labelId.localeCompare(b.labelId))[0],
       ]),
     );
+
+  /**
+   * The tracks without money (D-162, the first phase of P5): every ISRC that earns in the loaded files, is registered,
+   * or has an interval in the label history (D-172), with its UPCs, names and whether it has a split or participations.
+   * No calculation. Under a label (D-264): the ISRCs of the label's files (D-169) and those that are or ever were in its
+   * catalog (any interval of the label history of the label, open or closed): a track moved to another label stays in
+   * the list of the label it left. Under «Все» every ISRC. So it may hold ISRCs that `trackSummary()` does not (no units).
+   */
+  const catalogRows = async (f: { label?: string } = {}) => {
+    // under a label (D-168): the ISRCs of the label's files (D-169) and those of any history interval of the label
+    // (D-264: is or was in its catalog). A registered track without units and without an interval is «Все» only
+    const lc = await labelContext(f.label);
+    const { tracks, splitList, partList, artistsOf, history, labelNames } = await db.snapshot(async () => {
+      const tracks = await owners.listTracks();
+      const splitList = await splits.listSplits();
+      const partList = await splits.listParticipations();
+      const index = (await owners.artistIndex()) as ArtistIndex;
+      // the catalog label now (D-172): navigation, the money of P5 stays by the files
+      const history = await owners.trackLabels.list();
+      const labelNames = new Map((await ctx.labels.listLabels()).map((l) => [l.id, l.name]));
+      return { tracks, splitList, partList, artistsOf: artistsByIsrc({ splits: splitList, participations: partList, index }), history, labelNames };
+    });
+    const open = new Map(history.filter((h) => h.validTo === null).map((h) => [h.isrc, h]));
+    const { attrs, byIsrc } = await nameMaps();
+    const upcsOf = new Map<string, Set<string>>();
+    for (const k of attrs.keys()) {
+      const [isrc, upc] = k.split('|') as [string, string];
+      if (isrc === '') continue;
+      (upcsOf.get(isrc) ?? upcsOf.set(isrc, new Set()).get(isrc))?.add(upc);
+    }
+    const tracksOf = groupBy(
+      tracks.filter((t) => t.isrc),
+      (t) => t.isrc as string,
+    );
+    const withSplit = new Set(splitList.map((s) => s.isrc));
+    const withParts = new Set(partList.map((p) => p.isrc));
+    // every ISRC that ever had an interval of the label (D-264), and every ISRC of the history under «Все»
+    const inHistory = new Set(history.filter((h) => !lc || h.labelId === lc.book.id).map((h) => h.isrc));
+    const isrcs = new Set(
+      [...upcsOf.keys(), ...tracksOf.keys(), ...history.map((h) => h.isrc)].filter((i) => !lc || lc.visible.isrcs.has(i) || inHistory.has(i)),
+    );
+    const metaOf = await metaLookup(owners, isrcs); // D-242: the track meta of each row, no money
+    const titleOf = new Map<string, string | null>();
+    const items = [...isrcs].sort().map((isrc) => {
+      const ts = tracksOf.get(isrc) ?? [];
+      const upcs = [...new Set([...(upcsOf.get(isrc) ?? []), ...ts.map((t) => t.upc).filter((x): x is string => !!x)])].sort();
+      const names = upcs.map((u) => attrs.get(`${isrc}|${u}`)).find((x) => x) ?? byIsrc.get(isrc);
+      // the shown title (D-262): the rule of the screen (`displayTitleOf`) over the meta, the catalog rows and the
+      // title of the report pair of the directory (`nameMaps().byIsrc`), so the order is the order of what is seen
+      const m = metaOf(isrc);
+      titleOf.set(
+        isrc,
+        displayTitleOf({
+          isrc,
+          meta: m ? { baseTitle: baseTitleOf(m.title, m.version) } : null,
+          catalogTitle: catalogTitleOf(ts),
+          reportTitle: byIsrc.get(isrc)?.trackTitle || null,
+        }),
+      );
+      return {
+        isrc,
+        upcs,
+        title: ts[0]?.title ?? names?.trackTitle ?? '',
+        artistName: names?.artistName ?? '',
+        artists: artistsOf.get(isrc) ?? [],
+        hasSplit: withSplit.has(isrc),
+        hasParticipations: withParts.has(isrc),
+        registered: ts.length > 0,
+        catalogLabelId: open.get(isrc)?.labelId ?? null,
+        catalogLabelName: open.has(isrc) ? (labelNames.get(open.get(isrc)?.labelId ?? '') ?? '?') : null,
+        catalogFrom: open.get(isrc)?.validFrom ?? null,
+        meta: metaOf(isrc),
+      };
+    });
+    return { items, titleOf };
+  };
 
   const api = {
     /**
@@ -221,72 +304,52 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
       return { calculatedAt: new Date().toISOString(), items };
     },
 
+    /** The catalog rows of P5 without money (D-162): see `catalogRows`. */
+    async trackCatalog(f: { label?: string } = {}) {
+      return { items: (await catalogRows(f)).items };
+    },
+
     /**
-     * The tracks without money (D-162, the first phase of P5): every ISRC that earns in the loaded files, is
-     * registered, or has an open label-history interval (D-172), with its UPCs, names and whether it has a split or
-     * participations. No calculation; the money of the visible rows comes from `trackSummary({ isrcs })`. The ISRC set
-     * is the files' ISRCs (under a label: of its files) plus those of an open interval (under a label: of that label);
-     * under «Все» an ISRC known only from an operator interval appears too. `catalog=current`: the open-interval ones
-     * only. So it may hold ISRCs that `trackSummary()` does not (no units).
+     * `GET /tracks/catalog` since D-262: the ISRCs of the catalog (`catalogRows`: the same set under the same label),
+     * found by `q`, sorted and cut to one page by the server. `q` (any case) is found in the title of the
+     * track meta, a pseudonym of a split row or a participation (any period), or the ISRC (dashes and spaces ignored);
+     * not in the report strings. `sort=title` orders by the shown title (`displayTitleOf`, the rule of the screen),
+     * a track without one last in either direction, then by ISRC; `sort=isrc` (default) by ISRC. Navigation, no money.
      */
-    async trackCatalog(f: { label?: string; catalog?: 'all' | 'current' } = {}) {
-      // under a label (D-168): the ISRCs of the label's files (D-169) and those whose open history interval is the
-      // label's (D-172, К12); `catalog=current`: only the latter. A registered track without units is «Все» only
-      const lc = await labelContext(f.label);
-      const { tracks, splitList, partList, artistsOf, history, labelNames } = await db.snapshot(async () => {
-        const tracks = await owners.listTracks();
-        const splitList = await splits.listSplits();
-        const partList = await splits.listParticipations();
-        const index = (await owners.artistIndex()) as ArtistIndex;
-        // the catalog label now (D-172): navigation, the money of P5 stays by the files
-        const history = await owners.trackLabels.list();
-        const labelNames = new Map((await ctx.labels.listLabels()).map((l) => [l.id, l.name]));
-        return { tracks, splitList, partList, artistsOf: artistsByIsrc({ splits: splitList, participations: partList, index }), history, labelNames };
-      });
-      const open = new Map(history.filter((h) => h.validTo === null).map((h) => [h.isrc, h]));
-      const { attrs, byIsrc } = await nameMaps();
-      const upcsOf = new Map<string, Set<string>>();
-      for (const k of attrs.keys()) {
-        const [isrc, upc] = k.split('|') as [string, string];
-        if (isrc === '') continue;
-        (upcsOf.get(isrc) ?? upcsOf.set(isrc, new Set()).get(isrc))?.add(upc);
-      }
-      const tracksOf = groupBy(
-        tracks.filter((t) => t.isrc),
-        (t) => t.isrc as string,
-      );
-      const withSplit = new Set(splitList.map((s) => s.isrc));
-      const withParts = new Set(partList.map((p) => p.isrc));
-      const current = (i: string) => {
-        const h = open.get(i);
-        return h !== undefined && (!lc || h.labelId === lc.book.id);
-      };
-      const isrcs = new Set(
-        [...upcsOf.keys(), ...tracksOf.keys(), ...open.keys()].filter((i) =>
-          f.catalog === 'current' ? current(i) : !lc || lc.visible.isrcs.has(i) || current(i),
-        ),
-      );
-      const metaOf = await metaLookup(owners, isrcs); // D-242: the track meta of each row, no money
-      const items = [...isrcs].sort().map((isrc) => {
-        const ts = tracksOf.get(isrc) ?? [];
-        const upcs = [...new Set([...(upcsOf.get(isrc) ?? []), ...ts.map((t) => t.upc).filter((x): x is string => !!x)])].sort();
-        const names = upcs.map((u) => attrs.get(`${isrc}|${u}`)).find((x) => x) ?? byIsrc.get(isrc);
-        return {
-          isrc,
-          upcs,
-          title: ts[0]?.title ?? names?.trackTitle ?? '',
-          artistName: names?.artistName ?? '',
-          artists: artistsOf.get(isrc) ?? [],
-          hasSplit: withSplit.has(isrc),
-          hasParticipations: withParts.has(isrc),
-          registered: ts.length > 0,
-          catalogLabelId: open.get(isrc)?.labelId ?? null,
-          catalogLabelName: open.has(isrc) ? (labelNames.get(open.get(isrc)?.labelId ?? '') ?? '?') : null,
-          catalogFrom: open.get(isrc)?.validFrom ?? null,
-          meta: metaOf(isrc),
-        };
-      });
-      return { items };
+    async trackCatalogPage(f: {
+      label?: string;
+      q?: string;
+      sort?: 'isrc' | 'title';
+      dir?: 'asc' | 'desc';
+      limit?: number;
+      offset?: number;
+    }) {
+      const { items, titleOf } = await catalogRows({ label: f.label });
+      const needle = (f.q ?? '').trim().toLocaleLowerCase('ru');
+      const isrcNeedle = needle.replace(/[-\s]/g, '');
+      const found =
+        needle === ''
+          ? items
+          : items.filter(
+              (i) =>
+                (isrcNeedle !== '' && i.isrc.toLocaleLowerCase('ru').replace(/[-\s]/g, '').includes(isrcNeedle)) ||
+                (i.meta?.title ?? '').toLocaleLowerCase('ru').includes(needle) ||
+                i.artists.some((a) => a.pseudonym.toLocaleLowerCase('ru').includes(needle)),
+            );
+      const sign = f.dir === 'desc' ? -1 : 1;
+      const byIsrc = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      const isrcs = found.map((i) => i.isrc);
+      if (f.sort === 'title') {
+        isrcs.sort((a, b) => {
+          const ta = titleOf.get(a) ?? null;
+          const tb = titleOf.get(b) ?? null;
+          if (ta === null || tb === null) return ta === tb ? byIsrc(a, b) : ta === null ? 1 : -1;
+          return sign * TITLE_ORDER.compare(ta, tb) || byIsrc(a, b);
+        });
+      } else isrcs.sort((a, b) => sign * byIsrc(a, b));
+      const limit = f.limit ?? CATALOG_PAGE;
+      const offset = f.offset ?? 0;
+      return { isrcs: isrcs.slice(offset, offset + limit), total: isrcs.length, limit, offset };
     },
 
     /**

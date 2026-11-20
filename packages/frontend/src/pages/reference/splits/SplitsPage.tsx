@@ -1,6 +1,6 @@
 import { TrackName } from '../../../components/TrackName';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { ColDef } from 'ag-grid-community';
 import type { SplitListItem } from '@erp/shared/api-responses';
@@ -31,10 +31,24 @@ type Dialog = { kind: 'create' } | { kind: 'confirm'; split: SplitListItem } | {
 
 /** Server paging of a list page: `limit`/`offset` in the URL, the previous/next buttons and the range text. */
 export function usePaging() {
-  const [limit, setLimit] = useUrlParam('limit');
+  const [limit] = useUrlParam('limit');
   const [offset, setOffset] = useUrlParam('offset');
+  const [, setParams] = useSearchParams();
   const size = SIZES.includes(limit) ? limit : '50';
-  return { size, offset: offset === '' ? '0' : offset, setSize: (v: string) => { setLimit(v === '50' ? '' : v); setOffset(''); }, setOffset: (v: string) => setOffset(v === '0' ? '' : v) };
+  // the size and the first page in one update of the URL (D-262): two updates in a row start from the same URL, and
+  // the second drops the first
+  const setSize = (v: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (v === '50') next.delete('limit');
+        else next.set('limit', v);
+        next.delete('offset');
+        return next;
+      },
+      { replace: true },
+    );
+  return { size, offset: offset === '' ? '0' : offset, setSize, setOffset: (v: string) => setOffset(v === '0' ? '' : v) };
 }
 
 export function Pager(props: { total: number; shown: number; size: string; offset: string; setOffset: (v: string) => void; setSize: (v: string) => void; testId: string }) {

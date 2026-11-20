@@ -81,7 +81,7 @@ describe('the label checklist (D-172)', () => {
       `/labels/${fresh.id}`,
       '/sources',
       '/signals/labelUnmapped',
-      '/tracks?catalog=current',
+      '/tracks',
       '/tracks?hasSplit=no',
       '/artists?status=no_owner',
       '/splits?status=unconfirmed',

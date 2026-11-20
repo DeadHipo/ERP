@@ -163,7 +163,8 @@ export function onboardingApi(ctx: FacadeContext) {
         state: isrcs.size > 0 && withoutLabel === 0 ? 'done' : 'todo',
         count: withoutLabel,
         counts: { isrcs: isrcs.size, withOpenInterval: withOpen, tracksWithoutLabel: withoutLabel, releases: pg.registry.length, releasesIncomplete: incomplete },
-        link: '/tracks?catalog=current',
+        // D-264: the list of the label is its catalog (its files and every track that is or was its)
+        link: '/tracks',
       });
 
       // splits: ISRCs of the files with no split and no participation at any time

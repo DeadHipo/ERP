@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { account, apiPost, choose, expectMoneyCalls, expectTracksMoneyIsApi, isrc, labelOf, openAs, settled, toastOk, upc } from '../helpers';
+import { account, apiPost, choose, expectTracksMoneyIsApi, isrc, labelOf, openAs, settled, toastOk, upc } from '../helpers';
 
 // The label history of an ISRC and the release registry (D-172, S47–S48 of 19). S47: an ISRC of its own (QZTST2747101,
 // no report lines): no history; the operator sets 0to8 from 2026-01-15 (floored to 2026-01-01), then replaces it with
 // Echo8 from the same month (one row); the same again is 409 catalog_same_label; P6 names Echo8 as the catalog label and
-// P5 «Только каталог лейбла» lists the ISRC with it. S48: one synthetic report of 0to8 (account 2748100, UPC
+// P5 under Echo8 lists the ISRC with it (D-264). S48: one synthetic report of 0to8 (account 2748100, UPC
 // 2748100000001, one ISRC, its track registered), then the Believe release export of 0to8 with that UPC and «# of track» 2: inserted, then
 // unchanged; P7 under 0to8 marks it registered, the registry view shows isrcsInUnits 1, P8 the registry row and the
 // missing track.
@@ -42,27 +42,17 @@ test('S47 the label history: set, replace, same label refused; P6 and P5 show th
   await page.getByTestId('form-dialog-close').click();
   await expect(page.getByTestId('track-catalog-label')).toContainText('Echo8');
   await expect(page.getByTestId('track-catalog-label')).toHaveAttribute('data-label-id', labelOf('Echo8'));
-  // P5: the catalog of the labels (an ISRC known only from its interval), its catalog label column
-  await openAs(page, '/tracks');
-  await page.getByTestId('action-catalog-current').click();
-  await expect(page).toHaveURL(/catalog=current/);
+  // P5 under Echo8 (D-264): the list of the label holds an ISRC known only from its interval, with its catalog label
+  await openAs(page, `/tracks?label=${labelOf('Echo8')}`);
   const track = page.getByTestId(`track-${I}`);
   await page.getByTestId('field-tracks-q').fill(I);
   await expect(track.locator('[data-col="catalogLabel"]')).toHaveText('Echo8');
   await expect(track.locator('[data-col="catalogLabel"]')).toHaveAttribute('data-label-id', labelOf('Echo8'));
-  // D-255: a track of the catalog without report lines has no row in the money answer: «—» in every money cell
-  // (it read 0 before), by pages and under «Посчитать все»; no cell is left waiting
+  // D-255: a track of the catalog without report lines has no row in the money answer: «—», nothing left waiting
   await settled(page);
-  expect(await expectTracksMoneyIsApi(page, [I])).toEqual([]);
+  expect(await expectTracksMoneyIsApi(page, [I], { label: labelOf('Echo8') })).toEqual([]);
   await expect(track.getByTestId('money-pending')).toHaveCount(0);
   await expect(track.getByTestId('money')).toHaveCount(0);
-  await expect(track.locator('[col-id="months"]')).toHaveText('');
-  await openAs(page, `/tracks?catalog=current&all=1&q=${I}`);
-  await settled(page);
-  expectMoneyCalls(page, 1);
-  await expect(page.getByTestId('tracks-all-money')).toBeVisible();
-  expect(await expectTracksMoneyIsApi(page, [I], { all: true })).toEqual([]);
-  await expect(track.getByTestId('money-pending')).toHaveCount(0);
 });
 
 const HEADER = '"Release Title";Version;Artist;Label;"Release date / Hour / Time zone";"# of track";UPC;"Cat. #";"# of territories";"# of stores"';

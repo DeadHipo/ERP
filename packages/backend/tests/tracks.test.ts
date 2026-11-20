@@ -105,6 +105,7 @@ describe('the track directory of the facade (D-245)', () => {
       isrc: I(1),
       catalogTitle: 'Catalog one',
       reportTitle: 'Report one',
+      reportArtist: 'Synthetic Artist', // the artist string of the report pair, text (D-262)
       meta: {
         title: 'Song - Slowed',
         baseTitle: 'Song',
@@ -118,15 +119,16 @@ describe('the track directory of the facade (D-245)', () => {
       },
       catalogLabel: { id: A, name: '0to8' },
       upcs: [U1],
-      artists: [c.id('PA'), c.id('QA')], // by pseudonym, then id (`artistsByIsrc`)
+      artists: [c.id('PA')], // the split rows (D-262), by pseudonym, then id (`artistsByIsrc`)
+      participants: [c.id('QA')], // the participation of QA (D-262), no row of the track
     });
     // an empty report title is null (D-243); no meta is null
-    expect(r.tracks[I(2)]).toEqual({ isrc: I(2), catalogTitle: 'Catalog two', reportTitle: null, meta: null, catalogLabel: null, upcs: [U1], artists: [c.id('PA')] });
+    expect(r.tracks[I(2)]).toEqual({ isrc: I(2), catalogTitle: 'Catalog two', reportTitle: null, reportArtist: 'Synthetic Artist', meta: null, catalogLabel: null, upcs: [U1], artists: [c.id('PA')], participants: [] });
     // only a meta (and a closed label interval, which is no catalog label): present, nothing else
-    expect(r.tracks[I(4)]).toMatchObject({ catalogTitle: null, reportTitle: null, catalogLabel: null, upcs: [], artists: [] });
+    expect(r.tracks[I(4)]).toMatchObject({ catalogTitle: null, reportTitle: null, catalogLabel: null, upcs: [], artists: [], participants: [] });
     expect(r.tracks[I(4)]?.meta).toMatchObject({ title: 'Only a meta', baseTitle: 'Only a meta', version: null });
     // only report pairs: no catalog title; the report title is that of the first pair in key order (ISRC|UPC)
-    expect(r.tracks[I(6)]).toEqual({ isrc: I(6), catalogTitle: null, reportTitle: 'Report six', meta: null, catalogLabel: null, upcs: [U4], artists: [] });
+    expect(r.tracks[I(6)]).toEqual({ isrc: I(6), catalogTitle: null, reportTitle: 'Report six', reportArtist: 'Synthetic Artist', meta: null, catalogLabel: null, upcs: [U4], artists: [], participants: [] });
     expect(r.tracks[I(7)]).toMatchObject({ reportTitle: 'Report seven, first key', upcs: [U1, U7] });
     // the answer is the schema's shape: no `updatedBy` of the meta
     expect(JSON.stringify(r)).not.toMatch(/updatedBy|updatedAt|op1/);
@@ -181,10 +183,12 @@ describe('the track directory of the facade (D-245)', () => {
       isrc: I(3),
       catalogTitle: 'Catalog three',
       reportTitle: null,
+      reportArtist: null,
       meta: { title: 'Meta three', baseTitle: 'Meta three', version: null, artists: null, durationMs: null, explicit: null, releaseDate: null, coverUrl: null, primaryPlatform: null },
       catalogLabel: { id: B, name: 'Echo8' },
       upcs: null,
       artists: null,
+      participants: null,
     });
     expect(Object.keys(r.releases)).not.toContain(U2);
     expect(Object.keys(r.artists).sort()).toEqual([c.id('PA'), c.id('QA')].sort());
@@ -194,7 +198,7 @@ describe('the track directory of the facade (D-245)', () => {
     // the viewer of B: the mirror
     const b = await f.tracksOf(all, vB);
     expect(b.tracks[I(3)]).toEqual(full.tracks[I(3)]);
-    expect(b.tracks[I(1)]).toMatchObject({ catalogTitle: 'Catalog one', reportTitle: null, upcs: null, artists: null });
+    expect(b.tracks[I(1)]).toMatchObject({ catalogTitle: 'Catalog one', reportTitle: null, upcs: null, artists: null, participants: null });
     expect(b.tracks[I(1)]?.meta).toEqual(full.tracks[I(1)]?.meta);
     expect(Object.keys(b.artists)).toEqual([c.id('PB')]);
     expect(b.releases[U2]).toMatchObject({ title: 'Registry U2 of B', labelName: 'Echo8' });
@@ -205,7 +209,7 @@ describe('the track directory of the facade (D-245)', () => {
   it('an ISRC known only by a pair of another book is absent for the viewer of label A, as an unknown one; present for every label', async () => {
     const { f, vA, vB, all } = await world();
     const full = await f.tracksOf(all);
-    expect(full.tracks[I(8)]).toEqual({ isrc: I(8), catalogTitle: null, reportTitle: 'Report eight', meta: null, catalogLabel: null, upcs: [U8], artists: [] });
+    expect(full.tracks[I(8)]).toEqual({ isrc: I(8), catalogTitle: null, reportTitle: 'Report eight', reportArtist: 'Synthetic Artist', meta: null, catalogLabel: null, upcs: [U8], artists: [], participants: [] });
     expect(full.releases[U8]).toEqual({ upc: U8, title: 'Synthetic Release', version: null, releaseDate: null, labelName: null, trackCount: null });
     const a = await f.tracksOf(all, vA);
     expect(Object.keys(a.tracks)).toEqual([1, 2, 3, 4, 5, 6, 7].map(I)); // I(3) stays: it has a track row, a meta, an interval
@@ -281,5 +285,66 @@ describe('the track directory of the facade (D-245)', () => {
     expect(await f.tracksOf([I(9)], vA)).toEqual({ tracks: {}, releases: {}, artists: {} });
     expect(await f.tracksOf([])).toEqual({ tracks: {}, releases: {}, artists: {} });
     await expect(f.tracksOf(['nope'])).rejects.toMatchObject({ statusCode: 400 });
+  });
+});
+
+describe('the catalog page (D-262): GET /tracks/catalog finds, sorts and pages ISRCs on the server', () => {
+  it('pages: the pages of a list are the list, in order; total is the whole list', async () => {
+    const { f } = await world();
+    const whole = await f.trackCatalogPage({ limit: 500 });
+    expect(whole.isrcs).toEqual([...whole.isrcs].sort());
+    expect(whole.total).toBe(whole.isrcs.length);
+    expect(whole.isrcs).toEqual(expect.arrayContaining([I(1), I(2), I(3), I(5), I(6), I(7), I(8)]));
+    const first = await f.trackCatalogPage({ limit: 3 });
+    const second = await f.trackCatalogPage({ limit: 3, offset: 3 });
+    expect(first).toMatchObject({ total: whole.total, limit: 3, offset: 0 });
+    expect([...first.isrcs, ...second.isrcs]).toEqual(whole.isrcs.slice(0, 6));
+    expect((await f.trackCatalogPage({ offset: whole.total })).isrcs).toEqual([]);
+    expect((await f.trackCatalogPage({})).limit).toBe(50);
+    expect((await f.trackCatalogPage({ dir: 'desc', limit: 500 })).isrcs).toEqual([...whole.isrcs].reverse());
+  });
+
+  it('q: the meta title, a pseudonym of a row or a participation, the ISRC with or without dashes; never a report string', async () => {
+    const { f } = await world();
+    const find = async (q: string) => (await f.trackCatalogPage({ q, limit: 500 })).isrcs;
+    expect(await find('qa')).toEqual([I(1)]); // the participation of QA
+    expect(await find('PA')).toEqual([I(1), I(2)]); // the split rows of PA
+    expect(await find('song - slowed')).toEqual([I(1)]); // the title of the meta, any case
+    expect(await find(`${I(3).slice(0, 2)}-${I(3).slice(2, 5)}-${I(3).slice(5)}`)).toEqual([I(3)]);
+    expect(await find(I(3).toLowerCase())).toEqual([I(3)]);
+    expect(await find('Report six')).toEqual([]); // the title of the reports is not searched
+    expect(await find('Catalog two')).toEqual([]); // nor the catalog title
+    expect((await f.trackCatalogPage({ q: 'pa', limit: 1 })).total).toBe(2);
+  });
+
+  it('sort=title: the shown title (meta base title, catalog title, report title), any direction; then ISRC', async () => {
+    const { f } = await world();
+    const known = [I(1), I(2), I(3), I(5), I(6)]; // Song, Catalog two, Meta three, Second row, Report six
+    const order = async (dir: 'asc' | 'desc') => (await f.trackCatalogPage({ sort: 'title', dir, limit: 500 })).isrcs.filter((i) => known.includes(i));
+    expect(await order('asc')).toEqual([I(2), I(3), I(6), I(5), I(1)]);
+    expect(await order('desc')).toEqual([I(1), I(5), I(6), I(3), I(2)]);
+  });
+
+  it('under a label: the ISRCs of its files and of every interval of it (D-264), as the catalog rows', async () => {
+    const { f, A, B } = await world();
+    const page = await f.trackCatalogPage({ label: B, limit: 500 });
+    expect(page.isrcs).toEqual((await f.trackCatalog({ label: B })).items.map((i) => i.isrc));
+    // D-264: I(4) has no file and only a closed interval of A: it was A's, so it is in the list of A
+    expect((await f.trackCatalogPage({ label: A, limit: 500 })).isrcs).toContain(I(4));
+    expect((await f.trackCatalogPage({ label: B, limit: 500 })).isrcs).not.toContain(I(4));
+  });
+});
+
+describe('the participants of a track in the directory (D-262)', () => {
+  it('a participation is apart from the artists; a pseudonym that is a row in some version is an artist only', async () => {
+    const { c, f } = await world();
+    // on I(13) QA is a participant until 2026-05 and a split row from then (the sample case): an artist only
+    await c.f.modules.owners.createTrack({ title: 'Sample case', isrc: I(13), upc: null });
+    await c.part(I(13), 'QA', '5', 'bucket', 'label_share', { validFrom: '2026-01-01', validTo: '2026-05-01' });
+    await c.split(I(13), [['PA', '40'], ['QA', '10']], { from: '2026-05-01' });
+    const r = await f.tracksOf([I(1), I(13)]);
+    expect(r.tracks[I(1)]).toMatchObject({ artists: [c.id('PA')], participants: [c.id('QA')] });
+    expect(r.tracks[I(13)]).toMatchObject({ artists: [c.id('PA'), c.id('QA')], participants: [] });
+    expect(r.artists[c.id('QA')]).toMatchObject({ id: c.id('QA'), pseudonym: 'QA' });
   });
 });

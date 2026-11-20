@@ -1,23 +1,16 @@
 import type { TrackView } from '@erp/shared/api-responses';
-import { isrcKey } from './isrc';
+import { displayTitleOf, isOwnIsrc } from '@erp/shared/track-title';
 
 /**
- * The title a track is shown under (D-250), the one place that chooses it: the title of the meta without its
- * version tail (`baseTitle`, cut by the server, D-244), else our catalog title, else the title of the reports;
- * `null` = the track has none (the caller shows the ISRC, once, D-243). A title that is the ISRC of the track itself
- * (the catalog title of a track registered without a name; compared as ISRC keys: trimmed, no dashes, any case) is
- * no title (D-254): the choice goes on to the next one, so the ISRC is never shown twice.
+ * The title a track is shown under (D-250): the rule `displayTitleOf` of `@erp/shared/track-title` (shared since
+ * D-262, the catalog sorts by it): the meta title without its version tail, else our catalog title, else the title of
+ * the reports; `null` = none (the caller shows the ISRC once, D-243); a title that is the ISRC itself is no title (D-254).
  */
 export function displayTitle(track: TrackView | null | undefined): string | null {
-  if (!track) return null;
-  return [track.meta?.baseTitle, track.catalogTitle, track.reportTitle].find((title) => title != null && !isOwnIsrc(track.isrc, title)) ?? null;
+  return track ? displayTitleOf(track) : null;
 }
 
-/** Whether a title is the ISRC of the track itself (D-254): compared as ISRC keys (trimmed, no dashes, any case). */
-export function isOwnIsrc(isrc: string, title: string): boolean {
-  const key = (text: string) => isrcKey(text.trim()) ?? text.trim().toUpperCase();
-  return key(title) === key(isrc);
-}
+export { isOwnIsrc };
 
 /**
  * The title `TrackName` shows while it has no track (D-256): the `fallbackTitle` of the row (only P5 passes one)

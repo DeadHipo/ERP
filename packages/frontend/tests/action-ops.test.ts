@@ -10,7 +10,6 @@ const WITHOUT_OP = [
   'ads-apply',
   'ads-reset',
   'breakdown',
-  'catalog-current',
   'create-pick-next',
   'duplicate-same',
   'edit-note',

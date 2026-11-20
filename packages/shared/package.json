@@ -15,7 +15,8 @@
     "./operation-import": "./src/operation-import.ts",
     "./mcp-connection": "./src/mcp-connection.ts",
     "./track-platforms": "./src/track-platforms.ts",
-    "./track-title": "./src/track-title.ts"
+    "./track-title": "./src/track-title.ts",
+    "./isrc": "./src/isrc.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"
