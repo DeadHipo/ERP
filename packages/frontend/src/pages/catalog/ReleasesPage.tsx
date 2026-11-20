@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColDef } from 'ag-grid-community';
 import type { z } from 'zod';
 import type { MasterRow, releaseRegistrySchema } from '@erp/shared/api-responses';
-import { pageRegistryRow } from '@erp/shared/release-title';
 import { upcKey } from '@erp/shared/upc';
 import { releaseQueries, useCachedReleaseEntry, useReleases } from '../../api/queries/releases';
 import { useMasterRows } from '../../api/queries/money';
@@ -67,7 +66,7 @@ export function ReleasesPage() {
     () => ({
       key: JSON.stringify([labelId, askedQ, version]),
       fetch: async ({ offset, limit, sort }) => {
-        const sortBy = sort?.[0] === 'title' ? 'title' : sort?.[0] === 'date' ? 'date' : 'upc';
+        const sortBy = sort?.[0] === 'title' ? 'title' : 'upc';
         const page = await queryClient.fetchQuery(releaseQueries.catalog({ labelId, q: askedQ, sort: sortBy, dir: sort?.[1] ?? 'asc', limit, offset }));
         return { rows: page.upcs.map((upc) => ({ upc })), total: page.total };
       },
@@ -188,7 +187,7 @@ export function ReleasesPage() {
 
 const c = t.cols;
 
-/** The columns of the catalog page (D-273): the UPC, title and date sort on the server; the rest is the directory's. */
+/** The columns of the catalog page (D-273, D-276): the UPC and the title sort on the server; the date and type are under the title. */
 const PAGE_COLUMNS: ColDef<PageRow>[] = [
   {
     colId: 'upc',
@@ -198,11 +197,8 @@ const PAGE_COLUMNS: ColDef<PageRow>[] = [
     cellRenderer: (p: { data?: PageRow }) => (p.data ? <EntityLink kind="upc" id={p.data.upc} /> : null),
   },
   { colId: 'title', headerName: c.title, minWidth: 240, valueGetter: (p) => p.data?.upc, cellRenderer: (p: { data?: PageRow }) => (p.data ? <TitleCell upc={p.data.upc} /> : null) },
-  { colId: 'date', headerName: t.typeDate, minWidth: 140, valueGetter: (p) => p.data?.upc, cellRenderer: (p: { data?: PageRow }) => (p.data ? <TypeDateCell upc={p.data.upc} /> : null) },
   { colId: 'artist', headerName: c.artist, minWidth: 160, sortable: false, valueGetter: (p) => p.data?.upc, cellRenderer: (p: { data?: PageRow }) => (p.data ? <ArtistsCell upc={p.data.upc} /> : null) },
   { colId: 'trackCount', headerName: c.trackCount, maxWidth: 110, sortable: false, valueGetter: (p) => p.data?.upc, cellRenderer: (p: { data?: PageRow }) => (p.data ? <TrackCountCell upc={p.data.upc} /> : null) },
-  { colId: 'registered', headerName: c.registered, maxWidth: 120, sortable: false, valueGetter: (p) => p.data?.upc, cellRenderer: (p: { data?: PageRow }) => (p.data ? <RegistryCell upc={p.data.upc} col="registered" /> : null) },
-  { colId: 'registryTrackCount', headerName: c.registryCount, maxWidth: 140, sortable: false, valueGetter: (p) => p.data?.upc, cellRenderer: (p: { data?: PageRow }) => (p.data ? <RegistryCell upc={p.data.upc} col="registryTrackCount" /> : null) },
   {
     colId: 'earned',
     headerName: t.earned,
@@ -218,21 +214,6 @@ function TitleCell({ upc }: { upc: string }) {
   const entry = useCachedReleaseEntry(upc);
   const labelId = useContext(PageLabel);
   return <ReleaseName upc={upc} release={entry?.release} labelId={labelId} />;
-}
-
-function TypeDateCell({ upc }: { upc: string }) {
-  const entry = useCachedReleaseEntry(upc);
-  const labelId = useContext(PageLabel);
-  const r = entry?.release;
-  if (!r) return null;
-  const type = r.meta?.releaseType ? (t.types[r.meta.releaseType] ?? r.meta.releaseType) : null;
-  const date = r.meta?.releaseDate ?? pageRegistryRow(r.registry, labelId || null)?.releasedAt ?? null;
-  return (
-    <span className="flex flex-col leading-tight" data-col="date">
-      <span>{date ? formatLocalDateTime(date) : '—'}</span>
-      {type ? <span className="text-xs text-muted">{type}</span> : null}
-    </span>
-  );
 }
 
 function ArtistsCell({ upc }: { upc: string }) {
@@ -252,21 +233,6 @@ function TrackCountCell({ upc }: { upc: string }) {
   const entry = useCachedReleaseEntry(upc);
   if (!entry?.release) return null;
   return <span data-col="trackCount">{entry.release.isrcs?.length ?? '—'}</span>;
-}
-
-/** The registry row of the page's label (under «Все» the last updated one). */
-function RegistryCell({ upc, col }: { upc: string; col: 'registered' | 'registryTrackCount' }) {
-  const entry = useCachedReleaseEntry(upc);
-  const labelId = useContext(PageLabel);
-  if (!entry) return null;
-  const row = entry.release ? pageRegistryRow(entry.release.registry, labelId || null) : null;
-  if (col === 'registered')
-    return (
-      <span data-col="registered" data-value={row ? 'true' : 'false'} data-label-id={row?.labelId ?? ''}>
-        {row ? t.yes : t.no}
-      </span>
-    );
-  return <span data-col="registryTrackCount">{row?.trackCount ?? '—'}</span>;
 }
 
 /** What a release earned (D-273): the net of its row of the page's money; «…» while asked, «—» without units. */

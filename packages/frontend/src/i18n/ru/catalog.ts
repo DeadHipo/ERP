@@ -340,7 +340,7 @@ export const catalog = {
     subtitle: 'Какие UPC зарабатывают и что в них входит?',
     q: 'Поиск: UPC, название, артист (псевдоним или строка отчёта)',
     empty: 'Релизов нет: отчёты не загружены или поиск ничего не нашёл.',
-    cols: { upc: 'UPC', title: 'Релиз', artist: 'Артисты', trackCount: 'Треков', net: 'Получено', registered: 'В реестре', registryCount: 'Треков по реестру' },
+    cols: { upc: 'UPC', title: 'Релиз', artist: 'Артисты', trackCount: 'Треков' },
     /** D-172: the release registry of the label (the Believe export). */
     yes: 'да',
     no: 'нет',
@@ -351,7 +351,6 @@ export const catalog = {
     earned: 'Заработал',
     earnedHint: 'net начислений по трекам релиза за все месяцы отчётов (B + C + наше)',
     moneyPending: '…',
-    typeDate: 'Тип и дата',
     types: { single: 'сингл', album: 'альбом', compilation: 'сборник' } as Record<string, string>,
     moneyError: 'Деньги страницы не получены',
     emptyCatalog: 'Релизов нет: загрузите отчёты или реестр релизов, или поиск ничего не нашёл.',

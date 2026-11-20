@@ -103,11 +103,11 @@ test('S48 the release registry of 0to8: import, again unchanged; P7, the registr
   await expect(totals.locator('[data-col="unchanged"] dd')).toHaveText('1');
   await expect(page.getByTestId('action-releases-apply')).toBeDisabled();
   await page.getByTestId('form-dialog-close').click();
-  // P7 under 0to8: the UPC of the files is registered
-  await openAs(page, `/releases?q=${UPC}&label=${labelOf('0to8')}`);
-  const release = page.getByTestId(`release-${UPC}`);
-  await expect(release.locator('[data-col="registered"]')).toHaveAttribute('data-value', 'true');
-  await expect(release.locator('[data-col="registryTrackCount"]')).toHaveText('2');
+  // P7 under 0to8 (D-276: no registry columns in the list): the UPC is listed, its panel names the registry row
+  await openAs(page, `/releases?q=${UPC}&label=${labelOf('0to8')}&open=${UPC}`);
+  await expect(page.getByTestId(`release-${UPC}`)).toBeVisible();
+  await expect(page.getByTestId('preview-registry')).toHaveAttribute('data-value', 'true');
+  await expect(page.getByTestId('preview-registry')).toContainText('2');
   await openAs(page, `/releases?view=registry&label=${labelOf('0to8')}`);
   const reg = page.getByTestId(`registry-${labelOf('0to8')}-${UPC}`);
   await expect(reg.locator('[data-col="isrcsInUnits"]')).toHaveText('1');

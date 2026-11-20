@@ -61,7 +61,7 @@ export function ReleasePreview({
             <div className="truncate font-medium" data-testid="preview-title" title={title}>
               {title}
             </div>
-            <div className="truncate text-xs text-muted">{[type, upc].filter(Boolean).join(' · ')}</div>
+            <div className="truncate text-xs text-muted">{[date ? formatLocalDateTime(date) : null, type, upc].filter(Boolean).join(' · ')}</div>
           </div>
         </div>
       }
