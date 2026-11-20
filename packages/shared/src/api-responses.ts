@@ -2320,13 +2320,27 @@ export const trackViewSchema = z.object({
 export type TrackView = z.infer<typeof trackViewSchema>;
 
 /** A release as it is shown (D-244): the row of the registry of the label; without one, only the title of the reports. */
+/** The metadata of a release as the directory gives it (D-267, the release meta of D-265): no `updatedAt` / `updatedBy`. */
+export const releaseViewMetaSchema = z.object({
+  title: z.string().nullable().describe('D-267: the title of the release as on the platforms, kept as given'),
+  artists: z.string().nullable().describe('D-267: the artists of the release as on the platforms, a text'),
+  releaseType: z.string().nullable().describe('D-267: single, album or compilation'),
+  trackCount: z.number().int().nullable().describe(`D-267: ${D.trackCount} (on the platforms)`),
+  releaseDate: date.nullable().describe('D-267: the release date on the platforms, YYYY-MM-DD'),
+  coverUrl: z.string().nullable().describe('D-267: the cover of the release, a link'),
+  primaryPlatform: z.string().nullable().describe('D-267: the platform the shown values come from'),
+});
+export type ReleaseMetaView = z.infer<typeof releaseViewMetaSchema>;
+
+/** A release as it is shown (D-244, D-267): the titles as they are and the release meta; the front picks the title. */
 export const releaseViewSchema = z.object({
   upc: z.string().describe(`D-244: ${D.upc}`),
-  title: z.string().nullable().describe('D-244: the release title of the registry; without a registry row, the one of the reports; null = none'),
-  version: z.string().nullable().describe('D-244: the version of the release in the registry; null = none or no registry row'),
-  releaseDate: z.string().nullable().describe('D-244: released at, YYYY-MM-DDTHH:MM:SS, no zone (the registry); null = none or no registry row'),
-  labelName: z.string().nullable().describe('D-244: the name of the own label of the registry row; null = no registry row'),
-  trackCount: z.number().int().nullable().describe(`D-244: ${D.trackCount} (the registry); null = none or no registry row`),
+  registryTitle: z.string().nullable().describe('D-267: the release title of the registry row of a label this user has; null = none'),
+  reportTitle: z
+    .string()
+    .nullable()
+    .describe('D-267: the release title of the reports, from the pairs of the files this user has; null = none or not visible'),
+  meta: releaseViewMetaSchema.nullable().describe('D-267: the release meta (D-265), open to every user; null = none yet'),
 });
 export type ReleaseView = z.infer<typeof releaseViewSchema>;
 

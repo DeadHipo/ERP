@@ -45,7 +45,7 @@ beforeEach(() => {
     const body = {
       tracks: Object.fromEntries(known.map((i) => [i, viewOf(i)])),
       releases: Object.fromEntries(
-        [...known.map((i) => `upc-${i}`), 'upc-shared'].map((upc) => [upc, { upc, title: `Release ${upc}`, version: null, releaseDate: null, labelName: null, trackCount: null }]),
+        [...known.map((i) => `upc-${i}`), 'upc-shared'].map((upc) => [upc, { upc, registryTitle: null, reportTitle: `Release ${upc}`, meta: null }]),
       ),
       artists: Object.fromEntries([...known.map((i) => `artist-${i}`), 'artist-shared'].map((id) => [id, { id, pseudonym: `Nick ${id}`, ownerId: null }])),
     };

@@ -142,8 +142,8 @@ describe('the track directory of the facade (D-245)', () => {
     // `title` may differ from `catalogTitle`; that read has no order, so the catalog row's title is not asserted here
     // a release only of the track rows: no registry row and no report pair
     expect(r.releases).toEqual({
-      [U5A]: { upc: U5A, title: null, version: null, releaseDate: null, labelName: null, trackCount: null },
-      [U5B]: { upc: U5B, title: null, version: null, releaseDate: null, labelName: null, trackCount: null },
+      [U5A]: { upc: U5A, registryTitle: null, reportTitle: null, meta: null },
+      [U5B]: { upc: U5B, registryTitle: null, reportTitle: null, meta: null },
     });
   });
 
@@ -152,7 +152,7 @@ describe('the track directory of the facade (D-245)', () => {
     const r = await f.tracksOf([I(1), I(2), I(1)]);
     expect(Object.keys(r.tracks)).toEqual([I(1), I(2)]);
     // every label: the last updated registry row of the UPC (label B's)
-    expect(r.releases).toEqual({ [U1]: { upc: U1, title: 'Registry U1 of B', version: null, releaseDate: null, labelName: 'Echo8', trackCount: 9 } });
+    expect(r.releases).toEqual({ [U1]: { upc: U1, registryTitle: 'Registry U1 of B', reportTitle: 'Synthetic Release', meta: null } });
     expect(r.artists).toEqual({
       [c.id('PA')]: { id: c.id('PA'), pseudonym: 'PA', ownerId: c.owners.get('PA') },
       [c.id('QA')]: { id: c.id('QA'), pseudonym: 'QA', ownerId: c.owners.get('QA') },
@@ -169,10 +169,10 @@ describe('the track directory of the facade (D-245)', () => {
   it('a viewer of label A: the registry row of A, never the row of B of the same UPC; without a visible row the title of the reports', async () => {
     const { f, vA, all } = await world();
     const r = await f.tracksOf(all, vA);
-    expect(r.releases[U1]).toEqual({ upc: U1, title: 'Registry U1 of A', version: 'Deluxe', releaseDate: '2026-02-03T10:00:00', labelName: '0to8', trackCount: 2 });
+    expect(r.releases[U1]).toEqual({ upc: U1, registryTitle: 'Registry U1 of A', reportTitle: 'Synthetic Release', meta: null });
     // U4 has a registry row only under B: the release title of the report pair, the registry fields null
-    expect(r.releases[U4]).toEqual({ upc: U4, title: 'Synthetic Release', version: null, releaseDate: null, labelName: null, trackCount: null });
-    expect((await f.tracksOf(all)).releases[U4]).toMatchObject({ title: 'Registry U4 of B', labelName: 'Echo8' });
+    expect(r.releases[U4]).toEqual({ upc: U4, registryTitle: null, reportTitle: 'Synthetic Release', meta: null });
+    expect((await f.tracksOf(all)).releases[U4]).toMatchObject({ registryTitle: 'Registry U4 of B' });
     expect(JSON.stringify(r)).not.toMatch(/Registry U\d of B/);
   });
 
@@ -201,7 +201,7 @@ describe('the track directory of the facade (D-245)', () => {
     expect(b.tracks[I(1)]).toMatchObject({ catalogTitle: 'Catalog one', reportTitle: null, upcs: null, artists: null, participants: null });
     expect(b.tracks[I(1)]?.meta).toEqual(full.tracks[I(1)]?.meta);
     expect(Object.keys(b.artists)).toEqual([c.id('PB')]);
-    expect(b.releases[U2]).toMatchObject({ title: 'Registry U2 of B', labelName: 'Echo8' });
+    expect(b.releases[U2]).toMatchObject({ registryTitle: 'Registry U2 of B' });
     // ALL_VIEWER is the default
     expect(JSON.stringify(await f.tracksOf(all, ALL_VIEWER))).toBe(JSON.stringify(full));
   });
@@ -210,7 +210,7 @@ describe('the track directory of the facade (D-245)', () => {
     const { f, vA, vB, all } = await world();
     const full = await f.tracksOf(all);
     expect(full.tracks[I(8)]).toEqual({ isrc: I(8), catalogTitle: null, reportTitle: 'Report eight', reportArtist: 'Synthetic Artist', meta: null, catalogLabel: null, upcs: [U8], artists: [], participants: [] });
-    expect(full.releases[U8]).toEqual({ upc: U8, title: 'Synthetic Release', version: null, releaseDate: null, labelName: null, trackCount: null });
+    expect(full.releases[U8]).toEqual({ upc: U8, registryTitle: null, reportTitle: 'Synthetic Release', meta: null });
     const a = await f.tracksOf(all, vA);
     expect(Object.keys(a.tracks)).toEqual([1, 2, 3, 4, 5, 6, 7].map(I)); // I(3) stays: it has a track row, a meta, an interval
     expect(Object.keys(a.releases)).not.toContain(U8);
@@ -221,24 +221,24 @@ describe('the track directory of the facade (D-245)', () => {
 
   it('the fallback title of a release comes only from the pairs of the files of the viewer (an ISRC in the files of A and of B)', async () => {
     const { f, A, B, vA, vB } = await world();
-    const none = { version: null, releaseDate: null, labelName: null, trackCount: null };
+    const none = { registryTitle: null, meta: null };
     const full = await f.tracksOf([I(12)]);
     expect(full.tracks[I(12)]?.upcs).toEqual([U12A, U12B]);
     expect(full.releases).toEqual({
-      [U12A]: { upc: U12A, title: 'Release twelve of A', ...none },
-      [U12B]: { upc: U12B, title: 'Release twelve of B', ...none },
+      [U12A]: { upc: U12A, reportTitle: 'Release twelve of A', ...none },
+      [U12B]: { upc: U12B, reportTitle: 'Release twelve of B', ...none },
     });
     // the viewer of A may touch the ISRC (it is in its files) and gets its UPCs as the catalog does, but the release
     // of the file of B carries nothing of B's report
     const a = await f.tracksOf([I(12)], vA);
     expect(a.tracks[I(12)]).toEqual(full.tracks[I(12)]);
     expect(a.releases).toEqual({
-      [U12A]: { upc: U12A, title: 'Release twelve of A', ...none },
-      [U12B]: { upc: U12B, title: null, ...none },
+      [U12A]: { upc: U12A, reportTitle: 'Release twelve of A', ...none },
+      [U12B]: { upc: U12B, reportTitle: null, ...none },
     });
     expect((await f.tracksOf([I(12)], vB)).releases).toEqual({
-      [U12A]: { upc: U12A, title: null, ...none },
-      [U12B]: { upc: U12B, title: 'Release twelve of B', ...none },
+      [U12A]: { upc: U12A, reportTitle: null, ...none },
+      [U12B]: { upc: U12B, reportTitle: 'Release twelve of B', ...none },
     });
     // both labels: both titles
     expect((await f.tracksOf([I(12)], labelsViewer([A, B]))).releases).toEqual(full.releases);
@@ -246,21 +246,21 @@ describe('the track directory of the facade (D-245)', () => {
 
   it('a release of two tracks without a registry row: an empty release title of the first pair is filled from the next track', async () => {
     const { f, vA } = await world();
-    const expected = { [U9]: { upc: U9, title: 'Release nine', version: null, releaseDate: null, labelName: null, trackCount: null } };
+    const expected = { [U9]: { upc: U9, registryTitle: null, reportTitle: 'Release nine', meta: null } };
     expect((await f.tracksOf([I(10), I(11)])).releases).toEqual(expected);
     expect((await f.tracksOf([I(10), I(11)], vA)).releases).toEqual(expected);
-    expect((await f.tracksOf([I(10)])).releases[U9]?.title).toBeNull();
+    expect((await f.tracksOf([I(10)])).releases[U9]?.reportTitle).toBeNull();
   });
 
   it('a viewer of both labels gets the last updated registry row of a UPC; equal times: the smaller label id', async () => {
     const { f, A, B } = await world();
     const both = labelsViewer([A, B]);
-    expect((await f.tracksOf([I(1)], both)).releases[U1]).toMatchObject({ title: 'Registry U1 of B', labelName: 'Echo8' });
+    expect((await f.tracksOf([I(1)], both)).releases[U1]).toMatchObject({ registryTitle: 'Registry U1 of B' });
     await (await testStack()).pg.pool.query(
       `UPDATE owners.releases SET updated_at = (SELECT max(updated_at) FROM owners.releases WHERE upc = $1) WHERE upc = $1`,
       [U1],
     );
-    const first = A < B ? { title: 'Registry U1 of A', labelName: '0to8' } : { title: 'Registry U1 of B', labelName: 'Echo8' };
+    const first = A < B ? { registryTitle: 'Registry U1 of A' } : { registryTitle: 'Registry U1 of B' };
     expect((await f.tracksOf([I(1)], both)).releases[U1]).toMatchObject(first);
     expect((await f.tracksOf([I(1)])).releases[U1]).toMatchObject(first);
   });

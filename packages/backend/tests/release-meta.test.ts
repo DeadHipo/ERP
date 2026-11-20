@@ -128,3 +128,39 @@ describe('the release metadata through the facade and the UPC rule of writes (D-
     expect((await f.updateReleasePlatform(other.id, { title: 'y' }, 'm', vB)).title).toBe('y');
   });
 });
+
+describe('the release meta in the track directory and the cover of a release (D-267)', () => {
+  const UA = '0000000000031';
+  const UB = '0000000000048';
+
+  async function world() {
+    const c = await Case.start();
+    const f = c.f;
+    await c.load('2026-03', [{ isrc: I(1), net: '100', upc: UA }]);
+    await c.load('2026-03', [{ isrc: I(2), net: '100', upc: UB, label: 'Echo8' }], ACC2);
+    return { f, vA: labelsViewer([f.testLabels['0to8'] as string]) };
+  }
+
+  it('ReleaseView carries the release meta for every user, beside the registry and report titles as they are', async () => {
+    const { f, vA } = await world();
+    expect((await f.tracksOf([I(1)])).releases[UA]).toEqual({ upc: UA, registryTitle: null, reportTitle: 'Synthetic Release', meta: null });
+    await f.setReleaseMeta(UA, { title: 'Record (Slowed)', releaseType: 'album', trackCount: 3, coverUrl: 'https://example.com/r.jpg' }, 'op');
+    const meta = { title: 'Record (Slowed)', artists: null, releaseType: 'album', trackCount: 3, releaseDate: null, coverUrl: 'https://example.com/r.jpg', primaryPlatform: null };
+    expect((await f.tracksOf([I(1)])).releases[UA]?.meta).toEqual(meta);
+    expect((await f.tracksOf([I(1)], vA)).releases[UA]?.meta).toEqual(meta);
+    // the directory never names a UPC of a track the viewer may not touch, so a foreign release is simply absent
+    await f.setReleaseMeta(UB, { title: 'Their record' }, 'op');
+    expect(Object.keys((await f.tracksOf([I(2)], vA)).releases)).toEqual([]);
+  });
+
+  it('the cover of a release is the one of its meta; without it the cover of its first track (D-240)', async () => {
+    const { f } = await world();
+    expect((await f.release(UA)).coverUrl).toBeNull();
+    await f.setTrackMeta(I(1), { coverUrl: 'https://example.com/t.jpg' }, 'op');
+    expect((await f.release(UA)).coverUrl).toBe('https://example.com/t.jpg');
+    await f.setReleaseMeta(UA, { coverUrl: 'https://example.com/r.jpg' }, 'op');
+    expect((await f.release(UA)).coverUrl).toBe('https://example.com/r.jpg');
+    await f.setReleaseMeta(UA, { coverUrl: null }, 'op');
+    expect((await f.release(UA)).coverUrl).toBe('https://example.com/t.jpg');
+  });
+});

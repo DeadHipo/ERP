@@ -510,17 +510,20 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
       const titleOf = new Map(mine.map((t) => [t.isrc, t.title]));
       const isrcs = [...new Set([...paired, ...mine.map((t) => t.isrc).filter((x): x is string => !!x)])].sort();
       // the pseudonyms of the tracks of the release (D-166): the rows, participations and registry links of its ISRCs
-      const { artistsOf, coverOf } = await db.snapshot(async () => {
-        const [splitList, partList, index, metaList] = await Promise.all([
+      const { artistsOf, coverOf, releaseCover } = await db.snapshot(async () => {
+        const [splitList, partList, index, metaList, releaseMeta] = await Promise.all([
           splits.listSplits({ isrcs }),
           splits.listParticipations({ isrcs }),
           owners.artistIndex() as Promise<ArtistIndex>,
           isrcs.length > 0 ? owners.trackMeta.of(isrcs) : Promise.resolve([]),
+          /^\d{11,14}$/.test(upc) ? owners.releaseMeta.of([upc]) : Promise.resolve([]),
         ]);
         return {
           artistsOf: artistsByIsrc({ splits: splitList, participations: partList, index }),
           // D-240: the cover of each track (the track meta, D-238); the meta itself is the track directory's (D-256)
           coverOf: new Map(metaList.map((x) => [x.isrc, x.coverUrl])),
+          // D-267: the cover of the release meta (D-265) comes first
+          releaseCover: releaseMeta[0]?.coverUrl ?? null,
         };
       });
       return {
@@ -533,8 +536,8 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
           title: titleOf.get(isrc) ?? attrs.get(`${isrc}|${upc}`)?.trackTitle ?? '',
           artists: artistsOf.get(isrc) ?? [],
         })),
-        // D-240: the cover of the release = the cover of the first track that has one (a platform's album art)
-        coverUrl: isrcs.map((i) => coverOf.get(i)).find((c): c is string => !!c) ?? null,
+        // D-267: the cover of the release meta; without one (D-240) the cover of the first track that has one
+        coverUrl: releaseCover ?? isrcs.map((i) => coverOf.get(i)).find((c): c is string => !!c) ?? null,
         registry,
       };
     },

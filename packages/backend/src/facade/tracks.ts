@@ -173,26 +173,30 @@ export function tracksApi(ctx: FacadeContext) {
           const row = (read.registry.get(upc) ?? [])
             .filter((r) => viewerSees(viewer, r.labelId))
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.labelId.localeCompare(b.labelId))[0];
-          if (row) {
-            releases[upc] = {
-              upc,
-              title: orNull(row.releaseTitle),
-              version: orNull(row.version),
-              releaseDate: orNull(row.releasedAt),
-              labelName: row.labelName,
-              trackCount: row.trackCount,
-            };
-            continue;
-          }
-          // no visible registry row: the release title of the reports, from the pairs of the visible tracks of this
-          // answer in the files the viewer has (the ISRCs go in order, so the first pair in key order that has one wins)
+          // the release title of the reports (D-267: filled on its own, whatever the registry), from the pairs of the
+          // visible tracks of this answer in the files the viewer has (the ISRCs go in order, so the first pair in key
+          // order that has one wins)
           const reported = orNull(ownAttrs.get(`${isrc}|${upc}`)?.releaseTitle);
-          const kept = releases[upc];
-          if (!kept) releases[upc] = { upc, title: reported, version: null, releaseDate: null, labelName: null, trackCount: null };
-          else if (kept.title === null && kept.labelName === null) kept.title = reported;
+          const kept = (releases[upc] ??= { upc, registryTitle: row ? orNull(row.releaseTitle) : null, reportTitle: null, meta: null });
+          kept.reportTitle ??= reported;
         }
         // the owner of a pseudonym as GET /splits and GET /participations give it: the resolved owner of the index
         for (const a of [...(refs ?? []), ...(partRefs ?? [])]) artists[a.id] ??= { id: a.id, pseudonym: a.pseudonym, ownerId: read.index.get(a.id)?.ownerId ?? null };
+      }
+      // the release meta (D-265, D-267): open to every user, read once for the UPCs of the answer that are well formed
+      const metaUpcs = Object.keys(releases).filter((u) => /^\d{11,14}$/.test(u));
+      for (const r of await owners.releaseMeta.of(metaUpcs)) {
+        const kept = releases[r.upc];
+        if (kept)
+          kept.meta = {
+            title: orNull(r.title),
+            artists: orNull(r.artists),
+            releaseType: orNull(r.releaseType),
+            trackCount: r.trackCount,
+            releaseDate: r.releaseDate,
+            coverUrl: orNull(r.coverUrl),
+            primaryPlatform: orNull(r.primaryPlatform),
+          };
       }
       return { tracks, releases, artists };
     },
