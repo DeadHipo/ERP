@@ -118,16 +118,25 @@ export function viewerScope(modules: ScopeModules, viewer: Viewer) {
     },
     /** The UPC rule (D-266): the viewer may write the metadata of this release. */
     async mayTouchUpc(upc: string): Promise<boolean> {
-      if (viewer.kind === 'all') return true;
+      return (await api.upcFilter([upc]))(upc);
+    },
+    /**
+     * The UPC rule for a list (D-270): one read of the registry rows and two of the files for every UPC of the list, a
+     * predicate after it (a UPC outside the list answers as one in no file and no registry); nothing for `ALL_VIEWER`.
+     */
+    async upcFilter(upcs: string[]): Promise<(upc: string) => boolean> {
+      if (viewer.kind === 'all') return () => true;
+      if (upcs.length === 0) return () => true;
       const own = new Set(labelIds);
-      const registry = await modules.owners.releases.list({ upcs: [upc] });
-      if (registry.some((r) => own.has(r.labelId))) return true;
+      const registry = await modules.owners.releases.list({ upcs });
+      const ownRegistry = new Set(registry.filter((r) => own.has(r.labelId)).map((r) => r.upc));
+      const otherRegistry = new Set(registry.filter((r) => !own.has(r.labelId)).map((r) => r.upc));
       const ownFiles = (await books()).flatMap((b) => b.fileIds);
-      if ((await modules.sources.upcsInFiles(ownFiles, [upc])).length > 0) return true;
-      if (registry.length > 0) return false;
+      const inOwn = new Set(await modules.sources.upcsInFiles(ownFiles, upcs));
       const ownSet = new Set(ownFiles);
       const others = (await modules.sources.listFiles()).filter((f) => f.status === 'loaded' && !ownSet.has(f.id)).map((f) => f.id);
-      return (await modules.sources.upcsInFiles(others, [upc])).length === 0;
+      const inOther = new Set(await modules.sources.upcsInFiles(others, upcs));
+      return (upc) => ownRegistry.has(upc) || inOwn.has(upc) || (!otherRegistry.has(upc) && !inOther.has(upc));
     },
     async assertUpc(upc: string): Promise<void> {
       if (!(await api.mayTouchUpc(upc))) throw labelForbidden();

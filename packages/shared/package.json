@@ -17,6 +17,8 @@
     "./track-platforms": "./src/track-platforms.ts",
     "./track-title": "./src/track-title.ts",
     "./release-types": "./src/release-types.ts",
+    "./release-title": "./src/release-title.ts",
+    "./upc": "./src/upc.ts",
     "./isrc": "./src/isrc.ts"
   },
   "dependencies": {

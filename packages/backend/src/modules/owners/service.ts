@@ -746,8 +746,8 @@ export function createOwnersService(db: Db, org: OrgScope) {
       });
     },
 
-    async listTracks(filter: { isrcs?: string[] } = {}): Promise<TrackView[]> {
-      return (await repo.allTracks(filter.isrcs)).map(toTrackView);
+    async listTracks(filter: { isrcs?: string[]; upcs?: string[] } = {}): Promise<TrackView[]> {
+      return (await repo.allTracks(filter.isrcs, filter.upcs)).map(toTrackView);
     },
 
     /** Set of "ISRC|UPC" keys known in module 1. */

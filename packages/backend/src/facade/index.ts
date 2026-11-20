@@ -35,6 +35,7 @@ import { sublabelsApi } from './sublabels';
 import { sublabelReportApi } from './sublabel-report';
 import { trackMetaApi } from './track-meta';
 import { releaseMetaApi } from './release-meta';
+import { releasesDirectoryApi } from './releases-directory';
 import { tracksApi } from './tracks';
 import { moneyApi } from './money';
 
@@ -100,6 +101,7 @@ export function openFacade(config: FacadeConfig) {
     ...catalogApi(ctx),
     ...trackMetaApi(ctx),
     ...releaseMetaApi(ctx),
+    ...releasesDirectoryApi(ctx),
     ...tracksApi(ctx),
     ...moneyApi(ctx),
     ...splitImportApi(ctx, splitsPart),

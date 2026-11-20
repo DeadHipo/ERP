@@ -2352,6 +2352,40 @@ export const artistViewSchema = z.object({
 });
 export type ArtistView = z.infer<typeof artistViewSchema>;
 
+/** A registry row of a release as the release directory gives it (D-270): one per label the user sees. */
+export const releaseEntryRegistrySchema = z.object({
+  labelId: z.string().describe(`D-270: ${D.labelId}`),
+  labelName: z.string().describe('D-270: the name of the own label of the registry row'),
+  releaseTitle: z.string().describe('D-270: the release title of the registry row'),
+  trackCount: z.number().int().nullable().describe(`D-270: ${D.trackCount} (the registry)`),
+  releasedAt: z.string().nullable().describe('D-270: released at, YYYY-MM-DDTHH:MM:SS, no zone (the registry)'),
+});
+
+/**
+ * A release as the release directory gives it (D-270): the `ReleaseView` of D-267 plus its tracks, pseudonyms, the
+ * report artist and every registry row of a label the user sees. `POST /tracks/query` keeps the plain `ReleaseView`.
+ */
+export const releaseEntrySchema = releaseViewSchema.extend({
+  isrcs: z
+    .array(z.string())
+    .nullable()
+    .describe('D-270: the ISRCs of the release (the report pairs of the files of the user, the catalog rows of the ISRC rule); null = not visible'),
+  artists: z.array(z.string()).nullable().describe('D-270: the pseudonym ids of the split rows of its tracks (keys of `artists`); null = not visible'),
+  participants: z
+    .array(z.string())
+    .nullable()
+    .describe('D-270: the pseudonym ids of the participations of its tracks that are no row in any version; null = not visible'),
+  reportArtist: z.string().nullable().describe('D-270: the artist string of the first report pair of the user (album lines first); null = none or not visible'),
+  registry: z.array(releaseEntryRegistrySchema).describe('D-270: the registry rows of the labels the user sees, the last updated first; [] = none'),
+});
+export type ReleaseEntry = z.infer<typeof releaseEntrySchema>;
+
+/** `POST /releases/query` (D-270): the release directory, two maps. */
+export const releasesQueryResponseSchema = z.object({
+  releases: z.record(z.string(), releaseEntrySchema).describe('D-270: by UPC; a UPC the user may not see is absent unless it has a release meta (then only `meta`)'),
+  artists: z.record(z.string(), artistViewSchema).describe('D-270: the pseudonyms the releases name, by id'),
+});
+
 /** The track directory (D-244): each track, release and pseudonym once, by its key. */
 export const tracksQueryResponseSchema = z.object({
   tracks: z.record(z.string(), trackViewSchema).describe('D-244: the tracks by ISRC'),

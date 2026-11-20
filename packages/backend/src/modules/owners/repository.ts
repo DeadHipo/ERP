@@ -159,13 +159,14 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
     tracksByIsrc: (isrc: string) =>
       orm().select(C.tracks).from(tracks).where(orgWhere(org, tracks, eq(tracks.isrc, isrc))),
     /** Every track, or (the unit scope of the facade, D-162) only those registered under the given ISRCs. */
-    allTracks: (isrcs?: string[]) =>
-      isrcs && isrcs.length === 0
+    /** The track rows, optionally of some ISRCs and / or some UPCs (D-270); an empty list = nothing. */
+    allTracks: (isrcs?: string[], upcs?: string[]) =>
+      (isrcs && isrcs.length === 0) || (upcs && upcs.length === 0)
         ? Promise.resolve([] as TrackRow[])
         : orm()
             .select(C.tracks)
             .from(tracks)
-            .where(orgWhere(org, tracks, isrcs ? inArray(tracks.isrc, isrcs) : undefined)),
+            .where(orgWhere(org, tracks, and(isrcs ? inArray(tracks.isrc, isrcs) : undefined, upcs ? inArray(tracks.upc, upcs) : undefined))),
     setTrackIds: async (id: string, isrc: string | null, upc: string | null) => {
       await orm().update(tracks).set({ isrc, upc }).where(orgWhere(org, tracks, eq(tracks.id, id)));
     },
