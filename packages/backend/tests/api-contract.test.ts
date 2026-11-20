@@ -647,6 +647,14 @@ const OPERATOR = 'contract-test';
     expect((await call('patch', '/tracks/platforms/:id', { params: { id: platform.id }, body: { durationMs: 123000 } })).durationMs).toBe(123000);
     expect((await call('get', '/tracks/:isrc/meta', { params: { isrc: I3 } })).platforms).toHaveLength(1);
     await call('post', '/tracks/platforms/:id/remove', { params: { id: platform.id } });
+    // the metadata of a release (D-266): set, a platform entry added, changed and removed; the title is kept as given
+    expect(await call('get', '/releases/:upc/meta', { params: { upc: UPC } })).toEqual({ upc: UPC, meta: null, platforms: [] });
+    const rmeta = await call('patch', '/releases/:upc/meta', { params: { upc: UPC }, body: { title: 'Record (Slowed)', releaseType: 'single', trackCount: 3, coverUrl: 'https://example.com/r.jpg' } });
+    expect([rmeta.title, rmeta.releaseType, rmeta.trackCount]).toEqual(['Record (Slowed)', 'single', 3]);
+    const rplatform = await call('post', '/releases/:upc/platforms', { params: { upc: UPC }, body: { platform: 'spotify', platformId: 'al1', url: 'https://open.spotify.com/album/al1' } });
+    expect((await call('patch', '/releases/platforms/:id', { params: { id: rplatform.id }, body: { trackCount: 3 } })).trackCount).toBe(3);
+    expect((await call('get', '/releases/:upc/meta', { params: { upc: UPC } })).platforms).toHaveLength(1);
+    await call('post', '/releases/platforms/:id/remove', { params: { id: rplatform.id } });
     // the track directory (D-245), a read sent as a POST (D-246): no X-Operator, no audit row; an unknown ISRC is absent
     const auditBeforeQuery = ((await R.get('/api/v1/audit').query({ limit: '500' }).expect(200)).body.items as unknown[]).length;
     const directory = await call('post', '/tracks/query', { body: { isrcs: [I3, I1, I3, 'QZTST2699999'] } });

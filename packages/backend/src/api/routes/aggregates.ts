@@ -61,6 +61,20 @@ export function aggregatesRouter(facade: Facade, opts: { tmpDir: string }) {
     res.json(await facade.updateTrackPlatform(param(req, 'id'), parse(S.trackPlatformPatchBody, req.body), res.locals.operator as string, viewerOf(res))),
   );
   r.post('/tracks/platforms/:id/remove', async (req, res) => res.json(await facade.removeTrackPlatform(param(req, 'id'), viewerOf(res))));
+  // the metadata of a release (D-266): navigation, not money; read by everyone, written under the UPC rule
+  r.get('/releases/:upc/meta', async (req, res) => res.json(await facade.releaseMeta(param(req, 'upc'))));
+  r.patch('/releases/:upc/meta', async (req, res) =>
+    res.json(await facade.setReleaseMeta(param(req, 'upc'), parse(S.releaseMetaBody, req.body), res.locals.operator as string, viewerOf(res))),
+  );
+  r.post('/releases/:upc/platforms', async (req, res) =>
+    res
+      .status(201)
+      .json(await facade.addReleasePlatform(param(req, 'upc'), parse(S.releasePlatformBody, req.body), res.locals.operator as string, viewerOf(res))),
+  );
+  r.patch('/releases/platforms/:id', async (req, res) =>
+    res.json(await facade.updateReleasePlatform(param(req, 'id'), parse(S.releasePlatformPatchBody, req.body), res.locals.operator as string, viewerOf(res))),
+  );
+  r.post('/releases/platforms/:id/remove', async (req, res) => res.json(await facade.removeReleasePlatform(param(req, 'id'), viewerOf(res))));
   r.get('/tracks/:isrc/money', async (req, res) => res.json(await facade.trackMoney(param(req, 'isrc'))));
   r.get('/tracks/:isrc/breakdown/:month', async (req, res) =>
     res.json(await facade.trackBreakdown(param(req, 'isrc'), param(req, 'month'))),

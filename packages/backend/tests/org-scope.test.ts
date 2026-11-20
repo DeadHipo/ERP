@@ -232,7 +232,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
   const sfx = randomUUID().slice(0, 8);
   const ISRC_B = 'QZTST2699901';
   const UPC_B = '2699900000001';
-  const B_NAMES = ['B Owner Secret', 'B Pseudo Secret', 'B Second Secret', 'B Label Secret', 'B Sub Secret', 'B Track Secret', 'B Meta Secret', 'Secret Version', 'B Platform Secret'];
+  const B_NAMES = ['B Owner Secret', 'B Pseudo Secret', 'B Second Secret', 'B Label Secret', 'B Sub Secret', 'B Track Secret', 'B Meta Secret', 'Secret Version', 'B Platform Secret', 'B Release Secret', 'B Release Platform Secret'];
 
   type Ids = {
     owner: string; artist: string; artist2: string; track: string; document: string; split: string;
@@ -250,6 +250,8 @@ describe('two organizations behind the login: the API (D-170)', () => {
     cut: string;
     /** D-238: a platform entry of B's recording */
     platform: string;
+    /** D-266: a platform entry of B's release */
+    releasePlatform: string;
     /** D-217: a sublabel of the register and a term of it */
     subl: string;
     sublTerm: string;
@@ -348,6 +350,9 @@ describe('two organizations behind the login: the API (D-170)', () => {
     // D-238: the metadata of B's recording and a platform entry
     await ok('b', 'patch', `/tracks/${ISRC_B}/meta`, { title: 'B Meta Secret', version: 'Secret Version' });
     const platformB = await ok('b', 'post', `/tracks/${ISRC_B}/platforms`, { platform: 'spotify', platformId: 'secret-id', title: 'B Platform Secret' });
+    // D-266: the metadata of B's release and a platform entry
+    await ok('b', 'patch', `/releases/${UPC_B}/meta`, { title: 'B Release Secret' });
+    const releasePlatformB = await ok('b', 'post', `/releases/${UPC_B}/platforms`, { platform: 'spotify', platformId: 'secret-album', title: 'B Release Platform Secret' });
     const sublTermsB = await as('b', request(app).post(`/api/v1/sublabels/${sublB.id as string}/terms`))
       .query({ dryRun: '0' })
       .send({ percent: '50', validFrom: '2026-01', documentId: db_.id, items: [{ isrc: ISRC_B }] });
@@ -357,7 +362,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
       label: lb.id, sublabel: sb.id, file: fb.body.id, operation: opb.id,
       ad: adb.created[0].id, isrc: ISRC_B, upc: UPC_B, account: '2799555', pubFile: pubFile.body.id, songwriter: pubWriters[0]?.id as string, song: pubSongs[0]?.songId as string,
       contract: cb.id, payee: payeeB.id, hold: holdB.id, answer: answerB.id,
-      subl: sublB.id, sublTerm: sublTermsB.body.termIds[0], platform: platformB.id,
+      subl: sublB.id, sublTerm: sublTermsB.body.termIds[0], platform: platformB.id, releasePlatform: releasePlatformB.id,
       cut: (await ok('b', 'post', '/settlements/cuts', { labelId: lb.id, name: 'B cut Secret', cutDate: '2026-08-15' })).id,
       // D-171: a member of B and a (revoked) support grant of B
       member: (await ok('b', 'post', '/users', { login: `scope-bm-${sfx}`, password: PASSWORD, role: 'label_manager', labelIds: [lb.id] })).id,
@@ -371,7 +376,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     return {
       owner: u(), artist: u(), artist2: u(), track: u(), document: u(), split: u(), participation: u(), label: u(),
       sublabel: u(), file: u(), operation: u(), ad: u(), isrc: 'QZTST2698888',
-      upc: '2698800000001', account: '2799666', member: u(), grant: u(), pubFile: u(), songwriter: u(), song: u(), contract: u(), payee: u(), hold: u(), answer: u(), cut: u(), subl: u(), sublTerm: u(), platform: u(),
+      upc: '2698800000001', account: '2799666', member: u(), grant: u(), pubFile: u(), songwriter: u(), song: u(), contract: u(), payee: u(), hold: u(), answer: u(), cut: u(), subl: u(), sublTerm: u(), platform: u(), releasePlatform: u(),
     };
   };
 
@@ -409,6 +414,10 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'GET /tracks/:isrc/meta': (x) => ({ params: { isrc: x.isrc } }),
     'PATCH /tracks/platforms/:id': (x) => ({ params: { id: x.platform }, body: { title: 'Into A' } }),
     'POST /tracks/platforms/:id/remove': (x) => ({ params: { id: x.platform } }),
+    // D-266: the metadata of a release
+    'GET /releases/:upc/meta': (x) => ({ params: { upc: x.upc } }),
+    'PATCH /releases/platforms/:id': (x) => ({ params: { id: x.releasePlatform }, body: { title: 'Into A' } }),
+    'POST /releases/platforms/:id/remove': (x) => ({ params: { id: x.releasePlatform } }),
     'GET /tracks/:isrc/breakdown/:month': (x) => ({ params: { isrc: x.isrc, month: '2026-07' } }),
     'GET /releases': (x) => ({ query: { q: x.upc } }),
     'GET /releases/:upc': (x) => ({ params: { upc: x.upc } }),
@@ -531,6 +540,9 @@ describe('two organizations behind the login: the API (D-170)', () => {
     // D-238: an ISRC is a public code, not a record of B: A writes its own metadata of it
     'PATCH /tracks/:isrc/meta',
     'POST /tracks/:isrc/platforms',
+    // D-266: a UPC is a public code too: A writes its own metadata of a release
+    'PATCH /releases/:upc/meta',
+    'POST /releases/:upc/platforms',
     'POST /tracks', // D-233: a track names no pseudonym any more
   ];
 

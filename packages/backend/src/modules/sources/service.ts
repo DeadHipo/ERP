@@ -295,6 +295,9 @@ export function createSourcesService(deps: SourcesDeps) {
      */
     isrcsOfUpcs: (fileIds: string[], upcs?: string[]) => columnar.isrcsOfUpcs(fileIds, upcs),
 
+    /** The UPCs of the list that occur in the given files, album lines included (D-266: the UPC rule of writes). */
+    upcsInFiles: (fileIds: string[], upcs: string[]) => columnar.upcsInFiles(fileIds, upcs),
+
     /**
      * Marks the label of a file that has none (D-169, the script `assign-label-books` only): the label of a file is never
      * changed. Returns whether the row changed.

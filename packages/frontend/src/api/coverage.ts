@@ -145,6 +145,11 @@ export const OPERATION_COVERAGE = {
   'GET /publishing-v2/songwriters': { page: 'P32', route: '/publishing-v2' },
   'GET /publishing-v2/songwriters/:id': { page: 'P33', route: '/publishing-v2/:id' },
 
+  'GET /releases/:upc/meta': { refusal: 'D-266: the release metadata has no screen yet; the tab «Мета» of P8 comes with its own step' },
+  'PATCH /releases/:upc/meta': { refusal: 'D-266: the release metadata has no screen yet; the tab «Мета» of P8 comes with its own step' },
+  'POST /releases/:upc/platforms': { refusal: 'D-266: the release metadata has no screen yet; the tab «Мета» of P8 comes with its own step' },
+  'PATCH /releases/platforms/:id': { refusal: 'D-266: the release metadata has no screen yet; the tab «Мета» of P8 comes with its own step' },
+  'POST /releases/platforms/:id/remove': { refusal: 'D-266: the release metadata has no screen yet; the tab «Мета» of P8 comes with its own step' },
   'GET /reconciliation': { refusal: 'superseded by /overview, which returns the same rows with the queue and signal counts (one money call, P1)' },
   'GET /signals': { page: 'P21', route: '/signals/:name', note: 'one call with limit 5000 (the API cap) for the index and the lists; the grids page on the client; the label lists (filesWithoutLabel, statementsWithoutLabel, adsWithoutLabel, adOutsideBook, D-169) in pages/work/signals/label-signals.tsx' },
   'GET /overview': { page: 'P1', route: '/', note: 'also the queue summary of P2' },

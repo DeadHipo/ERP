@@ -102,6 +102,12 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   'POST /tracks/:isrc/platforms': 'R',
   'PATCH /tracks/platforms/:id': 'R',
   'POST /tracks/platforms/:id/remove': 'R',
+  // D-266: the metadata of a release (read open to all by the owner's choice, writes by the UPC rule)
+  'GET /releases/:upc/meta': 'O',
+  'PATCH /releases/:upc/meta': 'R',
+  'POST /releases/:upc/platforms': 'R',
+  'PATCH /releases/platforms/:id': 'R',
+  'POST /releases/platforms/:id/remove': 'R',
   'POST /tracks/query': 'R', // D-246: the track directory, a read sent as a POST; the facade decides per field
   'POST /money/master/query': 'L', // D-248: the master money as rows, a read sent as a POST; under its own label, as GET /releases/:upc and GET /tracks/summary
   // the assumption (D-172 stage 4 commit 3): approve, the org_admin's only

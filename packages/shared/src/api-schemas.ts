@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TRACK_PLATFORMS, TRACK_PLATFORM_STATUSES } from './track-platforms';
+import { RELEASE_TYPES } from './release-types';
 import { DOCUMENT_KINDS } from './document-kinds';
 import { LABEL_SOURCES, OPERATION_KINDS } from './operation-kinds';
 
@@ -642,6 +643,39 @@ const trackPlatformFields = {
 export const trackPlatformBody = z.object({ platform: trackPlatformEnum, ...trackPlatformFields });
 /** `PATCH /tracks/platforms/:id`: the fields sent change (null clears one). */
 export const trackPlatformPatchBody = z.object({ platform: trackPlatformEnum.optional(), ...trackPlatformFields });
+
+// ---- the metadata of a release (D-265, D-266): navigation, not money ----
+
+const releaseTypeEnum = z.enum(RELEASE_TYPES);
+const trackCount = z.number().int().positive().max(1000);
+
+/** `PATCH /releases/:upc/meta`: the fields sent are set (null clears one), the fields left out keep their value. */
+export const releaseMetaBody = z.object({
+  title: z.string().max(500).nullable().optional().describe('The title of the release as on the platforms (kept as given, no version cut off)'),
+  artists: z.string().max(1000).nullable().optional().describe('The artists of the release, as on the platforms'),
+  releaseType: releaseTypeEnum.nullable().optional().describe('single, album or compilation'),
+  trackCount: trackCount.nullable().optional().describe('The number of tracks of the release'),
+  releaseDate: date.nullable().optional(),
+  coverUrl: httpUrlField.nullable().optional(),
+  primaryPlatform: trackPlatformEnum.nullable().optional().describe('The platform the shown values come from'),
+});
+
+const releasePlatformFields = {
+  platformId: z.string().max(200).nullable().optional().describe('The id of the release on the platform'),
+  url: httpUrlField.nullable().optional().describe('The link to the release on the platform'),
+  title: z.string().max(500).nullable().optional(),
+  artists: z.string().max(1000).nullable().optional(),
+  releaseType: releaseTypeEnum.nullable().optional(),
+  trackCount: trackCount.nullable().optional(),
+  releaseDate: date.nullable().optional(),
+  coverUrl: httpUrlField.nullable().optional(),
+  status: z.enum(TRACK_PLATFORM_STATUSES).optional().describe('found (default), not_found, error'),
+  source: z.string().max(100).optional().describe('Who brought it: manual (default), isrc-lookup, …'),
+};
+/** `POST /releases/:upc/platforms`: a platform entry of a release. */
+export const releasePlatformBody = z.object({ platform: trackPlatformEnum, ...releasePlatformFields });
+/** `PATCH /releases/platforms/:id`: the fields sent change (null clears one). */
+export const releasePlatformPatchBody = z.object({ platform: trackPlatformEnum.optional(), ...releasePlatformFields });
 
 export const setTrackLabelBody = z.object({
   labelId: z.string().min(1),

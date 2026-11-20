@@ -2226,6 +2226,46 @@ export const trackPlatformSchema = z.object({
   updatedBy: z.string().describe('Who set it last'),
 });
 
+// ---- the metadata of a release (D-265, D-266): navigation, not money ----
+
+export const releaseMetaSchema = z.object({
+  upc: z.string().describe(D.upc),
+  title: z.string().nullable().describe('The title of the release as on the platforms (kept as given, no version cut off)'),
+  artists: z.string().nullable().describe('The artists of the release as on the platforms'),
+  releaseType: z.string().nullable().describe('single, album or compilation'),
+  trackCount: z.number().int().nullable().describe('The number of tracks of the release'),
+  releaseDate: date.nullable().describe('The release date on the platforms'),
+  coverUrl: z.string().nullable().describe('The cover, a link'),
+  primaryPlatform: z.string().nullable().describe('The platform the shown values come from'),
+  updatedAt: timestamp,
+  updatedBy: z.string().describe('Who set it last'),
+});
+
+export const releasePlatformSchema = z.object({
+  id: z.string(),
+  upc: z.string().describe(D.upc),
+  platform: z.string().describe('spotify, apple_music, youtube, …'),
+  platformId: z.string().nullable().describe('The id of the release on the platform'),
+  url: z.string().nullable().describe('The link to the release on the platform'),
+  title: z.string().nullable().describe('The title on the platform'),
+  artists: z.string().nullable().describe('The artists on the platform'),
+  releaseType: z.string().nullable().describe('single, album or compilation'),
+  trackCount: z.number().int().nullable().describe('The number of tracks on the platform'),
+  releaseDate: date.nullable().describe('The release date on the platform'),
+  coverUrl: z.string().nullable().describe('The cover on the platform, a link'),
+  status: z.enum(['found', 'not_found', 'error']).describe('found, not_found (looked for), error (the lookup failed)'),
+  source: z.string().describe('Who brought it: manual, isrc-lookup, …'),
+  updatedAt: timestamp,
+  updatedBy: z.string().describe('Who set it last'),
+});
+
+/** `GET /releases/:upc/meta` (D-266). */
+export const releaseMetaViewSchema = z.object({
+  upc: z.string().describe(D.upc),
+  meta: releaseMetaSchema.nullable().describe('null before the first edit'),
+  platforms: z.array(releasePlatformSchema),
+});
+
 /** `GET /tracks/:isrc/meta` (D-238). */
 export const trackMetaViewSchema = z.object({
   isrc: z.string().describe(D.isrc),

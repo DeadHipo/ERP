@@ -51,6 +51,9 @@ type ScopeModules = Pick<Modules, 'owners' | 'splits' | 'labels' | 'sources' | '
  * What a viewer reaches, read once per call (every read is lazy and cached; `ALL_VIEWER` reads nothing):
  * - **the ISRC rule** (`mayTouchIsrc`): an ISRC of the files of the viewer's labels, or one in no loaded Believe file
  *   at all (a new track, no book yet); an ISRC only in other files is another book;
+ * - **the UPC rule** (`mayTouchUpc`, D-266, the writes of a release meta): a UPC in the files of the viewer's labels
+ *   (album lines included) or with a registry row of one of its labels, or one in no other loaded file and no other
+ *   label's registry (nobody's yet); a file without a label is another book, the viewer's own label wins;
  * - **visibility** (`ownerVisible`, `artistVisible`): the union of `labelVisibility()` of the viewer's labels (D-168);
  *   an owner visible under no own label at all (a new one) is `ownerOrphan`.
  */
@@ -112,6 +115,22 @@ export function viewerScope(modules: ScopeModules, viewer: Viewer) {
     },
     async assertIsrc(isrc: string | null | undefined): Promise<void> {
       if (!(await api.mayTouchIsrc(isrc))) throw labelForbidden();
+    },
+    /** The UPC rule (D-266): the viewer may write the metadata of this release. */
+    async mayTouchUpc(upc: string): Promise<boolean> {
+      if (viewer.kind === 'all') return true;
+      const own = new Set(labelIds);
+      const registry = await modules.owners.releases.list({ upcs: [upc] });
+      if (registry.some((r) => own.has(r.labelId))) return true;
+      const ownFiles = (await books()).flatMap((b) => b.fileIds);
+      if ((await modules.sources.upcsInFiles(ownFiles, [upc])).length > 0) return true;
+      if (registry.length > 0) return false;
+      const ownSet = new Set(ownFiles);
+      const others = (await modules.sources.listFiles()).filter((f) => f.status === 'loaded' && !ownSet.has(f.id)).map((f) => f.id);
+      return (await modules.sources.upcsInFiles(others, [upc])).length === 0;
+    },
+    async assertUpc(upc: string): Promise<void> {
+      if (!(await api.mayTouchUpc(upc))) throw labelForbidden();
     },
     /** An owner (any id, a merged one resolves) visible under one of the viewer's labels. */
     async ownerVisible(ownerId: string): Promise<boolean> {

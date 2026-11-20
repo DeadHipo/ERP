@@ -394,6 +394,26 @@ export function createBelieveColumnar(
     },
 
     /**
+     * The UPCs of the list that occur in the given files (D-266: the UPC rule of a viewer's writes), album lines (a UPC
+     * without an ISRC, D-211) included; one `SELECT DISTINCT` (an empty file list or UPC list = nothing). The UPC is the
+     * whole answer, so the chunks of a long list join into the one query (D-258).
+     */
+    async upcsInFiles(fileIds: string[], upcs: string[]): Promise<string[]> {
+      if (fileIds.length === 0 || upcs.length === 0) return [];
+      const read = async (some?: string[]) => {
+        const rows = await compact<[code: string]>(
+          `SELECT DISTINCT upc AS code
+           FROM ${DB}.units
+           WHERE file_id IN {ids:Array(UUID)} AND upc IN {upcs:Array(String)}
+           ORDER BY code`,
+          { ids: fileIds, upcs: some ?? [] },
+        );
+        return rows.map(([code]) => code);
+      };
+      return (await byList(upcs, read)).rows;
+    },
+
+    /**
      * "Why this amount" for one ISRC: platform, country, subscription and sales type per month, over the given files.
      * Written against the rows (not the `breakdown` view) so that only the given files are counted.
      */

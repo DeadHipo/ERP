@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { Case } from './helpers/golden-case';
+import { ACC2, Case, I, UPC_NO_TRACKS } from './helpers/golden-case';
 import { assertUpc } from '../src/shared/identifiers';
+import { labelsViewer } from '../src/facade/viewer';
 
 // The metadata of a release (D-265): one row per UPC (no history) and the platform entries (1 : N), in the owners
-// module; the API and the rights come with the next step. Navigation, not money: the calculation never reads it
+// module and the facade (D-266: read by everyone, written under the UPC rule). Navigation, not money: the calculation never reads it
 // (`boundaries.test.ts`). Synthetic data only.
 
 const U1 = '0000000000017';
@@ -80,5 +81,50 @@ describe('the metadata of a release (D-265)', () => {
     await m.removePlatform(sp.id);
     expect((await m.get(U1)).platforms).toHaveLength(1);
     await expect(m.removePlatform(sp.id)).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe('the release metadata through the facade and the UPC rule of writes (D-266)', () => {
+  const forbidden = { statusCode: 403, code: 'label_forbidden' };
+  const UA = '0000000000031'; // in a file of 0to8
+  const UB = '0000000000048'; // in a file of Echo8
+  const UREG = '0000000000055'; // only in the registry of Echo8
+  const UALBUM = UPC_NO_TRACKS; // album lines only (no ISRC), in a file of Echo8
+  const UFREE = '0000000000062'; // nowhere yet
+
+  async function world() {
+    const c = await Case.start();
+    const f = c.f;
+    await c.load('2026-03', [{ isrc: I(1), net: '100', upc: UA }]);
+    await c.load('2026-03', [{ isrc: I(2), net: '100', upc: UB, label: 'Echo8' }, { isrc: '', net: '5', label: 'Echo8' }], ACC2);
+    const echo = f.testLabels.Echo8 as string;
+    await f.modules.owners.releases.upsert(echo, [
+      { upc: UREG, releaseTitle: 'Reg', version: null, artistString: null, labelString: null, releasedAt: null, trackCount: 1, catalogNumber: null, territories: null, stores: null },
+    ]);
+    return { f, vA: labelsViewer([f.testLabels['0to8'] as string]), vB: labelsViewer([echo]) };
+  }
+
+  it('reads are open to everyone: the facade read takes no viewer', async () => {
+    const { f } = await world();
+    await f.setReleaseMeta(UB, { title: 'Their record' }, 'admin');
+    expect((await f.releaseMeta(UB)).meta?.title).toBe('Their record');
+    expect(await f.releaseMeta(UFREE)).toEqual({ upc: UFREE, meta: null, platforms: [] });
+    await expect(f.releaseMeta('contract-missing')).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('a viewer writes a UPC of its files or registry, or one nobody holds; another label\'s is 403', async () => {
+    const { f, vA, vB } = await world();
+    expect((await f.setReleaseMeta(UA, { title: 'mine' }, 'm', vA)).title).toBe('mine');
+    expect((await f.setReleaseMeta(UFREE, { title: 'new' }, 'm', vA)).title).toBe('new');
+    for (const upc of [UB, UREG, UALBUM]) {
+      await expect(f.setReleaseMeta(upc, { title: 'theirs' }, 'm', vA), upc).rejects.toMatchObject(forbidden);
+      await expect(f.addReleasePlatform(upc, { platform: 'spotify' }, 'm', vA), upc).rejects.toMatchObject(forbidden);
+    }
+    // Echo8 holds its file, its registry row and its album lines
+    for (const upc of [UB, UREG, UALBUM]) expect((await f.setReleaseMeta(upc, { title: 'ours' }, 'm', vB)).title, upc).toBe('ours');
+    const other = await f.addReleasePlatform(UB, { platform: 'spotify', platformId: 'b1' }, 'admin');
+    await expect(f.updateReleasePlatform(other.id, { title: 'x' }, 'm', vA)).rejects.toMatchObject(forbidden);
+    await expect(f.removeReleasePlatform(other.id, vA)).rejects.toMatchObject(forbidden);
+    expect((await f.updateReleasePlatform(other.id, { title: 'y' }, 'm', vB)).title).toBe('y');
   });
 });
