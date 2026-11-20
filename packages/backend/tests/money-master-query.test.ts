@@ -181,7 +181,10 @@ describe('POST /money/master/query: the master money as rows, a read sent as a P
     expect(answer(await request(off).post('/api/v1/money/master/query').send())).toBe('400 validation_error');
     expect(answer(await query(off, { scope: { kind: 'isrcs', isrcs: [I(1)] } }))).toBe('400 validation_error'); // no grain
     expect(answer(await query(off, { grain: 'isrc' }))).toBe('400 validation_error'); // no scope
-    expect(answer(await query(off, { ...RELEASE, grain: 'upc' }))).toBe('400 validation_error');
+    expect(answer(await query(off, { ...RELEASE, grain: 'track' }))).toBe('400 validation_error'); // D-272: `upc` is a grain now
+    expect(answer(await query(off, { scope: { kind: 'upcs', upcs: Array.from({ length: 5001 }, (_v, i) => String(i)) }, grain: 'upc' }))).toBe('400 validation_error');
+    expect(answer(await query(off, { scope: { kind: 'upcs', upcs: [''] }, grain: 'upc' }))).toBe('400 validation_error');
+    expect(answer(await query(off, { scope: { kind: 'upcs' }, grain: 'upc' }))).toBe('400 validation_error'); // the list is required
     expect(answer(await query(off, { scope: { kind: 'label', id: A }, grain: 'isrc' }))).toBe('400 validation_error');
     expect(answer(await query(off, { scope: { kind: 'release' }, grain: 'isrc' }))).toBe('400 validation_error'); // a release without its UPC
     expect(answer(await query(off, { scope: { kind: 'release', upc: '' }, grain: 'isrc' }))).toBe('400 validation_error');

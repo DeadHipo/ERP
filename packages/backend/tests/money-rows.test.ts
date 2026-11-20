@@ -167,6 +167,22 @@ describe('masterRows: the master money as rows (D-247)', () => {
     await expect(f.release('0000000000000')).rejects.toThrow(/not found/i);
   });
 
+  it('a list of UPCs at the grain upc (D-272): each row is the totals of the scope release of its UPC; the rows add up', async () => {
+    const { f } = w;
+    for (const [name, label] of labels) {
+      const listed = await f.masterRows({ scope: { kind: 'upcs', upcs: [UPC2, UPC, UPC, '0000000000000'] }, grain: 'upc' }, label);
+      expect(listed.rows.map((r) => r.upc), name).toEqual([UPC, UPC2].filter((u) => !(name === 'Echo8' && u === UPC2)));
+      for (const r of listed.rows) {
+        const one = await f.masterRows({ scope: { kind: 'release', upc: r.upc as string }, grain: 'month' }, label);
+        expect(moneyText(r.sums), `${name} ${r.upc}`).toBe(moneyText(one.totals));
+        expect(Object.keys(r).sort(), name).toEqual(['sums', 'upc']);
+      }
+      const sum = await f.masterRows({ scope: { kind: 'upcs', upcs: [UPC, UPC2] }, grain: 'month' }, label);
+      expect(moneyText(sum.totals), name).toBe(moneyText(listed.totals));
+    }
+    expect(await f.masterRows({ scope: { kind: 'upcs', upcs: [] }, grain: 'upc' })).toMatchObject({ rows: [] });
+  });
+
   it('a release: the fixed numbers of this world', async () => {
     const { f } = w;
     const got: Record<string, unknown> = {};

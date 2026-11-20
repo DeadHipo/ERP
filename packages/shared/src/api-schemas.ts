@@ -445,6 +445,13 @@ export const masterQueryBody = z.strictObject({
       upc: z.string().min(1).max(32).describe('The UPC of the release'),
     }),
     z.strictObject({
+      kind: z.literal('upcs').describe('upcs (D-272): the money of a list of UPCs, each as the scope release of that UPC'),
+      upcs: z
+        .array(z.string().min(1).max(32))
+        .max(5000)
+        .describe('The UPCs, at most 5000 (a repeated one counts once); [] = no rows, no calculation'),
+    }),
+    z.strictObject({
       kind: z.literal('isrcs').describe('isrcs: the money of a list of ISRCs, or of every ISRC when the list is not given'),
       isrcs: z
         .array(z.string().max(32))
@@ -456,8 +463,8 @@ export const masterQueryBody = z.strictObject({
     }),
   ]),
   grain: z
-    .enum(['isrc', 'month', 'isrc,month'])
-    .describe('What a row is: isrc = one per ISRC, month = one per report month, isrc,month = one per ISRC and report month'),
+    .enum(['isrc', 'month', 'isrc,month', 'upc'])
+    .describe('What a row is: isrc = one per ISRC, month = one per report month, isrc,month = one per ISRC and report month, upc = one per UPC (D-272)'),
   period: z
     .strictObject({
       from: month.optional().describe('First report month, YYYY-MM, inclusive; none = no lower bound'),

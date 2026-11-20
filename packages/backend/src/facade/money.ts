@@ -13,8 +13,8 @@ import { groupBy, sortedMonths, sumUnits, type Sums } from './aggregates';
 /** B, C (by reason), ours and net of a row: the very `Sums` of the money aggregates. */
 export type MoneySums = Sums;
 
-export type MasterScope = { kind: 'release'; upc: string } | { kind: 'isrcs'; isrcs?: string[] };
-export type MasterGrain = 'isrc' | 'month' | 'isrc,month';
+export type MasterScope = { kind: 'release'; upc: string } | { kind: 'isrcs'; isrcs?: string[] } | { kind: 'upcs'; upcs: string[] };
+export type MasterGrain = 'isrc' | 'month' | 'isrc,month' | 'upc';
 
 export interface MasterQuery {
   scope: MasterScope;
@@ -25,6 +25,8 @@ export interface MasterQuery {
 
 export interface MasterRow {
   isrc?: string;
+  /** D-272: only at the grain `upc`. */
+  upc?: string;
   month?: string;
   sums: MoneySums;
   /** The report months of the units of the row (metadata, not money): only at the grain `isrc`. */
@@ -38,6 +40,7 @@ const keyOf: Record<MasterGrain, (u: UnitResult) => string> = {
   isrc: (u) => u.isrc,
   month: (u) => u.reportingMonth,
   'isrc,month': (u) => `${u.isrc}|${u.reportingMonth}`,
+  upc: (u) => u.upc,
 };
 
 export function moneyApi(ctx: FacadeContext) {
@@ -65,7 +68,14 @@ export function moneyApi(ctx: FacadeContext) {
 
       let units: UnitResult[];
       let calc: Awaited<ReturnType<typeof calcScoped>>;
-      if (q.scope.kind === 'release') {
+      if (q.scope.kind === 'upcs') {
+        // D-272: the units of a list of UPCs, each as the scope `release` of that UPC (the lines with an ISRC)
+        const list = [...new Set(q.scope.upcs.map((u) => u.trim()).filter((u) => u !== ''))].sort();
+        if (list.length === 0) return { rows: [], totals: noSums(), calculatedAt: new Date().toISOString() };
+        const upcSet = new Set(list);
+        calc = await calcScoped({ upcs: list, ...book, ...period, publishingLines: false });
+        units = calc.units.filter((u) => upcSet.has(u.upc) && picked(u));
+      } else if (q.scope.kind === 'release') {
         // the units of a release: the lines of the UPC with an ISRC (the card `release()` lists the same ISRCs, D-257)
         const upc = q.scope.upc;
         calc = await calcScoped({ upcs: [upc], ...book, ...period, publishingLines: false });
@@ -88,8 +98,9 @@ export function moneyApi(ctx: FacadeContext) {
           const first = us[0] as UnitResult;
           const ms = sortedMonths(us);
           return {
-            ...(grain !== 'month' ? { isrc: first.isrc } : {}),
-            ...(grain !== 'isrc' ? { month: first.reportingMonth } : {}),
+            ...(grain === 'isrc' || grain === 'isrc,month' ? { isrc: first.isrc } : {}),
+            ...(grain === 'upc' ? { upc: first.upc } : {}),
+            ...(grain === 'month' || grain === 'isrc,month' ? { month: first.reportingMonth } : {}),
             sums: sumUnits(calc, us),
             ...(grain === 'isrc' ? { months: { from: ms[0] as string, to: ms.at(-1) as string, count: ms.length } } : {}),
           };

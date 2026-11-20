@@ -145,6 +145,12 @@ describe('unit scope of the facade (D-161)', () => {
         (r) => expect([r.filter.from, r.filter.to, r.filter.basis, r.units]).toEqual(['2026-04', '2026-04', 'report', 1]),
       ],
       ['masterRows all', () => f.masterRows({ scope: { kind: 'isrcs' }, grain: 'month' }), (r) => expect(r.units).toBe(5)],
+      // D-272: a list of UPCs reads the lines of those UPCs, as the scope release of each
+      [
+        'masterRows upcs',
+        () => f.masterRows({ scope: { kind: 'upcs', upcs: [UPC2, UPC, UPC2] }, grain: 'upc' }),
+        (r) => expect([r.filter.upcs, r.units]).toEqual([[UPC, UPC2], 5]),
+      ],
     ];
     const reads = await spy();
     for (const [name, run, check] of calls) {

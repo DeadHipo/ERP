@@ -1709,7 +1709,8 @@ export type MoneySums = z.infer<typeof moneySumsSchema>;
 
 /** A row of the master money (D-248): the sums of the units of one key of the grain. */
 export const masterRowSchema = z.object({
-  isrc: z.string().optional().describe(`${D.isrc}; absent at the grain month`),
+  isrc: z.string().optional().describe(`${D.isrc}; only at the grains isrc and isrc,month`),
+  upc: z.string().optional().describe(`D-272: ${D.upc}; only at the grain upc`),
   month: month.optional().describe('The report month of the row, YYYY-MM; absent at the grain isrc'),
   sums: moneySumsSchema.describe('The money of the units of the row: net = B + C + ours'),
   months: z
@@ -1725,7 +1726,7 @@ export type MasterRow = z.infer<typeof masterRowSchema>;
 
 /** `POST /money/master/query` (D-248): the rows by their keys, ascending, and the sums of every unit asked. */
 export const masterRowsSchema = z.object({
-  rows: z.array(masterRowSchema).describe('One row per key of the grain that has units, sorted by ISRC, then by month'),
+  rows: z.array(masterRowSchema).describe('One row per key of the grain that has units, sorted by its key (ISRC, then month; or UPC; or month)'),
   totals: moneySumsSchema.describe('The money of every unit of the answer: the sum of the rows'),
   calculatedAt: timestamp,
 });
