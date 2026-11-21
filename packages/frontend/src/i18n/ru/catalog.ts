@@ -338,13 +338,8 @@ export const catalog = {
   releases: {
     title: 'Релизы',
     subtitle: 'Какие UPC зарабатывают и что в них входит?',
-    q: 'Поиск: UPC, название, артист (псевдоним или строка отчёта)',
     empty: 'Релизов нет: отчёты не загружены или поиск ничего не нашёл.',
     cols: { upc: 'UPC', title: 'Релиз', artist: 'Артисты', trackCount: 'Треков' },
-    /** D-172: the release registry of the label (the Believe export). */
-    yes: 'да',
-    no: 'нет',
-    viewUnits: 'Релизы',
     /** D-273: the search of the catalog page is the server's: the shown title or the UPC. */
     qCatalog: 'Поиск: название релиза или UPC',
     previewLabel: 'Релиз',
@@ -359,9 +354,6 @@ export const catalog = {
     previewType: 'Тип',
     previewDate: 'Дата выхода',
     notInRegistry: 'нет в реестре',
-    viewRegistry: 'Реестр релизов',
-    registryEmpty: 'Реестр пуст: загрузите экспорт релизов Believe.',
-    registryCols: { label: 'Лейбл', upc: 'UPC', title: 'Название', version: 'Версия', artist: 'Артист (экспорт)', releasedAt: 'Дата релиза', trackCount: 'Треков', isrcsInUnits: 'ISRC в отчётах', catalogNumber: 'Кат. №', updatedAt: 'Обновлён' },
     import: 'Загрузить реестр релизов',
     importTitle: 'Реестр релизов из экспорта Believe',
     importSubtitle: 'csv экспорта релизов Believe (разделитель «;»). Сначала разница с реестром лейбла, ничего не записано; затем применяются отмеченные изменения. UPC, которых нет в файле, остаются.',

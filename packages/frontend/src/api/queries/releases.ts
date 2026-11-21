@@ -10,8 +10,6 @@ import { labelQuery } from '../../lib/label';
 export const releaseKeys = {
   /** Not a money key (D-257): the card of a release has no money and runs no calculation. */
   detail: (upc: string, labelId = '') => ['releases', 'detail', upc, labelId || null] as const,
-  /** Not a money key: the registry has no money (D-172). */
-  registry: (q?: string, labelId = '') => ['releases', 'registry', q ?? null, labelId || null] as const,
   /** D-273: one page of the catalog of the releases (UPCs only); not a money key. */
   catalog: (q: QueryReleaseCatalog) => ['releases', 'catalog', q.labelId || null, q.q, q.sort, q.dir, q.limit, q.offset] as const,
   /** D-273: the release as it is shown, one cache entry per UPC; `['releases', 'view']` is every one of them. Not a money key. */
@@ -37,9 +35,6 @@ export const releaseQueries = {
   /** P8: the header, the tracks and the registry rows of a UPC (N9), a reference read: no money, no calculation (D-257). */
   detail: (upc: string, labelId = '') =>
     queryOptions({ queryKey: releaseKeys.detail(upc, labelId), queryFn: () => catalog.release(upc, labelQuery(labelId)) }),
-  /** P7 «Реестр» (D-172): the release registry of the label (every label under «Все»), no money. */
-  registry: (q?: string, labelId = '') =>
-    queryOptions({ queryKey: releaseKeys.registry(q, labelId), queryFn: () => api.releases.registry({ q: q || undefined, ...labelQuery(labelId) }) }),
   /** D-273: one page of the catalog of the releases, asked by the data source of the grid through `fetchQuery`. */
   catalog: (q: QueryReleaseCatalog) =>
     queryOptions({

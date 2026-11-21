@@ -1,31 +1,27 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import type { ColDef } from 'ag-grid-community';
-import type { z } from 'zod';
-import type { MasterRow, releaseRegistrySchema } from '@erp/shared/api-responses';
+import type { MasterRow } from '@erp/shared/api-responses';
 import { upcKey } from '@erp/shared/upc';
 import { releaseQueries, useCachedReleaseEntry, useReleases } from '../../api/queries/releases';
 import { useMasterRows } from '../../api/queries/money';
 import { ArtistLinks, artistsHint } from '../../components/ArtistLinks';
 import { EntityLink } from '../../components/EntityLink';
 import { PageHeader } from '../../components/PageHeader';
-import { PageState, QueryView } from '../../components/PageState';
+import { PageState } from '../../components/PageState';
 import { ActionButton } from '../../components/ActionButton';
 import { DataGrid, type GridSource } from '../../components/grid/DataGrid';
-import { SelectField } from '../../components/fields/SelectField';
 import { TextField } from '../../components/fields/TextField';
 import { MoneyValue } from '../../components/money-blocks/MoneyCells';
 import { rowsByUpc } from '../../components/money-blocks/rows';
 import { ReleaseName } from '../../components/ReleaseName';
 import { PreviewOverlay } from '../../components/preview/EntityPanel';
-import { formatDateTime, formatLocalDateTime } from '../../lib/datetime';
 import { ru } from '../../i18n/ru';
 import { ReleaseImportDialog } from './ReleaseImportDialog';
 import { ReleasePreview } from './release/ReleasePreview';
 import { useLabel } from '../../lib/label';
 import { useUrlParam } from './components/url';
 
-type RegistryItem = z.output<typeof releaseRegistrySchema>['items'][number];
 const t = ru.catalog.releases;
 
 /** A row of the catalog page (D-273): its UPC; everything else comes from the release directory and the page's money. */
@@ -43,15 +39,12 @@ const PageLabel = createContext('');
  * P7 «Релизы» (D-273), after P5: `GET /releases/catalog` gives one page of UPCs (the server finds by title or UPC,
  * sorts by UPC, title or date, pages); the rows on the screen are named by the release directory (`useReleases`,
  * `POST /releases/query`) and earn by one `POST /money/master/query` at the grain `upc`. A row click opens the release
- * panel (`?open=<upc>`). `?view=registry` is the registry itself (`GET /releases/registry`, no money), as before.
+ * panel (`?open=<upc>`). The registry view `?view=registry` is gone (D-277): the registry row of a release is in its panel
+ * and on its card; the button loads the registry.
  */
 export function ReleasesPage() {
   const [q, setQ] = useUrlParam('q');
   const { labelId } = useLabel();
-  const [view, setView] = useUrlParam('view');
-  const registryView = view === 'registry';
-  const registry = useQuery({ ...releaseQueries.registry(q || undefined, labelId), enabled: registryView });
-  const registryCols = useMemo(() => registryColumns(), []);
   const [importing, setImporting] = useState(false);
   // a new registry may add UPCs to the list (D-271): the source is asked again after the import dialog closes
   const [version, setVersion] = useState(0);
@@ -80,7 +73,7 @@ export function ReleasesPage() {
   }, []);
   useReleases(visible);
   const moneyUpcs = useMemo(() => [...new Set(visible.flatMap((u) => upcKey(u) ?? []))].sort(), [visible]);
-  const pageMoney = useMasterRows({ kind: 'upcs', upcs: moneyUpcs }, 'upc', { enabled: !registryView && moneyUpcs.length > 0 });
+  const pageMoney = useMasterRows({ kind: 'upcs', upcs: moneyUpcs }, 'upc', { enabled: moneyUpcs.length > 0 });
   const moneyOfPage = useMemo(() => ({ asked: new Set(moneyUpcs), rows: pageMoney.data ? rowsByUpc(pageMoney.data.rows) : undefined }), [moneyUpcs, pageMoney.data]);
   // the preview panel (D-263): `?open=<upc>`; ‹ › and ↑ / ↓ move to the neighbours of the page
   const [open, setOpen] = useUrlParam('open');
@@ -114,22 +107,7 @@ export function ReleasesPage() {
       />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <div className="w-72">
-          <TextField name="releases-q" label={registryView ? t.q : t.qCatalog} value={q} onChange={setQ} type="search" />
-        </div>
-        <div className="w-60">
-          <SelectField
-            name="releases-view"
-            label={t.viewUnits}
-            value={registryView ? 'registry' : 'units'}
-            onChange={(v) => {
-              setOpen('');
-              setView(v === 'registry' ? 'registry' : '');
-            }}
-            options={[
-              { id: 'units', label: t.viewUnits },
-              { id: 'registry', label: t.viewRegistry },
-            ]}
-          />
+          <TextField name="releases-q" label={t.qCatalog} value={q} onChange={setQ} type="search" />
         </div>
       </div>
       {importing ? (
@@ -140,20 +118,7 @@ export function ReleasesPage() {
           }}
         />
       ) : null}
-      {registryView ? (
-        <QueryView query={registry} isEmpty={(d) => d.items.length === 0} emptyMessage={t.registryEmpty}>
-          {(data) => (
-            <DataGrid
-              rowData={data.items}
-              columnDefs={registryCols}
-              getRowId={(r) => `${r.labelId}|${r.upc}`}
-              rowTestId={(r) => `registry-${r.labelId}-${r.upc}`}
-              gridStateKey="registry"
-            />
-          )}
-        </QueryView>
-      ) : (
-        <>
+      <>
           <PreviewOverlay open={open !== ''} onClose={() => setOpen('')} label={t.previewLabel}>
             {open ? (
               <ReleasePreview key={open} upc={open} onClose={() => setOpen('')} onPrev={hasPrev ? () => step(-1) : undefined} onNext={hasNext ? () => step(1) : undefined} />
@@ -179,8 +144,7 @@ export function ReleasesPage() {
               />
             </PageMoney.Provider>
           </PageLabel.Provider>
-        </>
-      )}
+      </>
     </div>
   );
 }
@@ -251,43 +215,4 @@ function EarnedCell({ upc }: { upc: string }) {
       <MoneyValue sums={row?.sums} col="net" />
     </span>
   );
-}
-
-function registryColumns(): ColDef<RegistryItem>[] {
-  const c = t.registryCols;
-  return [
-    { colId: 'label', headerName: c.label, valueGetter: (p) => p.data?.labelName },
-    {
-      colId: 'upc',
-      headerName: c.upc,
-      minWidth: 160,
-      valueGetter: (p) => p.data?.upc,
-      cellRenderer: (p: { data?: RegistryItem }) => (p.data ? <EntityLink kind="upc" id={p.data.upc} /> : null),
-    },
-    { colId: 'title', headerName: c.title, minWidth: 180, valueGetter: (p) => p.data?.releaseTitle },
-    { colId: 'version', headerName: c.version, valueGetter: (p) => p.data?.version ?? '' },
-    { colId: 'artist', headerName: c.artist, minWidth: 160, valueGetter: (p) => p.data?.artistString ?? '' },
-    {
-      colId: 'releasedAt',
-      headerName: c.releasedAt,
-      valueGetter: (p) => p.data?.releasedAt ?? '',
-      valueFormatter: (p: { value?: string }) => formatLocalDateTime(p.value ?? null),
-    },
-    {
-      colId: 'trackCount',
-      headerName: c.trackCount,
-      maxWidth: 110,
-      valueGetter: (p) => p.data?.trackCount ?? null,
-      cellRenderer: (p: { data?: RegistryItem }) => (p.data ? <span data-col="trackCount">{p.data.trackCount ?? '—'}</span> : null),
-    },
-    {
-      colId: 'isrcsInUnits',
-      headerName: c.isrcsInUnits,
-      maxWidth: 130,
-      valueGetter: (p) => p.data?.isrcsInUnits,
-      cellRenderer: (p: { data?: RegistryItem }) => (p.data ? <span data-col="isrcsInUnits">{p.data.isrcsInUnits}</span> : null),
-    },
-    { colId: 'catalogNumber', headerName: c.catalogNumber, valueGetter: (p) => p.data?.catalogNumber ?? '' },
-    { colId: 'updatedAt', headerName: c.updatedAt, valueGetter: (p) => (p.data ? formatDateTime(p.data.updatedAt) : '') },
-  ];
 }

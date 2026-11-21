@@ -85,7 +85,7 @@ export const OPERATION_COVERAGE = {
 
   'GET /releases/catalog': { page: 'P7', route: '/releases', note: 'D-273: the grid of P7 by pages (DataGrid source): the UPCs found, sorted and paged by the server' },
   'POST /releases/query': { page: 'P7', route: '/releases', note: 'D-273: useReleases (api/queries/releases.ts) through api/releases-loader.ts: release-name-<upc>, the type and date, the pseudonyms, the tracks and the registry row of the shown rows and of the panel' },
-  'GET /releases/registry': { page: 'P7', route: '/releases', note: 'D-172: the view «Реестр» (?view=registry, rows registry-<labelId>-<upc>, isrcsInUnits)' },
+  'GET /releases/registry': { refusal: 'D-277: the registry view of P7 is gone; the registry row of a release is in its panel and on P8 (POST /releases/query, GET /releases/:upc); kept for API and MCP users' },
   'POST /releases/preview': { page: 'P7', route: '/releases', note: 'D-195: action-import-releases → ReleaseImportDialog step 1 (field-releases-file, release-preview-totals, rows release-item-<line>)' },
   'POST /releases/preview/apply': { page: 'P7', route: '/releases', note: 'D-195: ReleaseImportDialog step 2 (release-accept-<upc>, action-releases-apply, release-apply-result)' },
   'GET /releases/:upc': { page: 'P8', route: '/releases/:upc' },

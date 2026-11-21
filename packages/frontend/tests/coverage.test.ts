@@ -37,6 +37,7 @@ describe('operation coverage', () => {
       [
         'GET /health',
         'GET /reconciliation',
+        'GET /releases/registry',
         'GET /tracks/:isrc/explain',
       ].sort(),
     );

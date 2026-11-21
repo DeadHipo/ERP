@@ -75,7 +75,7 @@ function report(): { name: string; mimeType: string; buffer: Buffer } {
   return { name: `9900048_${ACCT}_2026-03-01_2026-03-01.csv`, mimeType: 'text/csv', buffer: Buffer.from(text, 'utf8') };
 }
 
-test('S48 the release registry of 0to8: import, again unchanged; P7, the registry view, P8', async ({ page }) => {
+test('S48 the release registry of 0to8: import, again unchanged; P7, the registry API, P8', async ({ page }) => {
   expect((await apiPost(page.request, `/labels/${labelOf('0to8')}/accounts`, { account: ACCT })).status).toBe(201);
   await openAs(page, `/sources?label=${labelOf('0to8')}`);
   await page.getByTestId('field-upload-believe').setInputFiles(report());
@@ -108,10 +108,11 @@ test('S48 the release registry of 0to8: import, again unchanged; P7, the registr
   await expect(page.getByTestId(`release-${UPC}`)).toBeVisible();
   await expect(page.getByTestId('preview-registry')).toHaveAttribute('data-value', 'true');
   await expect(page.getByTestId('preview-registry')).toContainText('2');
-  await openAs(page, `/releases?view=registry&label=${labelOf('0to8')}`);
-  const reg = page.getByTestId(`registry-${labelOf('0to8')}-${UPC}`);
-  await expect(reg.locator('[data-col="isrcsInUnits"]')).toHaveText('1');
-  await expect(reg.locator('[data-col="trackCount"]')).toHaveText('2');
+  // the registry view is gone (D-277); the API still answers it, with the ISRCs of the UPC in the reports
+  const reg = await page.request.get(`/api/v1/releases/registry?q=${UPC}&label=${labelOf('0to8')}`);
+  expect(reg.status()).toBe(200);
+  const item = ((await reg.json()) as { items: { upc: string; isrcsInUnits: number; trackCount: number | null }[] }).items.find((i) => i.upc === UPC);
+  expect(item).toMatchObject({ isrcsInUnits: 1, trackCount: 2 });
   await openAs(page, `/releases/${UPC}?label=${labelOf('0to8')}`);
   const row = page.getByTestId(`release-registry-${labelOf('0to8')}`);
   await expect(row).toContainText('Synthetic Release');
