@@ -10,13 +10,15 @@ test.describe.configure({ mode: 'serial' });
 const W2 = ownerName('W2', 18, 1);
 
 test('S18 the owner of a song: set on «Треки», the money follows, then taken away', async ({ page }) => {
-  const row = () => page.locator('[row-id]').filter({ hasText: 'T-A-181' });
+  // the row of the song (its centre part holds the title); the actions sit in the part pinned right, same row-id
+  const row = () => page.locator('.ag-center-cols-container [row-id]').filter({ hasText: 'T-A-181' });
+  const ownerButton = async () => page.locator(`.ag-pinned-right-cols-container [row-id="${await row().getAttribute('row-id')}"]`).getByTestId('action-song-owner');
   await openAs(page, '/publishing-v2?tab=tracks&label=');
   await page.getByTestId('field-song-search').fill('T-A-181');
   await expect(row()).toHaveCount(1);
   await expect(row().locator('[data-testid^="song-owner-"]').first()).toHaveAttribute('data-via', 'songwriter');
 
-  await row().getByTestId('action-song-owner').click();
+  await (await ownerButton()).click();
   await expect(page.getByTestId('song-owner-dialog')).toHaveAttribute('data-via', 'songwriter');
   await expect(page.getByTestId('song-owner-basis')).toHaveAttribute('data-basis', 'title');
   await expect(page.getByTestId('action-song-owner-submit')).toBeDisabled();
@@ -34,7 +36,7 @@ test('S18 the owner of a song: set on «Треки», the money follows, then ta
   // taken away: the songwriter's link decides again
   await openAs(page, '/publishing-v2?tab=tracks&label=');
   await page.getByTestId('field-song-search').fill('T-A-181');
-  await row().getByTestId('action-song-owner').click();
+  await (await ownerButton()).click();
   await expect(page.getByTestId('song-owner-current')).toContainText(W2);
   await page.getByTestId('action-song-owner-clear').click();
   await toastOk(page, '«T-A-181»: снова по связи автора');

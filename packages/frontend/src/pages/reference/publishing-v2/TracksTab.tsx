@@ -188,6 +188,10 @@ export function TracksTab() {
       {
         colId: 'actions',
         headerName: t.cols.actions,
+        // three buttons side by side (ISRC, Условие, Владелец): a narrow column clipped the last ones, and the grid's
+        // horizontal scrollbar sits under the fold; pinned right they are always on the screen (D-279)
+        minWidth: 260,
+        pinned: 'right',
         sortable: false,
         filter: false,
         cellRenderer: (p: { data?: Song }) =>
