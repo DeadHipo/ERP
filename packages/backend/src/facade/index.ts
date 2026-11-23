@@ -67,7 +67,7 @@ export function openFacade(config: FacadeConfig) {
   const audit: AuditService = opened.audit;
   const ads: AdsService = opened.ads;
   // D-234: the publishing of the money is the report summaries of v2 and the links (the old module is gone)
-  const publishing = pubV2Source(db, { pubv2, links, owners });
+  const publishing = pubV2Source(db, { pubv2, links, owners, splits });
   const ctx = createFacadeContext(config, {
     db,
     owners,

@@ -82,6 +82,8 @@ export interface PublishingResult {
   reason: CReason | null;
   /** The book of the line (D-169): the label of its statement; null = without a label ('?'). */
   labelId: string | null;
+  /** D-280: the pseudonym of the owner the line lands on (from the publishing source); null = the owner's own position. */
+  artistId: string | null;
 }
 
 export interface Calculation {
@@ -286,6 +288,7 @@ export async function calculate(
         category: p.category,
         reason: p.reason,
         labelId: l.labelId,
+        artistId: l.artistId ?? null,
       }));
     }),
   );

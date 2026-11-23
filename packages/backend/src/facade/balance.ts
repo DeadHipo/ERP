@@ -621,8 +621,12 @@ export function ownerBalance(
     if (p.category === 'B') {
       book.earned = book.earned.add(p.authorAmount);
       addArea(book, 'publishing', 'earned', p.authorAmount);
-      pools.of(key).publishing.earned = pools.of(key).publishing.earned.add(p.authorAmount);
-      const id = `p|${p.reportMonth}`;
+      // D-280: a line with a pseudonym of this owner (the song's confirmed ISRCs) lands on that pseudonym's position and
+      // nets there with its master, ads and payouts; else the owner's own position (D-181)
+      const nick = p.artistId ? (calc.artistIndex.get(p.artistId)?.id ?? p.artistId) : null;
+      const holder = nick ? artistOf(nick, key) : undefined;
+      (holder ? holder.pos : pools.of(key)).publishing.earned = (holder ? holder.pos : pools.of(key)).publishing.earned.add(p.authorAmount);
+      const id = holder ? `p|${nick}|${p.reportMonth}` : `p|${p.reportMonth}`;
       const prev = incomeById.get(id);
       if (prev) prev.amount = prev.amount.add(p.authorAmount);
       else {
@@ -630,7 +634,7 @@ export function ownerBalance(
           id,
           stream: 'publishing',
           ownerId,
-          artistId: null,
+          artistId: holder ? nick : null,
           isrc: null,
           reportMonth: p.reportMonth,
           amount: p.authorAmount,

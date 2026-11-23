@@ -27,6 +27,8 @@ test('S18 the owner of a song: set on «Треки», the money follows, then ta
   await toastOk(page, `«T-A-181»: владелец ${W2}`);
   await expect(row().locator('[data-testid^="song-owner-"]').first()).toHaveAttribute('data-via', 'song');
   await expect(row()).toContainText(W2);
+  // D-280: no confirmed ISRC → the money stays on the owner's own position
+  await expect(row().locator('[data-testid^="song-artist-"]')).toHaveAttribute('data-state', 'none');
 
   // the owner of W2 now earns T-A-181 (100 at its 90 %) beside its own T-B-181 (90)
   await openAs(page, `/owners/${sc(18).owners.W2 ?? ''}?tab=balance&label=`);

@@ -3,6 +3,8 @@ import { monthStart, quarterEndMonth } from '../shared/dates';
 import { Decimal } from '../shared/money';
 import type { LinksService } from '../modules/links';
 import type { OwnersService } from '../modules/owners';
+import type { SplitsService } from '../modules/splits';
+import { songArtistOf } from './pubv2-song-artist';
 import { isrcTermOf, ownerTermAt } from './pubv2-isrc-terms';
 import { DEFAULT_AUTHOR_PERCENT } from './layers/writer-parts';
 import type { PubV2Service } from '../modules/pubv2';
@@ -37,6 +39,8 @@ export interface PublishingLineRow {
   operationType: string | null;
   labelId: string | null;
   payablePico: bigint;
+  /** D-280: the pseudonym of the owner the line lands on (through the song's confirmed ISRCs); null = the owner's own position. */
+  artistId: string | null;
 }
 
 /** A loaded report file of v2 in the shape the payout snapshot, the sources and the overview list (D-189). */
@@ -74,7 +78,7 @@ type Snapshot = { writers: PublishingWriterRow[]; terms: PublishingTermRow[]; li
  * is copied with that key. A song whose ISRCs disagree gets a term of its own without a document, so the line waits as
  * `publishing_terms_unconfirmed`, at the highest percent in question (the owner's or one of the ISRCs').
  */
-export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksService; owners: OwnersService }) {
+export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksService; owners: OwnersService; splits: SplitsService }) {
   const snapshotForCalculation = (o: { lines?: boolean } = {}): Promise<Snapshot> =>
     db.snapshot(async () => {
       const decided = new Map((await m.links.songwriterOwners()).map((l) => [l.songwriterId, l.ownerId]));
@@ -96,6 +100,21 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
       const resolve = await m.owners.ownerResolver();
       const isrcsOf = new Map<string, string[]>();
       for (const l of await m.links.songIsrcs()) isrcsOf.set(l.songId, [...(isrcsOf.get(l.songId) ?? []), l.isrc]);
+      // D-280: the pseudonyms on each ISRC (every split row and participation, any period), read once
+      const artistIndex = await m.owners.artistIndex();
+      const onIsrc = new Map<string, string[]>();
+      const put = (isrc: string, artistId: string) => onIsrc.set(isrc, [...(onIsrc.get(isrc) ?? []), artistId]);
+      for (const sp of await m.splits.listSplits()) for (const sh of sp.shares) put(sp.isrc, sh.artistId);
+      for (const pa of await m.splits.listParticipations()) put(pa.isrc, pa.artistId);
+      const artistOfSong = new Map<string, string | null>();
+      const songArtist = (songId: string, ownerId: string) => {
+        const k = `${songId}|${ownerId}`;
+        if (!artistOfSong.has(k)) {
+          const st = songArtistOf(isrcsOf.get(songId) ?? [], ownerId, (i) => onIsrc.get(i) ?? [], (id) => artistIndex.get(id), resolve);
+          artistOfSong.set(k, st.kind === 'artist' ? st.artistId : null);
+        }
+        return artistOfSong.get(k) ?? null;
+      };
       const typed = new Map<string, Term>();
       // D-279: a song with an owner of its own is a writer of its own (`song:<id>`) with that owner; the link of its
       // songwriter stays for the other songs. The layers are not changed: they read the owner of the writer key.
@@ -133,6 +152,7 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
           operationType,
           labelId: l.labelId,
           payablePico: l.payablePico,
+          artistId: linked ? songArtist(l.songId, resolve(linked)) : null,
         };
       });
       return { writers: [...writers, ...songWriters.values()], terms: [...terms, ...typed.values()], lines };

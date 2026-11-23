@@ -7,6 +7,7 @@ import { statementSchema } from '@erp/shared/api-responses';
 import { calculate } from '../src/facade/calculation';
 import { pubV2Source } from '../src/facade/publishing-source';
 import { ownerTermAt } from '../src/facade/pubv2-isrc-terms';
+import { songArtistOf } from '../src/facade/pubv2-song-artist';
 import { approvedDoc, confirmedOwner, newFacade, tmpPath } from './helpers/fixtures';
 
 // Publishing v2 (D-182): the summaries of the reports, read by the shape of a sheet. Synthetic names and amounts only.
@@ -357,7 +358,7 @@ describe('the source of the calculation (D-185)', () => {
 
     const { owners, splits, labels, sources, publishing, ads, pubv2, links } = f.modules;
     const base = { db: f.db, owners, splits, labels, sources, ads };
-    const v2 = await calculate({ ...base, publishing: pubV2Source(f.db, { pubv2, links, owners }) });
+    const v2 = await calculate({ ...base, publishing: pubV2Source(f.db, { pubv2, links, owners, splits }) });
     const parts = v2.publishing
       .map((p) => [p.writerName, p.ownerId, p.payable.toFixed(), p.authorAmount.toFixed(), p.reason])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
@@ -489,6 +490,77 @@ describe('the owner of one song (D-279)', () => {
       ['Song A', into.owner.id],
       ['Song B', null],
     ]);
+  });
+});
+
+describe('the pseudonym of a song (D-280)', () => {
+  it('the pure choice: one pseudonym of the owner on the ISRCs; none; several; other owners ignored', () => {
+    const artists = new Map([
+      ['a1', { id: 'a1', ownerId: 'o1' }],
+      ['a1old', { id: 'a1', ownerId: 'o1' }],
+      ['a2', { id: 'a2', ownerId: 'o1' }],
+      ['b1', { id: 'b1', ownerId: 'o2' }],
+    ]);
+    const on = new Map([
+      ['I1', ['a1', 'b1']],
+      ['I2', ['a1old']],
+      ['I3', ['a2']],
+    ]);
+    const of = (isrcs: string[]) => songArtistOf(isrcs, 'o1', (i) => on.get(i) ?? [], (id) => artists.get(id), (id) => id);
+    expect(of(['I1', 'I2'])).toEqual({ kind: 'artist', artistId: 'a1' });
+    expect(of([])).toEqual({ kind: 'none' });
+    expect(of(['I1', 'I3'])).toEqual({ kind: 'several', artistIds: ['a1', 'a2'] });
+    expect(songArtistOf(['I3'], 'o2', (i) => on.get(i) ?? [], (id) => artists.get(id), (id) => id)).toEqual({ kind: 'none' });
+  });
+
+  const world = async () => {
+    const f = await newFacade();
+    const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
+    const registrar = await f.modules.owners.createOwner({ name: 'Registrar Synth', kind: 'person', origin: 'test' });
+    const confirmed = await confirmedOwner(f, 'Artist Synth Owner', ['SYNTH MAIN', 'SYNTH SECOND']);
+    const owner = confirmed.owner;
+    const [main, second] = confirmed.artists;
+    if (!main || !second) throw new Error('two pseudonyms expected');
+    const isrcs = ['QZTST2600301', 'QZTST2600302', 'QZTST2600303'];
+    await f.modules.owners.createTrack({ isrc: isrcs[0] as string, title: 'Song A' });
+    await f.modules.owners.createTrack({ isrc: isrcs[1] as string, title: 'Song A (Slowed)' });
+    await f.modules.owners.createTrack({ isrc: isrcs[2] as string, title: 'Song A (Other)' });
+    await f.createSplit({ isrc: isrcs[0] as string, validFrom: '2026-01-01', shares: [{ artistId: main.id, percent: '50' }] });
+    await f.createSplit({ isrc: isrcs[1] as string, validFrom: '2026-01-01', shares: [{ artistId: main.id, percent: '50' }] });
+    await f.createSplit({ isrc: isrcs[2] as string, validFrom: '2026-01-01', shares: [{ artistId: second.id, percent: '50' }] });
+    await f.modules.pubv2.ingest({
+      path: await workbook('song-artist.xlsx', {
+        'Songwriter Breakdown': [['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'], ['SONGWRITER: Registrar Synth', 100, 0, 100], ['  Song A', 100, 0, 100]],
+      }),
+      fileName: '0to8_Q22026_Publishing_Statement.xlsx',
+      labelId: label.id,
+    });
+    const writer = (await f.pubV2Links()).find((l) => l.name === 'Registrar Synth') as { songwriterId: string };
+    await f.linkSongwriter({ songwriterId: writer.songwriterId, ownerId: registrar.id }, 'tester');
+    await f.setPublishingTerm({ ownerId: owner.id, percent: '50', validFrom: '2025-01-01', documentId: confirmed.contractDocId }, 'tester');
+    const song = (await f.pubV2Songs()).find((s) => s.title === 'Song A') as { songId: string };
+    await f.setPubV2SongOwner(song.songId, owner.id, 'tester');
+    return { f, owner, main, second, isrcs, song };
+  };
+  const positions = async (f: Awaited<ReturnType<typeof newFacade>>, ownerId: string) => {
+    const b = await f.ownerBalance(ownerId);
+    return { own: b.total.ownerPosition.toString(), artists: b.artists.map((a) => [a.pseudonym, a.position.toString()]).sort() };
+  };
+
+  it('without confirmed ISRCs the publishing stays on the owner\'s own position', async () => {
+    const { f, owner } = await world();
+    expect(await positions(f, owner.id)).toEqual({ own: '50', artists: [['SYNTH MAIN', '0'], ['SYNTH SECOND', '0']] });
+  });
+
+  it('with ISRCs of one pseudonym it lands on that pseudonym and nets there; two pseudonyms → the owner\'s own', async () => {
+    const { f, owner, isrcs, song } = await world();
+    await f.setPubV2SongIsrcs(song.songId, [isrcs[0] as string, isrcs[1] as string], 'tester');
+    const one = await f.ownerBalance(owner.id);
+    expect(one.total.ownerPosition.toString()).toBe('0');
+    expect(one.artists.map((a) => [a.pseudonym, a.position.toString()]).sort()).toEqual([['SYNTH MAIN', '50'], ['SYNTH SECOND', '0']]);
+    expect(one.total.payable.toString()).toBe('50');
+    await f.setPubV2SongIsrcs(song.songId, isrcs, 'tester');
+    expect((await f.ownerBalance(owner.id)).total.ownerPosition.toString()).toBe('50');
   });
 });
 

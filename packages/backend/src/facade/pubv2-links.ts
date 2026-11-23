@@ -5,6 +5,7 @@ import type { PubV2Service } from '../modules/pubv2';
 import type { FacadeContext } from './context';
 import { monthStart, todayIso } from '../shared/dates';
 import { isrcTermOf, ownerTermAt, type IsrcTermState } from './pubv2-isrc-terms';
+import { songArtistOf } from './pubv2-song-artist';
 
 export type RecommendationReason = 'songs' | 'exact_name' | 'same_words';
 
@@ -135,6 +136,33 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
     return out;
   };
 
+  /**
+   * D-280: the pseudonym each song lands on (the rule of the calculation, `pubv2-song-artist.ts`): the owner's pseudonyms
+   * on the song's confirmed ISRCs. Read once per answer.
+   */
+  async function songArtists() {
+    const [all, parts, index, resolve, linked] = await Promise.all([
+      splits.listSplits(),
+      splits.listParticipations(),
+      owners.artistIndex(),
+      owners.ownerResolver(),
+      links.songIsrcs(),
+    ]);
+    const onIsrc = new Map<string, string[]>();
+    const put = (isrc: string, id: string) => onIsrc.set(isrc, [...(onIsrc.get(isrc) ?? []), id]);
+    for (const sp of all) for (const sh of sp.shares) put(sp.isrc, sh.artistId);
+    for (const pa of parts) put(pa.isrc, pa.artistId);
+    const isrcsOf = new Map<string, string[]>();
+    for (const l of linked) isrcsOf.set(l.songId, [...(isrcsOf.get(l.songId) ?? []), l.isrc]);
+    const name = (id: string) => index.get(id)?.pseudonym ?? '';
+    return (songId: string, ownerId: string | null) => {
+      if (!ownerId) return { state: 'none' as const, artists: [] as { artistId: string; pseudonym: string }[] };
+      const st = songArtistOf(isrcsOf.get(songId) ?? [], resolve(ownerId), (i) => onIsrc.get(i) ?? [], (id) => index.get(id), resolve);
+      const ids = st.kind === 'artist' ? [st.artistId] : st.kind === 'several' ? st.artistIds : [];
+      return { state: st.kind, artists: ids.map((artistId) => ({ artistId, pseudonym: name(artistId) })) };
+    };
+  }
+
   /** D-279: the songs with an owner of their own, the owner resolved through the merges. */
   const ownerOfSongs = async () => {
     const out = new Map<string, { ownerId: string; source: 'recommended' | 'manual'; decidedBy: string; decidedAt: string }>();
@@ -234,7 +262,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
     },
 
     async pubV2Songs(labelId?: string) {
-      const [{ candidates }, ownerOf, ofSong, songs, decided, all, states] = await Promise.all([
+      const [{ candidates }, ownerOf, ofSong, songs, decided, all, states, artistOf] = await Promise.all([
         catalog(),
         ownerOfSongwriters(),
         ownerOfSongs(),
@@ -242,6 +270,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         links.songIsrcs(),
         owners.listOwners(),
         songTermStates(),
+        songArtists(),
       ]);
       const names = new Map(all.map((o) => [o.id, o.name]));
       const isrcs = new Map<string, string[]>();
@@ -256,6 +285,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
           songwriterId: s.songwriterId,
           songwriter: s.songwriter,
           ...view,
+          songArtist: artistOf(s.id, ownerId),
           payable: s.payable,
           isrcs: (isrcs.get(s.id) ?? []).sort(),
           candidates: found.length,
@@ -280,6 +310,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         owners.listOwners(),
         songOwnerSuggestions(song),
       ]);
+      const artistOf = await songArtists();
       const view = ownerView({ id: songId, songwriterId: song.songwriterId }, ownerOf, ofSong, new Map(everyOwner.map((o) => [o.id, o.name])));
       const ownerId = view.ownerId;
       const mine = new Set(decided.map((d) => d.isrc));
@@ -317,6 +348,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         songwriterId: song.songwriterId,
         songwriter: writers.find((w) => w.id === song.songwriterId)?.name ?? '',
         ...view,
+        songArtist: artistOf(songId, ownerId),
         ownerSuggestions: suggestions,
         terms: states.of(songId, ownerId),
         isrcTerms,

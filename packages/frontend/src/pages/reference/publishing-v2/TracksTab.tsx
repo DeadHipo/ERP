@@ -141,7 +141,7 @@ export function TracksTab() {
       {
         colId: 'owner',
         headerName: t.cols.owner,
-        minWidth: 200,
+        minWidth: 320,
         valueGetter: (p) => p.data?.ownerName ?? '',
         // D-279: whether the song's own link or its songwriter's decides
         cellRenderer: (p: { data?: Song }) =>
@@ -151,6 +151,16 @@ export function TracksTab() {
               {p.data.ownerVia ? (
                 <span className={p.data.ownerVia === 'song' ? 'ml-1 text-xs text-accent' : 'ml-1 text-xs text-muted'}>
                   · {p.data.ownerVia === 'song' ? t.songOwner.viaSong : t.songOwner.viaSongwriter}
+                </span>
+              ) : null}
+              {p.data.ownerId ? (
+                // D-280: the pseudonym the money lands on, from the confirmed ISRCs
+                <span
+                  className={p.data.songArtist.state === 'artist' ? 'ml-1 text-xs text-success' : 'ml-1 text-xs text-muted'}
+                  data-testid={`song-artist-${p.data.songId}`}
+                  data-state={p.data.songArtist.state}
+                >
+                  · {fmt(t.songOwner.artist[p.data.songArtist.state], { name: p.data.songArtist.artists[0]?.pseudonym ?? '', names: p.data.songArtist.artists.map((a) => a.pseudonym).join(', ') })}
                 </span>
               ) : null}
             </span>

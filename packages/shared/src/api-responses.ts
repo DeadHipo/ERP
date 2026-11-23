@@ -766,6 +766,18 @@ const pubV2SongOwnerFields = {
     .describe('D-279: the owner of the song itself, taking the place of the songwriter\'s for this song; null = none'),
 };
 
+/** D-280: the pseudonym of the owner the money of a song lands on, read from its confirmed ISRCs. */
+const pubV2SongArtistSchema = z
+  .object({
+    state: z
+      .enum(['artist', 'none', 'several'])
+      .describe('artist = one pseudonym of the owner on the confirmed ISRCs: the money lands on it; none = no confirmed ISRC or no pseudonym of the owner on them; several = two or more of the owner\'s pseudonyms. none and several: the owner\'s own position'),
+    artists: z
+      .array(z.object({ artistId: z.string().describe(D.artistId), pseudonym: z.string().describe('The pseudonym') }))
+      .describe('The pseudonym (artist) or the pseudonyms in question (several); empty for none'),
+  })
+  .describe('D-280: where the money of the song lands within its owner');
+
 /** The links of the songs of publishing v2 to recordings (D-184). */
 export const pubV2SongSchema = z.object({
   songId: z.string().describe('Id of the song of publishing v2'),
@@ -773,6 +785,7 @@ export const pubV2SongSchema = z.object({
   songwriterId: z.string().describe('Id of the songwriter of publishing v2'),
   songwriter: z.string().describe('The name of the songwriter in the reports'),
   ...pubV2SongOwnerFields,
+  songArtist: pubV2SongArtistSchema,
   payable: money.describe('Sum payable by the reports over the loaded files, USD: what came in, not what is owed'),
   isrcs: z.array(z.string()).describe('The ISRCs the operator confirmed for the song'),
   candidates: z.number().int().describe('Tracks of the catalog with this title'),
@@ -786,6 +799,7 @@ export const pubV2SongCandidatesSchema = z.object({
   songwriterId: z.string().describe('Id of the songwriter of publishing v2'),
   songwriter: z.string().describe('The name of the songwriter in the reports'),
   ...pubV2SongOwnerFields,
+  songArtist: pubV2SongArtistSchema,
   ownerSuggestions: z
     .object({
       basis: z

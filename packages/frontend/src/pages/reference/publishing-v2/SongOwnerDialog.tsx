@@ -86,6 +86,11 @@ export function SongOwnerDialog(props: { song: { songId: string; title: string }
                 <span className="text-muted"> · {fmt(o.decided, { by: d.songOwner.decidedBy, at: formatDateTime(d.songOwner.decidedAt) })}</span>
               </div>
             ) : null}
+            {d.ownerId ? (
+              <p data-testid="song-owner-artist" data-state={d.songArtist.state}>
+                {fmt(o.artistLine[d.songArtist.state], { name: d.songArtist.artists[0]?.pseudonym ?? '', names: d.songArtist.artists.map((a) => a.pseudonym).join(', ') })}
+              </p>
+            ) : null}
             <p className="text-muted" data-testid="song-owner-basis" data-basis={d.ownerSuggestions.basis}>
               {o.basis[d.ownerSuggestions.basis]}
             </p>
