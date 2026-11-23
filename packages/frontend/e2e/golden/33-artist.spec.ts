@@ -56,7 +56,7 @@ test('S24/1 A: the tabs — the split row with its document, the contract, opera
   await expect(split.getByTestId(`history-share-${splitId}-${k.artists.A}`)).toContainText('A-241');
   await expect(split.getByTestId(`history-share-${splitId}-${k.artists.A}`)).toContainText('50 %');
   await expect(split.getByTestId('chip-approved')).toBeVisible();
-  await expect(panel.getByTestId('artist-track-participations')).toContainText('Участий нет');
+  await expect(panel.getByTestId('split-participations')).toContainText('Участий нет');
   await panel.getByTestId('preview-close').click();
   await expect(page).not.toHaveURL(/open=/);
   await page.getByTestId('tab-documents').click();

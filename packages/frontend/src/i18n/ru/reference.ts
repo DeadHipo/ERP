@@ -165,7 +165,23 @@ export const reference = {
     prev: 'Назад',
     next: 'Вперёд',
     clearArtist: 'сбросить псевдоним',
-    cols: { isrc: 'ISRC', period: 'Период', document: 'Документ', shares: 'Строки', ourShare: 'Наше, %', origin: 'Источник', actions: 'Действия' },
+    cols: { isrc: 'Трек', period: 'Период', document: 'Документ', shares: 'Строки и участия', ourShare: 'Наше' },
+    /** D-282: the participants of the track (the track directory) under the split rows; their percents are in the panel. */
+    participantsHint: 'Участники трека по справочнику треков (участия без строки сплита); проценты и периоды — в панели',
+    openHint: 'Открыть историю сплитов трека',
+    /** D-281, D-282: the panel of an ISRC: the split history, the participations and the rule actions. */
+    panel: {
+      label: 'История сплитов трека',
+      releases: 'Релизы',
+      history: 'История сплитов ({n})',
+      noSplits: 'Сплитов нет.',
+      participations: 'Участия на треке ({n})',
+      noParticipations: 'Участий нет.',
+      current: 'действует',
+      withoutMe: 'без этого псевдонима',
+      origin: 'источник: {origin}',
+      createParticipation: 'Создать участие',
+    },
     /** D-216: the MC mark after a row. */
     mc: 'MC',
     create: 'Создать сплит',

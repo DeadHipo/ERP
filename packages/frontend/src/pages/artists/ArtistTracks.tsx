@@ -1,27 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { ArtistDetail, ParticipationListItem, SplitListItem } from '@erp/shared/api-responses';
-import { splitQueries } from '../../api/queries/splits';
 import { useTracks } from '../../api/queries/tracks';
-import { ALL_ITEMS } from '../../nav';
-import { Cover } from '../../components/Cover';
-import { EntityLink, entityPath } from '../../components/EntityLink';
-import { QueryView } from '../../components/PageState';
+import { EntityLink } from '../../components/EntityLink';
 import { TrackName } from '../../components/TrackName';
 import { TextField } from '../../components/fields/TextField';
-import { EntityPanel, PreviewOverlay } from '../../components/preview/EntityPanel';
+import { PreviewOverlay } from '../../components/preview/EntityPanel';
 import { displayTitle } from '../../lib/track-title';
 import { fmt, ru } from '../../i18n/ru';
 import { useUrlParam } from '../catalog/components/url';
 import { Section, SimpleTable, Td } from '../owners/components/Fact';
-import { DocumentCell, period } from '../reference/shared';
+import { DocumentCell } from '../reference/shared';
+import {
+  byFrom,
+  Mc,
+  ParticipationMark,
+  SplitHistoryPanel,
+  today,
+} from '../reference/splits/SplitHistoryPanel';
 
 const t = ru.money.artist.rules;
 const c = t.trackCols;
 const r = ru.catalog.rules;
-
-/** The icon of the menu item «Участия» (`nav-participations`): the participations are marked with it everywhere (D-262). */
-const ParticipationIcon = ALL_ITEMS.find((i) => i.id === 'participations')?.icon;
 
 type Kind = 'split' | 'participation' | 'none';
 type Filter = 'all' | Kind;
@@ -41,10 +40,6 @@ type Row = {
   parts: ParticipationListItem[];
   kind: Kind;
 };
-
-const today = () => new Date().toISOString().slice(0, 10);
-const byFrom = (a: { validFrom: string }, b: { validFrom: string }) =>
-  a.validFrom < b.validFrom ? -1 : a.validFrom > b.validFrom ? 1 : 0;
 
 /** The rows of the table from the card (`GET /artists/:id`), one per ISRC (a registry track without an ISRC by its id). */
 function rowsOf(d: ArtistDetail, date: string): Row[] {
@@ -217,9 +212,9 @@ export function ArtistTracks(props: { detail: ArtistDetail }) {
           )}
         </>
       )}
-      <PreviewOverlay open={open !== ''} onClose={() => setOpen('')} label={t.panelLabel}>
+      <PreviewOverlay open={open !== ''} onClose={() => setOpen('')} label={ru.reference.splits.panel.label}>
         {open ? (
-          <ArtistTrackPanel
+          <SplitHistoryPanel
             key={open}
             isrc={open}
             mine={mine}
@@ -277,13 +272,7 @@ function TrackRow(props: {
               data-testid={`artist-participation-${p.id}`}
               title={ru.common.artistLinks.participantsHint}
             >
-              {ParticipationIcon ? (
-                <ParticipationIcon
-                  className="size-4 shrink-0 text-muted"
-                  aria-label={ru.common.artistLinks.participant}
-                  role="img"
-                />
-              ) : null}
+              <ParticipationMark />
               {p.percent} % <span className="text-xs text-muted">{r.bases[p.base]}</span>
             </span>
           ))}
@@ -355,192 +344,3 @@ const periodShort = (from: string, to: string | null) =>
   [from > '2000-01-01' ? fmt(t.since, { from }) : null, to ? fmt(t.until, { to }) : null]
     .filter(Boolean)
     .join(' ');
-
-function Mc() {
-  return (
-    <span className="ml-1 rounded bg-default px-1 text-xs" title={r.mcHint}>
-      {r.mc}
-    </span>
-  );
-}
-
-/**
- * The panel of one ISRC of the pseudonym (D-281): the track (cover, title, version · ISRC, releases), every split of
- * the ISRC newest first (`GET /splits?isrc=`: the versions without the pseudonym too, muted) with its shares, label
- * share and document, and every participation on the ISRC (`GET /participations?isrc=`).
- */
-function ArtistTrackPanel(props: {
-  isrc: string;
-  mine: ReadonlySet<string>;
-  upcs: string[];
-  onClose: () => void;
-  onPrev?: (() => void) | undefined;
-  onNext?: (() => void) | undefined;
-}) {
-  const { isrc, mine } = props;
-  const tracks = useTracks([isrc]);
-  const track = tracks.track(isrc);
-  const splits = useQuery(splitQueries.list(isrc));
-  const parts = useQuery(splitQueries.participations(isrc));
-  const title = track ? (displayTitle(track) ?? isrc) : isrc;
-  const date = today();
-  const upcs = [...new Set([...(track?.upcs ?? []), ...props.upcs])];
-  return (
-    <EntityPanel
-      kind="track"
-      id={isrc}
-      cardHref={entityPath('isrc', isrc)}
-      onClose={props.onClose}
-      onPrev={props.onPrev}
-      onNext={props.onNext}
-      heading={
-        <div className="flex items-start gap-3">
-          <Cover url={track?.meta?.coverUrl} size="md" testid="preview-cover" />
-          <div className="min-w-0">
-            <div className="truncate font-medium" data-testid="preview-title" title={title}>
-              {title}
-            </div>
-            <div className="truncate text-xs text-muted">
-              {[track?.meta?.version, isrc].filter(Boolean).join(' · ')}
-            </div>
-          </div>
-        </div>
-      }
-    >
-      {upcs.length > 0 ? (
-        <dl className="grid grid-cols-[7rem_1fr] gap-x-3 text-sm">
-          <dt className="text-muted">{t.panel.releases}</dt>
-          <dd className="flex flex-col">
-            {upcs.map((u) => (
-              <EntityLink key={u} kind="upc" id={u} />
-            ))}
-          </dd>
-        </dl>
-      ) : null}
-      <QueryView query={splits} isEmpty={(x) => x.items.length === 0} emptyMessage={t.panel.noSplits}>
-        {(data) => {
-          const items = [...data.items].sort(byFrom).reverse();
-          const current = items.find((s) => s.validFrom <= date && (s.validTo === null || date < s.validTo));
-          return (
-            <PanelSection title={fmt(t.panel.history, { n: items.length })} testId="artist-track-history">
-              <ol className="flex flex-col gap-2">
-                {items.map((s) => {
-                  const withMe = s.shares.some((sh) => mine.has(sh.artistId));
-                  return (
-                    <li
-                      key={s.id}
-                      data-testid={`history-split-${s.id}`}
-                      data-mine={withMe ? 'true' : 'false'}
-                      className={`rounded-lg border p-2.5 text-sm ${s === current ? 'border-accent/60' : 'border-border'} ${withMe ? '' : 'opacity-70'}`}
-                    >
-                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-medium">
-                          {period(s.validFrom, s.validTo)}
-                          {s === current ? (
-                            <span className="ml-2 rounded bg-accent/10 px-1.5 text-xs text-accent">
-                              {t.panel.current}
-                            </span>
-                          ) : null}
-                          {withMe ? null : (
-                            <span className="ml-2 text-xs text-muted">{t.panel.withoutMe}</span>
-                          )}
-                        </span>
-                        <DocumentCell id={s.documentId} status={s.documentStatus} />
-                      </div>
-                      <ul className="flex flex-col gap-0.5">
-                        {s.shares.map((sh) => (
-                          <li
-                            key={sh.artistId}
-                            className={`flex justify-between gap-2 ${mine.has(sh.artistId) ? 'font-medium' : ''}`}
-                            data-testid={`history-share-${s.id}-${sh.artistId}`}
-                          >
-                            <span>
-                              <EntityLink kind="artist" id={sh.artistId} label={sh.pseudonym} />
-                              {sh.isMc ? <Mc /> : null}
-                              {sh.documentId ? (
-                                <span className="text-xs text-muted">
-                                  {' · '}
-                                  {r.rowDocument} <EntityLink kind="document" id={sh.documentId} label="→" />
-                                </span>
-                              ) : null}
-                            </span>
-                            <span className="whitespace-nowrap">{sh.percent} %</span>
-                          </li>
-                        ))}
-                        <li className="flex justify-between gap-2 text-muted" data-col="ourShare">
-                          <span>{r.ourShare}</span>
-                          <span className="whitespace-nowrap">{s.ourShare} %</span>
-                        </li>
-                      </ul>
-                    </li>
-                  );
-                })}
-              </ol>
-            </PanelSection>
-          );
-        }}
-      </QueryView>
-      <QueryView query={parts}>
-        {(data) => (
-          <PanelSection
-            title={fmt(t.panel.participations, { n: data.items.length })}
-            testId="artist-track-participations"
-          >
-            {data.items.length === 0 ? (
-              <span className="text-sm text-muted">{t.panel.noParticipations}</span>
-            ) : (
-              <ul className="flex flex-col gap-1.5 text-sm">
-                {[...data.items].sort(byFrom).map((p) => (
-                  <li
-                    key={p.id}
-                    data-testid={`history-participation-${p.id}`}
-                    className={`rounded-lg border border-border p-2.5 ${mine.has(p.artistId) ? 'font-medium' : ''}`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="flex items-center gap-1">
-                        {ParticipationIcon ? (
-                          <ParticipationIcon
-                            className="size-4 shrink-0 text-muted"
-                            aria-label={ru.common.artistLinks.participant}
-                            role="img"
-                          />
-                        ) : null}
-                        <EntityLink kind="artist" id={p.artistId} label={p.pseudonym} /> {p.percent} %
-                      </span>
-                      <DocumentCell id={p.documentId} status={p.documentStatus} />
-                    </div>
-                    <div className="text-xs font-normal text-muted">
-                      {r.bases[p.base]} · {ru.signalsPage.funded[p.fundedFrom]}
-                      {p.fromArtistId ? (
-                        <>
-                          {' · '}
-                          {r.fromPseudonym}{' '}
-                          <EntityLink
-                            kind="artist"
-                            id={p.fromArtistId}
-                            label={p.fromPseudonym ?? p.fromArtistId}
-                          />
-                        </>
-                      ) : null}
-                      {' · '}
-                      {period(p.validFrom, p.validTo)}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </PanelSection>
-        )}
-      </QueryView>
-    </EntityPanel>
-  );
-}
-
-function PanelSection(props: { title: string; testId: string; children: ReactNode }) {
-  return (
-    <section data-testid={props.testId}>
-      <h3 className="mb-2 text-sm font-medium">{props.title}</h3>
-      {props.children}
-    </section>
-  );
-}

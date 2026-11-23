@@ -105,14 +105,18 @@ test('S45 the assumption of the imported split: one document; again 422 nothing_
   await openAs(page, `/splits?isrc=${I1}`);
   const row = page.locator('[data-testid^="split-"][row-id]');
   await expect(row).toHaveCount(1);
-  await row.locator('[data-testid^="action-assume-"]').click();
+  // D-282: the actions of a split are in the panel of its row
+  await row.locator('[col-id="period"]').click();
+  const assume = page.getByTestId('preview-panel').getByTestId('split-history').locator('[data-testid^="action-assume-"]');
+  await assume.click();
   await expect(page.getByTestId('assume-preview')).toHaveAttribute('data-count', '1');
   await expect(page.getByTestId('action-assume-submit')).toBeDisabled();
   await choose(page, 'assume-label', '0to8');
   await page.getByTestId('field-assume-reason').fill('import e2e');
   await page.getByTestId('action-assume-submit').click();
   await toastOk(page, 'Допущение принято: сплитов 1, пропущено 0');
-  await expect(row.locator('[data-testid^="action-assume-"]')).toBeDisabled();
+  // the split has its document now: the panel offers no assumption any more
+  await expect(assume).toHaveCount(0);
   const again = await apiPost(page.request, '/splits/assume', { labelId: labelOf('0to8'), isrcs: [I1], reason: 'import e2e' });
   expect(again.status).toBe(422);
   expect(again.code).toBe('nothing_to_assume');

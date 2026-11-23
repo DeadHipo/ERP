@@ -14,7 +14,9 @@ test('P15 the S01 split row: period, shares, document status, our share', async 
   await expect(row).toBeVisible();
   await expect(row).toContainText('A-011 50 %');
   await expect(row.getByTestId('chip-approved')).toBeVisible();
-  await expect(row.locator('[data-col="ourShare"]').getByTestId('money')).toHaveAttribute('title', '50');
+  // D-282: the label share is a percent, not money; the row of the split on its own line
+  await expect(row.locator('[data-col="ourShare"]')).toHaveText('50 %');
+  await expect(row.getByTestId(`split-share-${k.artists.A}`)).toHaveText('A-011 50 %');
   await expect(page.getByTestId('splits-total')).toContainText('Всего сплитов: 1');
   // D-254: the row is named by the track directory. The seed's catalog title is the ISRC itself, which is no
   // title, so the link reads the report title and the ISRC is written once, under it.
@@ -22,6 +24,17 @@ test('P15 the S01 split row: period, shares, document status, our share', async 
   await expect(name.getByRole('link')).toHaveText('Synthetic Track');
   await expect(name.getByRole('link')).toHaveAttribute('href', `/tracks/${isrc(1, 1, 1)}`);
   await expect(name).toHaveText(`Synthetic Track${isrc(1, 1, 1)}`);
+  // D-282: a row click opens the panel of its ISRC: the split history with the rule actions, the participations
+  await row.locator('[col-id="period"]').click();
+  await expect(page).toHaveURL(new RegExp(`open=${id}`));
+  const panel = page.getByTestId('preview-panel');
+  await expect(panel.locator(`[data-preview="track:${isrc(1, 1, 1)}"]`)).toBeVisible();
+  await expect(panel.getByTestId(`history-split-${id}`)).toHaveAttribute('data-current', 'true');
+  await expect(panel.getByTestId(`history-share-${id}-${k.artists.A}`)).toContainText('50 %');
+  await expect(panel.getByTestId('split-panel-actions').getByTestId('action-change-split')).toBeVisible();
+  await expect(panel.getByTestId('split-participations')).toContainText('Участий нет');
+  await panel.getByTestId('preview-close').click();
+  await expect(page).not.toHaveURL(/open=/);
 });
 
 test('P15 the artist filter keeps only the rows of that pseudonym', async ({ page }) => {
