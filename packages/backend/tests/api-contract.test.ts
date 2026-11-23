@@ -568,6 +568,12 @@ const OPERATOR = 'contract-test';
     const pubV2Song = pubV2Songs.find((x: { songwriterId: string }) => x.songwriterId === pubV2Writers[0].id);
     expect((await call('get', '/publishing-v2/songs/:id/candidates', { params: { id: pubV2Song.songId } })).isrcs).toEqual([]);
     expect((await call('post', '/publishing-v2/songs/:id/isrcs', { params: { id: pubV2Song.songId }, body: { isrcs: [] } })).isrcs).toEqual([]);
+    // D-279: the owner of one song, then taken away (the songwriter's link decides again)
+    const songOwned = await call('post', '/publishing-v2/songs/:id/owner', { params: { id: pubV2Song.songId }, body: { ownerId: owner.id } });
+    expect([songOwned.ownerId, songOwned.source]).toEqual([owner.id, 'manual']);
+    const ownedView = await call('get', '/publishing-v2/songs/:id/candidates', { params: { id: pubV2Song.songId } });
+    expect([ownedView.ownerVia, ownedView.songOwner.ownerId, ownedView.ownerSuggestions.basis]).toEqual(['song', owner.id, 'title']);
+    expect((await call('post', '/publishing-v2/songs/:id/owner', { params: { id: pubV2Song.songId }, body: { ownerId: null } })).ownerId).toBeNull();
     await call('post', '/publishing-v2/files/:id/remove', { params: { id: pubV2File.id } });
     // the split import (D-172): a refusal, the preview (no audit row), the apply
     const importFile = tmpPath('contract-splits.csv');

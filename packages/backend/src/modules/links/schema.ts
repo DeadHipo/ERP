@@ -2,7 +2,7 @@ import { date, numeric, pgSchema, text } from 'drizzle-orm/pg-core';
 import { isoTimestamp } from '../../shared/pg-db';
 
 // The links between modules (D-183): an operator's decisions that belong to no module, since modules do not know each
-// other. The ids are opaque text with no foreign key (D-121). The DDL is migrations/postgres/0024_links.sql, 0025_song_isrc.sql, 0026_publishing_terms.sql, 0027_terms_cancel.sql, 0029_isrc_terms.sql and 0033_sublabels.sql: change both.
+// other. The ids are opaque text with no foreign key (D-121). The DDL is migrations/postgres/0024_links.sql, 0025_song_isrc.sql, 0026_publishing_terms.sql, 0027_terms_cancel.sql, 0029_isrc_terms.sql, 0033_sublabels.sql and 0041_song_owner.sql: change both.
 
 const s = pgSchema('links');
 
@@ -21,6 +21,20 @@ export const songIsrc = s.table('song_isrc', {
   // the songwriter of the song (D-191): one ISRC under one song per songwriter
   songwriterId: text('songwriter_id').notNull(),
   isrc: text('isrc').notNull(),
+  source: text('source', { enum: ['recommended', 'manual'] }).notNull(),
+  decidedBy: text('decided_by').notNull(),
+  decidedAt: isoTimestamp('decided_at').notNull(),
+});
+
+/**
+ * The owner of one song (D-279, 0041_song_owner.sql): for this song it takes the place of the link of its songwriter,
+ * which stays for the other songs. One row per song; a new decision replaces it.
+ */
+export const songOwner = s.table('song_owner', {
+  orgId: text('org_id').notNull(),
+  songId: text('song_id').notNull(),
+  songwriterId: text('songwriter_id').notNull(),
+  ownerId: text('owner_id').notNull(),
   source: text('source', { enum: ['recommended', 'manual'] }).notNull(),
   decidedBy: text('decided_by').notNull(),
   decidedAt: isoTimestamp('decided_at').notNull(),

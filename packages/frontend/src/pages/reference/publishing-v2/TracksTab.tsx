@@ -13,10 +13,12 @@ import { Money } from '../../../components/Money';
 import { QueryView } from '../../../components/PageState';
 import { DataGrid } from '../../../components/grid/DataGrid';
 import { EntityPicker } from '../../../components/fields/EntityPicker';
+import { TextField } from '../../../components/fields/TextField';
 import { fmt, ru } from '../../../i18n/ru';
 import { useLabel } from '../../../lib/label';
 import { compareDecimal, formatCount } from '../../../lib/money';
 import { IsrcTermsDialog, songTermsText } from './IsrcTermsDialog';
+import { SongOwnerDialog } from './SongOwnerDialog';
 
 const t = ru.reference.publishingV2;
 type Song = z.output<typeof pubV2SongSchema>;
@@ -113,6 +115,14 @@ export function TracksTab() {
   const query = useQuery(publishingV2Queries.songs(labelId));
   const [editing, setEditing] = useState<Song | null>(null);
   const [terms, setTerms] = useState<Song | null>(null);
+  const [owning, setOwning] = useState<Song | null>(null);
+  const [search, setSearch] = useState('');
+  // D-279: a search over the loaded rows (title, songwriter, owner, ISRC); text only, no money
+  const filter = (rows: Song[]) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) => [r.title, r.songwriter, r.ownerName ?? '', ...r.isrcs].some((v) => v.toLowerCase().includes(q)));
+  };
   const columns = useMemo<ColDef<Song>[]>(
     () => [
       { colId: 'title', headerName: t.cols.title, minWidth: 260, valueGetter: (p) => p.data?.title },
@@ -128,7 +138,24 @@ export function TracksTab() {
             </Link>
           ) : null,
       },
-      { colId: 'owner', headerName: t.cols.owner, minWidth: 180, valueGetter: (p) => p.data?.ownerName ?? '' },
+      {
+        colId: 'owner',
+        headerName: t.cols.owner,
+        minWidth: 200,
+        valueGetter: (p) => p.data?.ownerName ?? '',
+        // D-279: whether the song's own link or its songwriter's decides
+        cellRenderer: (p: { data?: Song }) =>
+          p.data ? (
+            <span data-testid={`song-owner-${p.data.songId}`} data-via={p.data.ownerVia ?? ''}>
+              {p.data.ownerName ?? t.songOwner.none}
+              {p.data.ownerVia ? (
+                <span className={p.data.ownerVia === 'song' ? 'ml-1 text-xs text-accent' : 'ml-1 text-xs text-muted'}>
+                  · {p.data.ownerVia === 'song' ? t.songOwner.viaSong : t.songOwner.viaSongwriter}
+                </span>
+              ) : null}
+            </span>
+          ) : null,
+      },
       {
         colId: 'payable',
         headerName: t.cols.payable,
@@ -172,6 +199,9 @@ export function TracksTab() {
               <ActionButton name="isrc-terms" op="POST /publishing-v2/terms" variant="secondary" compact onPress={() => p.data && setTerms(p.data)}>
                 {t.isrcTerm}
               </ActionButton>
+              <ActionButton name="song-owner" op="POST /publishing-v2/songs/:id/owner" variant="secondary" compact onPress={() => p.data && setOwning(p.data)}>
+                {t.songOwner.action}
+              </ActionButton>
             </div>
           ) : null,
       },
@@ -181,11 +211,15 @@ export function TracksTab() {
   return (
     <div data-testid="tracks-tab" className="flex flex-col gap-3">
       <p className="text-sm text-muted">{t.tracksHint}</p>
+      <div className="max-w-md">
+        <TextField name="song-search" label={t.songSearch} type="search" value={search} onChange={setSearch} />
+      </div>
       <QueryView query={query} isEmpty={(d) => d.length === 0} emptyMessage={t.noSongwriters}>
-        {(rows) => <DataGrid rowData={rows} columnDefs={columns} getRowId={(r) => r.songId} rowTestId={(r) => `song-${r.songId}`} />}
+        {(rows) => <DataGrid rowData={filter(rows)} columnDefs={columns} getRowId={(r) => r.songId} rowTestId={(r) => `song-${r.songId}`} />}
       </QueryView>
       {editing ? <IsrcDialog song={editing} onClose={() => setEditing(null)} /> : null}
       {terms ? <IsrcTermsDialog song={terms} onClose={() => setTerms(null)} /> : null}
+      {owning ? <SongOwnerDialog song={owning} onClose={() => setOwning(null)} /> : null}
     </div>
   );
 }

@@ -57,13 +57,17 @@ export interface StatementView {
   replacedBy: string | null;
 }
 
+/** D-279: the writer key of a song with an owner of its own. */
+export const SONG_WRITER_PREFIX = 'song:';
+
 type Snapshot = { writers: PublishingWriterRow[]; terms: PublishingTermRow[]; lines: PublishingLineRow[] };
 
 /**
  * The publishing of the calculation, read from the report summaries and the links (D-185; the only source since D-234,
  * the old module of the B17 lines is gone). The money goes to the owner of the songwriter (the rights-holder of the
  * summary row, D-186); a line carries no operation type and the terms of v2 none (D-188). A songwriter without a link
- * waits as `writer_unmapped`.
+ * waits as `writer_unmapped`. D-279: a song with an owner of its own (`links.song_owner`) goes to that owner instead,
+ * through a writer key of its own; the other songs of its songwriter keep the songwriter's link.
  *
  * D-192: a term of an ISRC wins over the owner's own percent on the songs linked to that ISRC. It rides the typed-term
  * slot of the layer (`operationType`, D-128) without a layer change: the line gets the key `isrc:<termId>` and the term
@@ -93,9 +97,17 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
       const isrcsOf = new Map<string, string[]>();
       for (const l of await m.links.songIsrcs()) isrcsOf.set(l.songId, [...(isrcsOf.get(l.songId) ?? []), l.isrc]);
       const typed = new Map<string, Term>();
+      // D-279: a song with an owner of its own is a writer of its own (`song:<id>`) with that owner; the link of its
+      // songwriter stays for the other songs. The layers are not changed: they read the owner of the writer key.
+      const songOwner = new Map((await m.links.songOwners()).map((s) => [s.songId, s.ownerId]));
+      const songWriters = new Map<string, PublishingWriterRow>();
       const lines = (await m.pubv2.linesForCalculation()).map((l) => {
         let operationType: string | null = null;
-        const linked = decided.get(l.songwriterId);
+        const own = songOwner.get(l.songId);
+        const writerNorm = own === undefined ? l.songwriterId : `${SONG_WRITER_PREFIX}${l.songId}`;
+        if (own !== undefined && !songWriters.has(writerNorm))
+          songWriters.set(writerNorm, { writerNorm, displayName: l.songwriter, ownerId: own, resolution: 'manual', role: 'holder' });
+        const linked = own ?? decided.get(l.songwriterId);
         if (linked && isrcTerms.length > 0) {
           const owner = resolve(linked);
           const date = monthStart(quarterEndMonth(l.period));
@@ -115,7 +127,7 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
         }
         return {
           period: l.period,
-          writerNorm: l.songwriterId,
+          writerNorm,
           writerName: l.songwriter,
           workTitle: l.title,
           operationType,
@@ -123,7 +135,7 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
           payablePico: l.payablePico,
         };
       });
-      return { writers, terms: [...terms, ...typed.values()], lines };
+      return { writers: [...writers, ...songWriters.values()], terms: [...terms, ...typed.values()], lines };
     });
   type Statement = StatementView;
   /** A file of v2 in the shape of an old statement (D-189): the payout snapshot, the sources and the overview list it. */

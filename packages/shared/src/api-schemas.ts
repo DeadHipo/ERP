@@ -336,6 +336,13 @@ export const pubV2TermCancelBody = z.object({ reason: z.string().min(1) });
 /** The operator's decision (D-184): the whole set of ISRCs of a song; an empty list clears it. */
 export const pubV2SongIsrcsBody = z.object({ isrcs: z.array(z.string().min(1)) });
 
+/**
+ * D-279: the owner of one song (its songwriter's link stays for the other songs); null takes the song's own link away.
+ */
+export const pubV2SongOwnerBody = z.object({
+  ownerId: z.string().min(1).nullable().describe('Id of a person-owner; null = the songwriter\'s link decides again'),
+});
+
 /** The upload of a report summary (D-182): `replace=1` takes the quarters over from the loaded files of the label. */
 export const pubV2UploadQuery = uploadLabelQuery.extend({
   replace: z

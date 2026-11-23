@@ -94,7 +94,14 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         }
       return out;
     };
-    return { titles, candidates, ownersOfTitle };
+    /** D-279: the pseudonyms of the open split of an ISRC with their owners. */
+    const ownersOfIsrc = (isrc: string) =>
+      [...(rows.get(isrc) ?? [])].flatMap((id) => {
+        const o = owner.get(id);
+        return o ? [{ ownerId: o, pseudonym: artists.get(id)?.pseudonym ?? '' }] : [];
+      });
+    const isrcsOfTitle = (title: string) => [...(byTitle.get(baseTitle(title)) ?? new Map<string, string>()).keys()].sort();
+    return { titles, candidates, ownersOfTitle, ownersOfIsrc, isrcsOfTitle };
   }
 
   /** D-192: the term of each song today, through its ISRCs (the same rule as the calculation). */
@@ -128,20 +135,109 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
     return out;
   };
 
+  /** D-279: the songs with an owner of their own, the owner resolved through the merges. */
+  const ownerOfSongs = async () => {
+    const out = new Map<string, { ownerId: string; source: 'recommended' | 'manual'; decidedBy: string; decidedAt: string }>();
+    for (const l of await links.songOwners())
+      out.set(l.songId, { ownerId: await owners.resolveOwnerId(l.ownerId), source: l.source, decidedBy: l.decidedBy, decidedAt: l.decidedAt });
+    return out;
+  };
+
+  /**
+   * D-279: the owner a song's money goes to: its own owner, else the owner of its songwriter. `via` says which link
+   * decides; the songwriter's owner is named too, so a screen can show what the song's own link takes the place of.
+   */
+  const ownerView = (
+    song: { id: string; songwriterId: string },
+    ofWriter: Map<string, string>,
+    ofSong: Awaited<ReturnType<typeof ownerOfSongs>>,
+    names: Map<string, string>,
+  ) => {
+    const own = ofSong.get(song.id) ?? null;
+    const writerOwner = ofWriter.get(song.songwriterId) ?? null;
+    const ownerId = own?.ownerId ?? writerOwner;
+    return {
+      ownerId,
+      ownerName: ownerId ? (names.get(ownerId) ?? '') : null,
+      ownerVia: own ? ('song' as const) : writerOwner ? ('songwriter' as const) : null,
+      songwriterOwner: writerOwner ? { ownerId: writerOwner, ownerName: names.get(writerOwner) ?? '' } : null,
+      songOwner: own ? { ownerId: own.ownerId, ownerName: names.get(own.ownerId) ?? '', source: own.source, decidedBy: own.decidedBy, decidedAt: own.decidedAt } : null,
+    };
+  };
+
+  /**
+   * D-279: who a song can belong to, through its ISRCs: the confirmed ones (D-184), else the tracks of the catalog with
+   * its title. Each ISRC leads to the person-owners of the pseudonyms of its open split; an owner reached by more ISRCs
+   * comes first. A suggestion only: nothing is set on its own.
+   */
+  async function songOwnerSuggestions(song: { id: string; title: string }) {
+    const [cat, confirmed, all, withTerms] = await Promise.all([
+      catalog(),
+      links.isrcsOfSong(song.id),
+      owners.listOwners(),
+      links.ownerTerms(),
+    ]);
+    const byId = new Map(all.map((o) => [o.id, o]));
+    const termed = new Set<string>();
+    for (const t of withTerms) termed.add(await owners.resolveOwnerId(t.ownerId));
+    const basis = confirmed.length > 0 ? ('isrcs' as const) : ('title' as const);
+    const isrcs = basis === 'isrcs' ? [...new Set(confirmed.map((c) => c.isrc))].sort() : cat.isrcsOfTitle(song.title);
+    const found = new Map<string, { isrcs: Set<string>; pseudonyms: Set<string> }>();
+    for (const isrc of isrcs)
+      for (const o of cat.ownersOfIsrc(isrc)) {
+        if (byId.get(o.ownerId)?.kind !== 'person') continue;
+        const f = found.get(o.ownerId) ?? { isrcs: new Set<string>(), pseudonyms: new Set<string>() };
+        f.isrcs.add(isrc);
+        if (o.pseudonym) f.pseudonyms.add(o.pseudonym);
+        found.set(o.ownerId, f);
+      }
+    const owners_ = [...found.entries()]
+      .map(([ownerId, f]) => ({
+        ownerId,
+        ownerName: byId.get(ownerId)?.name ?? '',
+        pseudonyms: [...f.pseudonyms].sort(),
+        isrcs: [...f.isrcs].sort(),
+        hasTerms: termed.has(ownerId),
+      }))
+      .sort((a, b) => b.isrcs.length - a.isrcs.length || a.ownerName.localeCompare(b.ownerName));
+    return {
+      basis,
+      isrcs: isrcs.map((isrc) => ({
+        isrc,
+        title: cat.titles.get(isrc) ?? '',
+        owners: [...new Set(cat.ownersOfIsrc(isrc).filter((o) => byId.get(o.ownerId)?.kind === 'person').map((o) => o.ownerId))].sort(),
+      })),
+      owners: owners_,
+    };
+  }
+
   return {
     /** The songs for the tab «Треки» (D-184): the ones without an ISRC first, largest first. */
     /** P33 (D-236): the songwriter with the ISRCs each of its songs is linked to (`links.song_isrc`, D-184), by ISRC. */
     async pubV2Songwriter(id: string, labelId?: string) {
-      const [w, linked] = await Promise.all([pubv2.songwriter(id, labelId), links.songIsrcs()]);
+      const [w, linked, ofSong, all] = await Promise.all([pubv2.songwriter(id, labelId), links.songIsrcs(), ownerOfSongs(), owners.listOwners()]);
+      const names = new Map(all.map((o) => [o.id, o.name]));
       const isrcsOf = new Map<string, Set<string>>();
       for (const l of linked) (isrcsOf.get(l.songId) ?? isrcsOf.set(l.songId, new Set()).get(l.songId)!).add(l.isrc);
-      return { ...w, songs: w.songs.map((s) => ({ ...s, isrcs: [...(isrcsOf.get(s.id) ?? [])].sort() })) };
+      return {
+        ...w,
+        songs: w.songs.map((s) => {
+          const own = ofSong.get(s.id);
+          return {
+            ...s,
+            isrcs: [...(isrcsOf.get(s.id) ?? [])].sort(),
+            // D-279: the owner of the song itself; null = the songwriter's link decides
+            owner: own ? { ownerId: own.ownerId, ownerName: names.get(own.ownerId) ?? '' } : null,
+          };
+        }),
+      };
     },
 
     async pubV2Songs(labelId?: string) {
-      const [{ candidates }, ownerOf, songs, decided, all, states] = await Promise.all([
+      const [{ candidates }, ownerOf, ofSong, songs, decided, all, states] = await Promise.all([
         catalog(),
         ownerOfSongwriters(),
+        ownerOfSongs(),
         pubv2.listSongs(labelId),
         links.songIsrcs(),
         owners.listOwners(),
@@ -151,15 +247,15 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       const isrcs = new Map<string, string[]>();
       for (const d of decided) isrcs.set(d.songId, [...(isrcs.get(d.songId) ?? []), d.isrc]);
       const rows = songs.map((s) => {
-        const ownerId = ownerOf.get(s.songwriterId) ?? null;
+        const view = ownerView({ id: s.id, songwriterId: s.songwriterId }, ownerOf, ofSong, names);
+        const ownerId = view.ownerId;
         const found = candidates(s.title, ownerId);
         return {
           songId: s.id,
           title: s.title,
           songwriterId: s.songwriterId,
           songwriter: s.songwriter,
-          ownerId,
-          ownerName: ownerId ? (names.get(ownerId) ?? '') : null,
+          ...view,
           payable: s.payable,
           isrcs: (isrcs.get(s.id) ?? []).sort(),
           candidates: found.length,
@@ -173,16 +269,19 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
     /** The candidates of one song and its confirmed ISRCs, with the titles of the catalog. */
     async pubV2SongCandidates(songId: string) {
       const song = await pubv2.getSong(songId);
-      const [{ titles, candidates }, ownerOf, decided, all, writers, states, everyOwner] = await Promise.all([
+      const [{ titles, candidates }, ownerOf, ofSong, decided, all, writers, states, everyOwner, suggestions] = await Promise.all([
         catalog(),
         ownerOfSongwriters(),
+        ownerOfSongs(),
         links.isrcsOfSong(songId),
         links.songIsrcs(),
         pubv2.listSongwriters(),
         songTermStates(),
         owners.listOwners(),
+        songOwnerSuggestions(song),
       ]);
-      const ownerId = ownerOf.get(song.songwriterId) ?? null;
+      const view = ownerView({ id: songId, songwriterId: song.songwriterId }, ownerOf, ofSong, new Map(everyOwner.map((o) => [o.id, o.name])));
+      const ownerId = view.ownerId;
       const mine = new Set(decided.map((d) => d.isrc));
       const isrcTerms = ownerId
         ? states.isrcTerms
@@ -209,14 +308,16 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         coAuthors.set(l.isrc, set);
       }
       const rank = (c: { reason: string; coAuthors: string[] }) => (c.reason === 'owner' ? 0 : c.coAuthors.length > 0 ? 1 : 2);
-      const found = candidates(song.title, ownerOf.get(song.songwriterId) ?? null)
+      const found = candidates(song.title, ownerId)
         .map((c) => ({ ...c, coAuthors: [...(coAuthors.get(c.isrc) ?? [])].filter(Boolean).sort() }))
         .sort((a, b) => rank(a) - rank(b) || a.isrc.localeCompare(b.isrc));
       return {
         songId,
         title: song.title,
-        ownerId,
-        ownerName: ownerId ? (everyOwner.find((o) => o.id === ownerId)?.name ?? '') : null,
+        songwriterId: song.songwriterId,
+        songwriter: writers.find((w) => w.id === song.songwriterId)?.name ?? '',
+        ...view,
+        ownerSuggestions: suggestions,
         terms: states.of(songId, ownerId),
         isrcTerms,
         candidates: found,
@@ -229,7 +330,8 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       const song = await pubv2.getSong(songId);
       const { titles, candidates } = await catalog();
       const ownerOf = await ownerOfSongwriters();
-      const known = new Set(candidates(song.title, ownerOf.get(song.songwriterId) ?? null).map((c) => c.isrc));
+      const own = (await links.songOwner(songId))?.ownerId;
+      const known = new Set(candidates(song.title, own ? await owners.resolveOwnerId(own) : (ownerOf.get(song.songwriterId) ?? null)).map((c) => c.isrc));
       const isrcs = [...new Set(raw.map(assertIsrc))];
       for (const isrc of isrcs) if (!titles.has(isrc)) throw new NotFoundError('Track', isrc);
       return ctx.db.transaction(async () => {
@@ -250,6 +352,25 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         );
         return { songId, isrcs: rows.map((r) => r.isrc).sort() };
       });
+    },
+
+    /**
+     * D-279: the operator's decision: this song is this owner's (its songwriter's link stays for the other songs);
+     * null takes the song's own link away. A publishing owner is a person, never a label.
+     */
+    async setPubV2SongOwner(songId: string, rawOwnerId: string | null, decidedBy: string) {
+      const song = await pubv2.getSong(songId);
+      if (rawOwnerId === null) {
+        await links.setSongOwner({ songId, songwriterId: song.songwriterId }, null, decidedBy);
+        return { songId, ownerId: null, ownerName: null, source: null, decidedBy, decidedAt: null };
+      }
+      const ownerId = await owners.resolveOwnerId(rawOwnerId);
+      const owner = await owners.getOwner(ownerId);
+      if (owner.kind !== 'person') throw new ConflictError('Publishing goes only to a person, not to a label', 'owner_is_label');
+      const hint = await songOwnerSuggestions(song);
+      const source = hint.owners.some((o) => o.ownerId === ownerId) ? ('recommended' as const) : ('manual' as const);
+      const row = await links.setSongOwner({ songId, songwriterId: song.songwriterId }, { ownerId, source }, decidedBy);
+      return { songId, ownerId, ownerName: owner.name, source, decidedBy, decidedAt: row?.decidedAt ?? null };
     },
 
     /** A new percent of the linked owner (D-185): the open term closes, a new one starts at the date. */

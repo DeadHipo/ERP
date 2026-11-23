@@ -127,6 +127,7 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   'GET /publishing-v2/songs': 'L',
   'GET /publishing-v2/songs/:id/candidates': 'L',
   'POST /publishing-v2/songs/:id/isrcs': 'x',
+  'POST /publishing-v2/songs/:id/owner': 'x',
   'POST /publishing-v2/terms': 'x',
   'POST /publishing-v2/terms/:id/cancel': 'x',
   'GET /publishing-v2/links': 'L',

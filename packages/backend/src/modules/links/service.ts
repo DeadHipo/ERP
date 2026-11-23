@@ -8,12 +8,13 @@ import {
   createLinksRepository,
   type PublishingTermRow,
   type SongIsrcRow,
+  type SongOwnerRow,
   type SongwriterOwnerRow,
   type SublabelTermFilter,
   type SublabelTermRow,
 } from './repository';
 
-export type { PublishingTermRow, SongIsrcRow, SongwriterOwnerRow, SublabelTermFilter, SublabelTermRow };
+export type { PublishingTermRow, SongIsrcRow, SongOwnerRow, SongwriterOwnerRow, SublabelTermFilter, SublabelTermRow };
 
 /** A new sublabel term as the facade hands it (D-217): the dates already floored to a month start. */
 export interface NewSublabelTerm {
@@ -240,8 +241,26 @@ export function createLinksService(db: Db, org: OrgScope) {
         return repo.isrcsOfSong(songId);
       });
     },
+    /** D-279: the owners of single songs (a song's own owner wins over its songwriter's). */
+    songOwners: () => repo.songOwners(),
+    songOwner: (songId: string) => repo.songOwner(songId),
+    /** The operator's decision: this song is this owner's; null clears it (the songwriter's link counts again). */
+    async setSongOwner(
+      song: { songId: string; songwriterId: string },
+      owner: { ownerId: string; source: 'recommended' | 'manual' } | null,
+      decidedBy: string,
+    ): Promise<SongOwnerRow | null> {
+      return repo.transaction(async () => {
+        if (owner === null) {
+          await repo.clearSongOwner(song.songId);
+          return null;
+        }
+        await repo.setSongOwner({ ...song, ...owner, decidedBy, decidedAt: nowIso() });
+        return (await repo.songOwner(song.songId)) ?? null;
+      });
+    },
     /**
-     * A merge of owners (D-194): the songwriters follow the survivor. The terms stay with their record, as in the old
+     * A merge of owners (D-194): the songwriters (and the songs with an owner of their own, D-279) follow the survivor. The terms stay with their record, as in the old
      * module: the calculation resolves them through the merge and the survivor's own terms win.
      */
     reassignOwner: (fromOwnerId: string, intoOwnerId: string) =>

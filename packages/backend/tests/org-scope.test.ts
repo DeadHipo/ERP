@@ -56,7 +56,7 @@ describe('organization scope: static checks (D-170)', () => {
         [MODULES],
       )
     ).rows;
-    expect(tables.length).toBe(40); // D-265: + owners.release_meta, owners.release_platforms (0040); D-238: + owners.track_meta, owners.track_platforms (0039); D-235: the schema `publishing` dropped (0038); D-234: − the five tables of `publishing` from the walked schemas; D-233: − owners.artist_tracks (0037); D-232: − labels.label_rules (0036); D-225: − settlements.opening_balances (0034); D-198: + settlements.cuts (0031); D-217: + labels.sublabels, links.sublabel_terms (0033)
+    expect(tables.length).toBe(41); // D-279: + links.song_owner (0041); D-265: + owners.release_meta, owners.release_platforms (0040); D-238: + owners.track_meta, owners.track_platforms (0039); D-235: the schema `publishing` dropped (0038); D-234: − the five tables of `publishing` from the walked schemas; D-233: − owners.artist_tracks (0037); D-232: − labels.label_rules (0036); D-225: − settlements.opening_balances (0034); D-198: + settlements.cuts (0031); D-217: + labels.sublabels, links.sublabel_terms (0033)
     // + owners.track_labels, owners.releases (0018, D-172), settlements.opening_balances (0020, D-174), settlements.payees / holds / payout_answers (0021, D-176)
     for (const r of tables) expect(r.nullable, `${r.t}.org_id`).toBe('NO');
 
@@ -451,6 +451,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'GET /publishing-v2/songs': (x) => ({ query: { label: x.label } }),
     'GET /publishing-v2/songs/:id/candidates': (x) => ({ params: { id: x.song } }),
     'POST /publishing-v2/songs/:id/isrcs': (x) => ({ params: { id: x.song }, body: { isrcs: [] } }),
+    'POST /publishing-v2/songs/:id/owner': (x) => ({ params: { id: x.song }, body: { ownerId: null } }),
     'POST /publishing-v2/terms/:id/cancel': (x) => ({ params: { id: x.pubFile }, body: { reason: 'scope check' } }),
     'POST /publishing-v2/terms': (x) => ({ body: { ownerId: x.owner, percent: '50', validFrom: '2026-01-01' } }),
     'GET /publishing-v2/links': (x) => ({ query: { label: x.label } }),

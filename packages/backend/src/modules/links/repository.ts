@@ -1,10 +1,11 @@
 import { and, asc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { Db } from '../../shared/pg-db';
 import { orgFree, orgQuery, orgRows, orgWhere, type OrgFree, type OrgScope } from '../../shared/org-scope';
-import { publishingTerms, songIsrc, songwriterOwner, sublabelTerms } from './schema';
+import { publishingTerms, songIsrc, songOwner, songwriterOwner, sublabelTerms } from './schema';
 
 export type SongwriterOwnerRow = OrgFree<typeof songwriterOwner.$inferSelect>;
 export type SongIsrcRow = OrgFree<typeof songIsrc.$inferSelect>;
+export type SongOwnerRow = OrgFree<typeof songOwner.$inferSelect>;
 export type PublishingTermRow = OrgFree<typeof publishingTerms.$inferSelect>;
 export type SublabelTermRow = OrgFree<typeof sublabelTerms.$inferSelect>;
 
@@ -91,6 +92,23 @@ export function createLinksRepository(db: Db, org: OrgScope) {
         [r.songwriterId, r.ownerId, r.source, r.decidedBy, r.decidedAt],
       );
     },
+    /** D-279: the owners of single songs. */
+    songOwners: (): Promise<SongOwnerRow[]> => db.orm().select(orgFree(songOwner)).from(songOwner).where(orgWhere(org, songOwner)),
+    songOwner: async (songId: string): Promise<SongOwnerRow | undefined> =>
+      (await db.orm().select(orgFree(songOwner)).from(songOwner).where(orgWhere(org, songOwner, eq(songOwner.songId, songId))))[0],
+    /** One owner per song: a new decision takes the place of the old one; the audit keeps the history. */
+    setSongOwner: async (r: SongOwnerRow) => {
+      await q(
+        `INSERT INTO links.song_owner (org_id, song_id, songwriter_id, owner_id, source, decided_by, decided_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (org_id, song_id)
+         DO UPDATE SET owner_id = $4, source = $5, decided_by = $6, decided_at = $7`,
+        [r.songId, r.songwriterId, r.ownerId, r.source, r.decidedBy, r.decidedAt],
+      );
+    },
+    clearSongOwner: async (songId: string) => {
+      await db.orm().delete(songOwner).where(orgWhere(org, songOwner, eq(songOwner.songId, songId)));
+    },
     /** The sublabel terms (D-217), by ISRC then start. */
     sublabelTerms: (f: SublabelTermFilter = {}): Promise<SublabelTermRow[]> => {
       const conds: SQL[] = [];
@@ -132,6 +150,7 @@ export function createLinksRepository(db: Db, org: OrgScope) {
     /** D-194: a merge of owners moves the songwriters of the merged owner to the survivor. */
     reassignSongwriters: async (fromOwnerId: string, intoOwnerId: string) => {
       await q(`UPDATE links.songwriter_owner SET owner_id = $3 WHERE org_id = $1 AND owner_id = $2`, [fromOwnerId, intoOwnerId]);
+      await q(`UPDATE links.song_owner SET owner_id = $3 WHERE org_id = $1 AND owner_id = $2`, [fromOwnerId, intoOwnerId]);
     },
   };
 }

@@ -43,10 +43,20 @@ export function SongwriterV2Page() {
               </section>
               <section>
                 <h2 className="mb-2 text-sm font-medium">{t.songs}</h2>
-                <SimpleTable testId="songwriter-songs" headers={[t.cols.title, t.songIsrcs, t.cols.periods, t.cols.payable]}>
+                <SimpleTable testId="songwriter-songs" headers={[t.cols.title, t.cols.songOwner, t.songIsrcs, t.cols.periods, t.cols.payable]}>
                   {w.songs.map((s) => (
                     <tr key={s.id} data-testid={`song-${s.id}`}>
                       <Td>{s.title}</Td>
+                      <Td col="songOwner">
+                        {/* D-279: the song's own owner; else the songwriter's link decides */}
+                        {s.owner ? (
+                          <Link className="text-accent hover:underline" to={`/owners/${s.owner.ownerId}`} data-testid={`song-own-owner-${s.id}`}>
+                            {s.owner.ownerName}
+                          </Link>
+                        ) : (
+                          <span className="text-muted">{t.songOwner.viaSongwriter}</span>
+                        )}
+                      </Td>
                       <Td col="isrcs">
                         {s.isrcs.length === 0 ? (
                           <span className="text-muted">{t.noSongIsrcs}</span>

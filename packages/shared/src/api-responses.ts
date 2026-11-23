@@ -648,6 +648,10 @@ export const pubV2SongwriterDetailSchema = z.object({
           .array(z.object({ period: z.string().describe('The quarter, like 2026-Q2'), payable: money.describe('Payable by the report, USD') }))
           .describe('The song per quarter'),
         isrcs: z.array(z.string()).describe('The ISRCs the song is linked to (D-184, D-236), sorted; empty = none yet'),
+        owner: z
+          .object({ ownerId: z.string().describe(D.ownerId), ownerName: z.string().describe(D.ownerName) })
+          .nullable()
+          .describe('D-279: the owner of the song itself; null = the link of the songwriter decides'),
       }),
     )
     .describe('The songs of the songwriter, largest first'),
@@ -738,26 +742,77 @@ export const pubV2LinkResultSchema = z.object({
   decidedAt: timestamp,
 });
 
+/** D-279: who the money of a song goes to, and through which link. */
+const pubV2SongOwnerFields = {
+  ownerId: z.string().nullable().describe('The owner the money of the song goes to: its own owner, else its songwriter\'s (D-279); null = neither'),
+  ownerName: z.string().nullable().describe('Name of that owner'),
+  ownerVia: z
+    .enum(['song', 'songwriter'])
+    .nullable()
+    .describe('song = the song has an owner of its own (D-279); songwriter = the link of its songwriter; null = no link'),
+  songwriterOwner: z
+    .object({ ownerId: z.string().describe(D.ownerId), ownerName: z.string().describe(D.ownerName) })
+    .nullable()
+    .describe('The owner of the songwriter (D-183), for every song of it without an owner of its own'),
+  songOwner: z
+    .object({
+      ownerId: z.string().describe(D.ownerId),
+      ownerName: z.string().describe(D.ownerName),
+      source: z.enum(['recommended', 'manual']).describe('recommended = the owner was among the suggestions; manual = chosen by the operator'),
+      decidedBy: z.string().describe('The operator who decided'),
+      decidedAt: timestamp,
+    })
+    .nullable()
+    .describe('D-279: the owner of the song itself, taking the place of the songwriter\'s for this song; null = none'),
+};
+
 /** The links of the songs of publishing v2 to recordings (D-184). */
 export const pubV2SongSchema = z.object({
   songId: z.string().describe('Id of the song of publishing v2'),
   title: z.string(),
   songwriterId: z.string().describe('Id of the songwriter of publishing v2'),
   songwriter: z.string().describe('The name of the songwriter in the reports'),
-  ownerId: z.string().nullable().describe('The confirmed owner of the songwriter; null = no link yet'),
-  ownerName: z.string().nullable().describe('Name of that owner'),
+  ...pubV2SongOwnerFields,
   payable: money.describe('Sum payable by the reports over the loaded files, USD: what came in, not what is owed'),
   isrcs: z.array(z.string()).describe('The ISRCs the operator confirmed for the song'),
   candidates: z.number().int().describe('Tracks of the catalog with this title'),
-  ownerCandidates: z.number().int().describe('Of them, tracks whose open split has a pseudonym of the linked owner'),
+  ownerCandidates: z.number().int().describe('Of them, tracks whose open split has a pseudonym of the owner of the song'),
   terms: pubV2SongTermsSchema,
 });
 
 export const pubV2SongCandidatesSchema = z.object({
   songId: z.string().describe('Id of the song of publishing v2'),
   title: z.string(),
-  ownerId: z.string().nullable().describe('The owner of the songwriter; null = no link yet'),
-  ownerName: z.string().nullable().describe('Name of that owner'),
+  songwriterId: z.string().describe('Id of the songwriter of publishing v2'),
+  songwriter: z.string().describe('The name of the songwriter in the reports'),
+  ...pubV2SongOwnerFields,
+  ownerSuggestions: z
+    .object({
+      basis: z
+        .enum(['isrcs', 'title'])
+        .describe('isrcs = through the ISRCs the operator confirmed for the song; title = none confirmed yet, through the tracks of the catalog with its title'),
+      isrcs: z
+        .array(
+          z.object({
+            isrc: z.string().describe(D.isrc),
+            title: z.string(),
+            owners: z.array(z.string()).describe('The person-owners of the pseudonyms of its open split'),
+          }),
+        )
+        .describe('The ISRCs the suggestion reads, sorted'),
+      owners: z
+        .array(
+          z.object({
+            ownerId: z.string().describe(D.ownerId),
+            ownerName: z.string().describe(D.ownerName),
+            pseudonyms: z.array(z.string()).describe('Its pseudonyms in those splits'),
+            isrcs: z.array(z.string()).describe('The ISRCs that lead to it'),
+            hasTerms: z.boolean().describe('The owner has a publishing term of its own'),
+          }),
+        )
+        .describe('The owners the ISRCs lead to, the most ISRCs first'),
+    })
+    .describe('D-279: who the song can belong to through its ISRCs; a suggestion only'),
   terms: pubV2SongTermsSchema,
   isrcTerms: z
     .array(
@@ -798,6 +853,16 @@ export const pubV2SongCandidatesSchema = z.object({
 });
 
 export const pubV2SongIsrcsResultSchema = z.object({ songId: z.string(), isrcs: z.array(z.string()) });
+
+/** D-279: the owner of a song after the decision; all null but `songId` and `decidedBy` when the link was taken away. */
+export const pubV2SongOwnerResultSchema = z.object({
+  songId: z.string(),
+  ownerId: z.string().nullable(),
+  ownerName: z.string().nullable(),
+  source: z.enum(['recommended', 'manual']).nullable(),
+  decidedBy: z.string(),
+  decidedAt: timestamp.nullable(),
+});
 
 export const b17UploadSchema = z.object({ statement: statementSchema, writers: resolveWritersSchema });
 

@@ -1932,6 +1932,18 @@ const operations: ApiOperation[] = [
   },
   {
     method: 'post',
+    path: '/publishing-v2/songs/:id/owner',
+    access: 'org',
+    ability: { action: 'approve', subject: 'publishing', scope: 'org' },
+    tag: 'publishing',
+    summary:
+      'Publishing v2 (D-279): the operator sets the owner of one song, taking the place of its songwriter\'s link for this song only (a song registered for an artist under another songwriter); null takes it away. A new decision replaces the old one',
+    body: S.pubV2SongOwnerBody,
+    response: R.pubV2SongOwnerResultSchema,
+    errors: ['404 not_found: song or owner', '409 owner_is_label: the owner is a label'],
+  },
+  {
+    method: 'post',
     path: '/publishing-v2/terms',
     access: 'org',
     ability: { action: 'approve', subject: 'publishing', scope: 'org' },
