@@ -492,6 +492,24 @@ export const trackCatalogQuery = labelQuery.extend({
   dir: z.enum(['asc', 'desc']).optional().describe('D-262: the direction of the order (default asc); a track without a title stays last'),
 });
 
+/** `GET /splits/catalog` (D-283, P15): one page of the ISRCs of the splits page, found, filtered and sorted on the server. */
+export const splitCatalogQuery = trackCatalogQuery.extend({
+  artistId: z.string().max(64).optional().describe('D-283: only the ISRCs with a split row or a participation of this pseudonym (id), any period'),
+  state: z
+    .enum(['split', 'unconfirmed', 'none', 'participation'])
+    .optional()
+    .describe('D-283: split = has a split; unconfirmed = a split whose document is missing or not approved; none = no split; participation = has a participation'),
+});
+
+/** `POST /splits/query` (D-283): the splits and participations of some ISRCs. */
+export const splitsQueryBody = z.object({
+  isrcs: z
+    .array(z.string().max(32))
+    .min(1)
+    .max(1000)
+    .describe('The ISRCs to describe, 1 to 1000 (dashes, spaces and case are ignored; a repeated one counts once)'),
+});
+
 /** `GET /releases/catalog` (D-271): one page of the UPCs of the catalog of the releases. */
 export const releaseCatalogQuery = labelQuery.extend({
   ...pageQuery.shape,

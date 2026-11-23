@@ -88,8 +88,9 @@ test('S44 the fixed file: two splits created, one owner; P15 lists them; the sam
   // P15 of the first ISRC: one split, the two pseudonyms, our share 20, no document
   await result.locator(`[data-isrc="${I1}"]`).click();
   await expect(page).toHaveURL(new RegExp(`/splits\\?isrc=${I1}`));
-  const row = page.locator('[data-testid^="split-"][row-id]');
-  await expect(row).toHaveCount(1);
+  // D-283: one row per ISRC, the split in force with its rows
+  const row = page.getByTestId(`split-row-${I1}`);
+  await expect(row).toBeVisible();
   await expect(row).toContainText('Import Artist 38A 60 %');
   await expect(row).toContainText('Import Artist 38B 20 %');
   // again: every group is unchanged, nothing to apply
@@ -103,10 +104,9 @@ test('S44 the fixed file: two splits created, one owner; P15 lists them; the sam
 
 test('S45 the assumption of the imported split: one document; again 422 nothing_to_assume', async ({ page }) => {
   await openAs(page, `/splits?isrc=${I1}`);
-  const row = page.locator('[data-testid^="split-"][row-id]');
-  await expect(row).toHaveCount(1);
-  // D-282: the actions of a split are in the panel of its row
-  await row.locator('[col-id="period"]').click();
+  const row = page.getByTestId(`split-row-${I1}`);
+  // D-282: the actions of a split are in the panel of its row (D-283: the row is the ISRC)
+  await row.locator('[col-id="history"]').click();
   const assume = page.getByTestId('preview-panel').getByTestId('split-history').locator('[data-testid^="action-assume-"]');
   await assume.click();
   await expect(page.getByTestId('assume-preview')).toHaveAttribute('data-count', '1');

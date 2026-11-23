@@ -12,6 +12,9 @@ import { viewerOf } from '../viewer';
 export function splitsRouter(facade: Facade, opts: { tmpDir: string }) {
   const r = Router();
 
+  // D-283: the ISRCs of P15 page by page, and the splits of the rows on the screen (a read sent as a POST)
+  r.get('/splits/catalog', async (req, res) => res.json(await facade.splitCatalogPage(parse(S.splitCatalogQuery, req.query))));
+  r.post('/splits/query', async (req, res) => res.json(await facade.splitsOf(parse(S.splitsQueryBody, req.body).isrcs, viewerOf(res))));
   r.get('/splits', async (req, res) => {
     const q = parse(S.listQuery, req.query);
     res.json(

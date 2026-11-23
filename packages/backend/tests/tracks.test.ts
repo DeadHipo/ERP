@@ -335,6 +335,51 @@ describe('the catalog page (D-262): GET /tracks/catalog finds, sorts and pages I
   });
 });
 
+describe('the splits page (D-283): GET /splits/catalog and POST /splits/query', () => {
+  it('the catalog of P5 with the same search, order and pages; the filters by pseudonym and state', async () => {
+    const { c, f } = await world();
+    const all = async (x: Parameters<typeof f.splitCatalogPage>[0]) => (await f.splitCatalogPage({ ...x, limit: 500 })).isrcs;
+    // no filter: the catalog of P5 (every ISRC here has a catalog row or a file)
+    expect(await all({})).toEqual((await f.trackCatalogPage({ limit: 500 })).isrcs);
+    expect(await all({ q: 'pa' })).toEqual([I(1), I(2)]);
+    expect(await all({ state: 'split' })).toEqual([I(1), I(2), I(3)]);
+    expect(await all({ state: 'participation' })).toEqual([I(1)]);
+    expect(await all({ state: 'none' })).not.toEqual(expect.arrayContaining([I(1), I(2), I(3)]));
+    expect((await all({ state: 'none' })).length + 3).toBe((await all({})).length);
+    expect(await all({ artistId: c.id('PA') })).toEqual([I(1), I(2)]);
+    expect(await all({ artistId: c.id('QA') })).toEqual([I(1)]); // a participation counts
+    // unconfirmed: the ISRCs of the split rows of `GET /splits?status=unconfirmed`
+    const unconfirmed = [...new Set((await f.listSplits({ status: 'unconfirmed', limit: 5000 })).items.map((x) => x.isrc))].sort();
+    expect(await all({ state: 'unconfirmed' })).toEqual(unconfirmed);
+    const page = await f.splitCatalogPage({ state: 'split', limit: 2, offset: 1 });
+    expect(page).toEqual({ isrcs: [I(2), I(3)], total: 3, limit: 2, offset: 1 });
+  });
+
+  it('an ISRC with a split but no catalog row is listed: under «Все», and under a label by its ISRC rule (no loaded file)', async () => {
+    const { c, f, A, B } = await world();
+    await c.split(I(14), [['PA', '30']]);
+    expect((await f.trackCatalogPage({ limit: 500 })).isrcs).not.toContain(I(14));
+    expect((await f.splitCatalogPage({ limit: 500 })).isrcs).toContain(I(14));
+    // I(14) is in no loaded file: every label may touch it (a new track, e.g. a split just imported)
+    expect((await f.splitCatalogPage({ label: A, limit: 500 })).isrcs).toContain(I(14));
+    expect((await f.splitCatalogPage({ label: B, limit: 500 })).isrcs).toContain(I(14));
+    // an ISRC of another label's files stays out: the catalog of B is B's
+    const ofB = (await f.trackCatalogPage({ label: B, limit: 500 })).isrcs;
+    expect((await f.splitCatalogPage({ label: B, state: 'split', limit: 500 })).isrcs.filter((i) => i !== I(14)).every((i) => ofB.includes(i))).toBe(true);
+  });
+
+  it('POST /splits/query: every split and participation by ISRC, as the lists name them; an ISRC without either is absent', async () => {
+    const { f } = await world();
+    const r = await f.splitsOf([I(2), I(1), I(1), I(6)]);
+    expect(r.items.map((i) => i.isrc)).toEqual([I(1), I(2)]);
+    const one = r.items[0];
+    expect(one?.splits).toEqual((await f.listSplits({ isrc: I(1), limit: 500 })).items);
+    expect(one?.participations).toEqual((await f.listParticipations({ isrc: I(1) })).items);
+    expect(r.items[1]?.participations).toEqual([]);
+    await expect(f.splitsOf(['not an isrc'])).rejects.toThrow();
+  });
+});
+
 describe('the participants of a track in the directory (D-262)', () => {
   it('a participation is apart from the artists; a pseudonym that is a row in some version is an artist only', async () => {
     const { c, f } = await world();

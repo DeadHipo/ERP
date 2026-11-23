@@ -221,6 +221,56 @@ export function splitsApi(ctx: FacadeContext) {
     listLabels() {
       return labels.listLabels();
     },
+    /**
+     * `POST /splits/query` (D-283, P15): every split and every participation of some ISRCs (any period), with the
+     * pseudonyms, owners and document statuses, one entry per asked ISRC in ISRC order; an ISRC without either is
+     * absent (as an unknown one). A read: no money. A viewer of some labels gets the ISRCs of the ISRC rule (another book's ISRC
+     * is absent).
+     */
+    async splitsOf(isrcsRaw: string[], viewer: Viewer = ALL_VIEWER) {
+      const mayTouch = await scopeOf(viewer).isrcFilter();
+      const isrcs = [...new Set(isrcsRaw.map(assertIsrc))].sort().filter((i) => mayTouch(i));
+      if (isrcs.length === 0) return { items: [] };
+      return db.snapshot(async () => {
+        const list = await splits.listSplits({ isrcs });
+        const parts = await splits.listParticipations({ isrcs });
+        const idx = await owners.artistIndex();
+        const statuses = await owners.documentStatuses([
+          ...new Set([...list, ...parts].flatMap((x) => (x.documentId ? [x.documentId] : []))),
+        ]);
+        const statusOf = (id: string | null) => (id ? (statuses.get(id) ?? 'missing') : 'missing');
+        const byFrom = (a: { validFrom: string; id: string }, b: { validFrom: string; id: string }) =>
+          a.validFrom < b.validFrom ? -1 : a.validFrom > b.validFrom ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        const known = new Set([...list.map((x) => x.isrc), ...parts.map((x) => x.isrc)]);
+        return {
+          items: isrcs.filter((i) => known.has(i)).map((isrc) => ({
+            isrc,
+            splits: list
+              .filter((s) => s.isrc === isrc)
+              .sort(byFrom)
+              .map((s) => ({
+                ...s,
+                documentStatus: statusOf(s.documentId),
+                shares: s.shares.map((x) => ({
+                  ...x,
+                  pseudonym: idx.get(x.artistId)?.pseudonym ?? '?',
+                  ownerId: idx.get(x.artistId)?.ownerId ?? null,
+                })),
+              })),
+            participations: parts
+              .filter((p) => p.isrc === isrc)
+              .sort(byFrom)
+              .map((p) => ({
+                ...p,
+                documentStatus: statusOf(p.documentId),
+                pseudonym: idx.get(p.artistId)?.pseudonym ?? '?',
+                ownerId: idx.get(p.artistId)?.ownerId ?? null,
+                fromPseudonym: p.fromArtistId ? (idx.get(p.fromArtistId)?.pseudonym ?? '?') : null,
+              })),
+          })),
+        };
+      });
+    },
     /** Splits with artist names and document status, for the splits page. */
     async listSplits(filter: {
       isrc?: string;

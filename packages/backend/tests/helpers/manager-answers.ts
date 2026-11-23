@@ -36,6 +36,8 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   'POST /documents/:id/approve': 'x',
   'GET /documents/:id/uses': 'R',
   'POST /contracts': 'R',
+  'GET /splits/catalog': 'L', // D-283: the ISRCs of P15 under the label
+  'POST /splits/query': 'R', // D-283: the splits of some ISRCs, a read sent as a POST; the ISRC rule per entry
   'GET /splits': 'R',
   'POST /splits': 'R',
   'POST /splits/change': 'x',

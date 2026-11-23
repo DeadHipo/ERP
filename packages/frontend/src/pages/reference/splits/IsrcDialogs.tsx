@@ -11,10 +11,15 @@ import { BuyoutDialog, SplitDialog } from '../../catalog/track/SplitDialogs';
 const t = ru.reference.splits;
 
 /** Loads every split of the ISRC (the catalog dialogs work on them) and renders the dialog once they are here. */
-export function WithSplits(props: { isrc: string; children: (splits: NonNullable<ReturnType<typeof useSplits>['data']>['items']) => React.ReactNode }) {
+export function WithSplits(props: {
+  isrc: string;
+  children: (splits: NonNullable<ReturnType<typeof useSplits>['data']>['items']) => React.ReactNode;
+}) {
   const q = useSplits(props.isrc);
   if (!q.data) return null;
-  const sorted = [...q.data.items].sort((a, b) => (a.validFrom < b.validFrom ? -1 : a.validFrom > b.validFrom ? 1 : 0));
+  const sorted = [...q.data.items].sort((a, b) =>
+    a.validFrom < b.validFrom ? -1 : a.validFrom > b.validFrom ? 1 : 0,
+  );
   return <>{props.children(sorted)}</>;
 }
 function useSplits(isrc: string) {
@@ -67,7 +72,13 @@ export function CreateForIsrc({ what, onClose }: { what: 'split' | 'participatio
         </ActionButton>
       }
     >
-      <EntityPicker name="create-isrc" label={t.isrc} kind="tracks" value={isrc} onChange={(id) => setIsrc(id)} />
+      <EntityPicker
+        name="create-isrc"
+        label={t.isrc}
+        kind="tracks"
+        value={isrc}
+        onChange={(id) => setIsrc(id)}
+      />
     </FormDialog>
   );
 }

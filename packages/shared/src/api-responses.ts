@@ -406,6 +406,18 @@ export type SplitListItem = z.infer<typeof splitListItemSchema>;
 
 export const splitListSchema = z.object({ total: z.number().int(), items: z.array(splitListItemSchema) });
 
+/** `POST /splits/query` (D-283): by ISRC every split (oldest first) and every participation of it. */
+export const splitsQueryResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      isrc: z.string().describe(D.isrc),
+      splits: z.array(splitListItemSchema).describe('Every split of the ISRC, any period, oldest first'),
+      participations: participationListSchema.shape.items.describe('Every participation on the ISRC, any period, oldest first'),
+    }),
+  ),
+});
+export type SplitsQueryItem = z.infer<typeof splitsQueryResponseSchema>['items'][number];
+
 // ---- the split import (D-172, P28) ----
 
 const importIssue = z.object({

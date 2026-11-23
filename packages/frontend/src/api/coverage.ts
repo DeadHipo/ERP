@@ -98,7 +98,9 @@ export const OPERATION_COVERAGE = {
   'GET /documents/:id/uses': { page: 'P14', route: '/documents/:id', note: 'also the approve and contract confirmations (OK waits for it)' },
   'POST /contracts': { page: 'P14', route: '/documents/:id', note: 'action-create-contract; also the documents tab of P10 and the queue' },
 
-  'GET /splits': { page: 'P15', route: '/splits' },
+  'GET /splits/catalog': { page: 'P15', route: '/splits', note: 'D-283: the data source of the grid of P15, one page of ISRCs per request' },
+  'POST /splits/query': { page: 'P15', route: '/splits', note: 'D-283: the splits and participations of the rows on the screen, one request' },
+  'GET /splits': { page: 'P15', route: '/splits', note: 'D-283: the split history panel of an ISRC (P15, P12)' },
   'POST /splits': { page: 'P15', route: '/splits', note: 'create asks for an ISRC first; also the rules tab of P6' },
   'POST /splits/change': { page: 'P6', route: '/tracks/:isrc', note: 'rules tab' },
   'POST /splits/buyout': { page: 'P6', route: '/tracks/:isrc', note: 'rules tab; also P15' },

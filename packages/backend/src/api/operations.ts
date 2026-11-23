@@ -789,6 +789,30 @@ const operations: ApiOperation[] = [
   // ---- splits ----
   {
     method: 'get',
+    path: '/splits/catalog',
+    access: 'org',
+    ability: { action: 'read', subject: 'splits', scope: 'label' },
+    tag: 'splits',
+    summary:
+      'One page of the ISRCs of the splits page (D-283, P15): the ISRCs of the catalog of P5 (under a label the same set) and, under «Все», every ISRC with a split or a participation; found by `q` as GET /tracks/catalog, filtered by `artistId` (a split row or a participation of the pseudonym) and `state` (split, unconfirmed, none, participation), sorted by ISRC or by the shown title; always paged (50 by default, at most 500). Only the ISRCs: their splits come from POST /splits/query, their names from POST /tracks/query. No money, no calculation',
+    query: S.splitCatalogQuery,
+    response: R.trackCatalogPageSchema,
+  },
+  {
+    method: 'post',
+    path: '/splits/query',
+    access: 'org',
+    ability: { action: 'read', subject: 'splits', scope: 'record' },
+    readOnly: true,
+    tag: 'splits',
+    summary:
+      'The splits and participations of some ISRCs (D-283), a read sent as a POST (D-246): one entry per asked ISRC in ISRC order with every split (any period, oldest first, the pseudonyms and document status) and every participation; an ISRC without either is absent; another book\'s ISRC is absent for a manager of some labels. No money',
+    body: S.splitsQueryBody,
+    response: R.splitsQueryResponseSchema,
+    errors: ['400 validation_error: no ISRC, more than 1000 ISRCs, or a string that is not an ISRC'],
+  },
+  {
+    method: 'get',
     path: '/splits',
     access: 'org',
     ability: { action: 'read', subject: 'splits', scope: 'record' },

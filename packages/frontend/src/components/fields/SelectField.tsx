@@ -11,6 +11,8 @@ export function SelectField(props: {
   options: readonly { id: string; label: string }[];
   placeholder?: string;
   isRequired?: boolean;
+  /** D-284: the label for screen readers only (a filter in a toolbar row beside the search, as P5 / P7). */
+  hideLabel?: boolean;
 }) {
   if (props.options.length > MAX_SELECT_OPTIONS)
     throw new Error(`SelectField "${props.name}": ${props.options.length} options; use EntityPicker`);
@@ -25,7 +27,7 @@ export function SelectField(props: {
         if (key !== null) props.onChange(String(key));
       }}
     >
-      <Label>{props.label}</Label>
+      <Label className={props.hideLabel ? 'sr-only' : undefined}>{props.label}</Label>
       <Select.Trigger data-testid={`field-${props.name}`}>
         <Select.Value />
         <Select.Indicator />

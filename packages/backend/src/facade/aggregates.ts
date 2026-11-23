@@ -35,7 +35,7 @@ import { cItems } from './queue';
 import type { FacadeContext, PayoutArea } from './context';
 import { cutCalculation, cutFilter, cutOperations } from './as-of';
 import type { splitsApi } from './splits';
-import { ALL_VIEWER, viewerHolds, viewerSees, type Viewer } from './viewer';
+import { ALL_VIEWER, labelsViewer, viewerHolds, viewerSees, type Viewer } from './viewer';
 
 /** The page of `GET /tracks/catalog` without `limit` (D-262). */
 const CATALOG_PAGE = 50;
@@ -162,7 +162,45 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
         meta: metaOf(isrc),
       };
     });
-    return { items, titleOf };
+    return { items, titleOf, splitList, partList, artistsOf, underLabel: lc !== null && lc !== undefined };
+  };
+
+  type CatalogItem = { isrc: string; meta: { title?: string | null } | null; artists: { pseudonym: string }[] };
+  /**
+   * One page of a catalog list of ISRCs (D-262, D-283): found by `q` (the ISRC without dashes and spaces, the title of
+   * the track meta, a pseudonym of a split row or participation), sorted by ISRC or by the shown title (a track
+   * without one last in either direction, then by ISRC) and cut by `limit` / `offset`.
+   */
+  const pageOfIsrcs = (
+    items: readonly CatalogItem[],
+    titleOf: ReadonlyMap<string, string | null>,
+    f: { q?: string; sort?: 'isrc' | 'title'; dir?: 'asc' | 'desc'; limit?: number; offset?: number },
+  ) => {
+    const needle = (f.q ?? '').trim().toLocaleLowerCase('ru');
+    const isrcNeedle = needle.replace(/[-\s]/g, '');
+    const found =
+      needle === ''
+        ? items
+        : items.filter(
+            (i) =>
+              (isrcNeedle !== '' && i.isrc.toLocaleLowerCase('ru').replace(/[-\s]/g, '').includes(isrcNeedle)) ||
+              (i.meta?.title ?? '').toLocaleLowerCase('ru').includes(needle) ||
+              i.artists.some((a) => a.pseudonym.toLocaleLowerCase('ru').includes(needle)),
+          );
+    const sign = f.dir === 'desc' ? -1 : 1;
+    const byIsrc = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const isrcs = found.map((i) => i.isrc);
+    if (f.sort === 'title') {
+      isrcs.sort((a, b) => {
+        const ta = titleOf.get(a) ?? null;
+        const tb = titleOf.get(b) ?? null;
+        if (ta === null || tb === null) return ta === tb ? byIsrc(a, b) : ta === null ? 1 : -1;
+        return sign * TITLE_ORDER.compare(ta, tb) || byIsrc(a, b);
+      });
+    } else isrcs.sort((a, b) => sign * byIsrc(a, b));
+    const limit = f.limit ?? CATALOG_PAGE;
+    const offset = f.offset ?? 0;
+    return { isrcs: isrcs.slice(offset, offset + limit), total: isrcs.length, limit, offset };
   };
 
   const api = {
@@ -317,31 +355,56 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
       offset?: number;
     }) {
       const { items, titleOf } = await catalogRows({ label: f.label });
-      const needle = (f.q ?? '').trim().toLocaleLowerCase('ru');
-      const isrcNeedle = needle.replace(/[-\s]/g, '');
-      const found =
-        needle === ''
-          ? items
-          : items.filter(
-              (i) =>
-                (isrcNeedle !== '' && i.isrc.toLocaleLowerCase('ru').replace(/[-\s]/g, '').includes(isrcNeedle)) ||
-                (i.meta?.title ?? '').toLocaleLowerCase('ru').includes(needle) ||
-                i.artists.some((a) => a.pseudonym.toLocaleLowerCase('ru').includes(needle)),
-            );
-      const sign = f.dir === 'desc' ? -1 : 1;
-      const byIsrc = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-      const isrcs = found.map((i) => i.isrc);
-      if (f.sort === 'title') {
-        isrcs.sort((a, b) => {
-          const ta = titleOf.get(a) ?? null;
-          const tb = titleOf.get(b) ?? null;
-          if (ta === null || tb === null) return ta === tb ? byIsrc(a, b) : ta === null ? 1 : -1;
-          return sign * TITLE_ORDER.compare(ta, tb) || byIsrc(a, b);
-        });
-      } else isrcs.sort((a, b) => sign * byIsrc(a, b));
-      const limit = f.limit ?? CATALOG_PAGE;
-      const offset = f.offset ?? 0;
-      return { isrcs: isrcs.slice(offset, offset + limit), total: isrcs.length, limit, offset };
+      return pageOfIsrcs(items, titleOf, f);
+    },
+
+    /**
+     * `GET /splits/catalog` (D-283, P15): the ISRCs of the catalog of P5 (`catalogRows`, the same set under the same
+     * label) and every ISRC with a split or a participation outside it (under a label those of its ISRC rule: its files or
+     * no loaded file); found, sorted and paged as
+     * `GET /tracks/catalog`. Filters: `artistId` = a split row or a participation of that pseudonym (any period);
+     * `state` = `split` (has a split), `unconfirmed` (a split whose document is missing or not approved), `none` (no
+     * split), `participation` (has a participation). Only the ISRCs: the splits come from `POST /splits/query`, the
+     * names from `POST /tracks/query`. No money, no calculation.
+     */
+    async splitCatalogPage(f: {
+      label?: string;
+      q?: string;
+      sort?: 'isrc' | 'title';
+      dir?: 'asc' | 'desc';
+      limit?: number;
+      offset?: number;
+      artistId?: string;
+      state?: 'split' | 'unconfirmed' | 'none' | 'participation';
+    }) {
+      const { items, titleOf, splitList, partList, artistsOf, underLabel } = await catalogRows({ label: f.label });
+      // the ISRCs with a split or a participation outside the catalog: under «Все» every one; under a label those of
+      // the ISRC rule of the label (its files, or no loaded file at all: a new track, e.g. a split just imported)
+      const all: CatalogItem[] = [...items];
+      const known = new Set(items.map((i) => i.isrc));
+      const mayTouch = underLabel && f.label ? await ctx.scopeOf(labelsViewer([f.label])).isrcFilter() : () => true;
+      const extra = new Set([...splitList.map((x) => x.isrc), ...partList.map((x) => x.isrc)].filter((i) => !known.has(i) && mayTouch(i)));
+      for (const isrc of extra) all.push({ isrc, meta: null, artists: artistsOf.get(isrc) ?? [] });
+      let keep: ((isrc: string) => boolean) | null = null;
+      if (f.artistId) {
+        const id = f.artistId;
+        const of = new Set([...splitList.filter((x) => x.shares.some((sh) => sh.artistId === id)).map((x) => x.isrc), ...partList.filter((x) => x.artistId === id).map((x) => x.isrc)]);
+        keep = (i) => of.has(i);
+      }
+      const withSplit = new Set(splitList.map((x) => x.isrc));
+      let byState: ((isrc: string) => boolean) | null = null;
+      if (f.state === 'split') byState = (i) => withSplit.has(i);
+      else if (f.state === 'none') byState = (i) => !withSplit.has(i);
+      else if (f.state === 'participation') {
+        const withParts = new Set(partList.map((x) => x.isrc));
+        byState = (i) => withParts.has(i);
+      } else if (f.state === 'unconfirmed') {
+        const statuses = await owners.documentStatuses([...new Set(splitList.flatMap((x) => (x.documentId ? [x.documentId] : [])))]);
+        const open = new Set(splitList.filter((x) => !x.documentId || statuses.get(x.documentId) !== 'approved').map((x) => x.isrc));
+        byState = (i) => open.has(i);
+      }
+      const kept = all.filter((i) => (keep === null || keep(i.isrc)) && (byState === null || byState(i.isrc)));
+      return pageOfIsrcs(kept, titleOf, f);
     },
 
     /**

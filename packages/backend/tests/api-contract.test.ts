@@ -703,6 +703,13 @@ const OPERATOR = 'contract-test';
     expect(catalogPage).toMatchObject({ limit: 100, offset: 0 });
     expect(catalogPage.isrcs).toContain(I1);
     expect(catalogPage.total).toBe(catalogPage.isrcs.length);
+    // D-283: the ISRCs of P15 page by page, then the splits of some of them (a read sent as a POST); an ISRC without a
+    // split or a participation is absent
+    const splitPage = await call('get', '/splits/catalog', { query: { state: 'split', sort: 'isrc', dir: 'asc', limit: '100', offset: '0' } });
+    expect(splitPage.isrcs).toContain(I1);
+    const splitDir = await call('post', '/splits/query', { body: { isrcs: [I1, I1, 'QZTST2699999'] } });
+    expect((splitDir.items as { isrc: string; splits: unknown[] }[]).map((i) => i.isrc)).toEqual([I1]);
+    expect((splitDir.items as { splits: unknown[] }[])[0]?.splits.length).toBeGreaterThan(0);
     await call('get', '/tracks/:isrc/money', { params: { isrc: I1 } });
     await call('get', '/tracks/:isrc/breakdown/:month', { params: { isrc: I1, month: '2026-07' } });
     await call('get', '/releases/:upc', { params: { upc: UPC } });

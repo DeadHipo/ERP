@@ -307,6 +307,12 @@ export const documents = {
 export const splits = {
   list: (query: z.input<typeof S.listQuery> = {}) =>
     call('GET', '/splits', { query, schema: R.splitListSchema }),
+  /** D-283: one page of the ISRCs of P15, found, filtered, sorted and paged by the server; no splits, no names. */
+  catalog: (query: z.input<typeof S.splitCatalogQuery> = {}) =>
+    call('GET', '/splits/catalog', { query, schema: R.trackCatalogPageSchema }),
+  /** D-283: every split and participation of some ISRCs (a read sent as a POST: no operator); an ISRC without either is absent. */
+  query: (isrcs: readonly string[]) =>
+    call('POST', '/splits/query', { body: { isrcs: [...isrcs] } satisfies z.input<typeof S.splitsQueryBody>, schema: R.splitsQueryResponseSchema, readOnly: true }),
   create: (body: z.input<typeof S.createSplitBody>) =>
     call('POST', '/splits', { body, schema: R.splitSchema }),
   change: (body: z.input<typeof S.changeSplitBody>) =>

@@ -15,7 +15,12 @@ const t = ru.reference.splits;
  * (`assigned`, `skipped`), the dialog only names how many candidates it sees. The group is every split of an ISRC (P6)
  * or one split (P15). Hooks: `field-assume-label`, `field-assume-reason`, `assume-preview`, `action-assume-submit`.
  */
-export function AssumeDialog(props: { group: { isrcs: string[] } | { splitIds: string[] }; candidates: number; title?: string; onClose: () => void }) {
+export function AssumeDialog(props: {
+  group: { isrcs: string[] } | { splitIds: string[] };
+  candidates: number;
+  title?: string;
+  onClose: () => void;
+}) {
   const { labelId, setLabelId } = useLabelChoice();
   const [reason, setReason] = useState('');
   const short = reason.trim().length < 3;
@@ -46,7 +51,13 @@ export function AssumeDialog(props: { group: { isrcs: string[] } | { splitIds: s
       <p className="text-sm" data-testid="assume-preview" data-count={props.candidates}>
         {fmt(t.assumePreview, { n: props.candidates })}
       </p>
-      <LabelField name="assume-label" label={t.assumeLabel} value={labelId} onChange={setLabelId} isRequired />
+      <LabelField
+        name="assume-label"
+        label={t.assumeLabel}
+        value={labelId}
+        onChange={setLabelId}
+        isRequired
+      />
       <TextField name="assume-reason" label={t.assumeReason} value={reason} onChange={setReason} isRequired />
     </FormDialog>
   );
