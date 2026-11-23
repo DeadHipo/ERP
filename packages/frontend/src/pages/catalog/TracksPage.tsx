@@ -16,6 +16,8 @@ import { PageState, QueryView } from '../../components/PageState';
 import { DataGrid, type GridSource } from '../../components/grid/DataGrid';
 import { MoneyValue } from '../../components/money-blocks/MoneyCells';
 import { TextField } from '../../components/fields/TextField';
+import { SearchInput } from '../../components/fields/SearchInput';
+import { PlusIcon } from '@heroicons/react/24/outline';
 import { compareDecimal } from '../../lib/money';
 import { useLabel } from '../../lib/label';
 import { fmt, ru } from '../../i18n/ru';
@@ -188,14 +190,11 @@ export function TracksPage() {
     <div data-testid="tracks-page">
       <PageHeader
         title={t.title}
-        subtitle={t.subtitle}
-        toolbar={
-          <ActionButton name="create-track" op="POST /tracks" onPress={() => setCreating(true)}>
-            {t.create}
-          </ActionButton>
-        }
       />
-      <div className="mb-3 flex flex-wrap items-end gap-3">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <ActionButton name="create-track" op="POST /tracks" icon={<PlusIcon className="size-4" />} onPress={() => setCreating(true)}>
+          {t.create}
+        </ActionButton>
         {scoped ? (
           <div className="flex items-center gap-2 text-sm" data-testid="tracks-scope">
             {fmt(t.scope, { account: account || '—', month: month || '—' })}
@@ -212,15 +211,7 @@ export function TracksPage() {
             </button>
           </div>
         ) : null}
-        <div className="w-72">
-          <TextField
-            name="tracks-q"
-            label={scoped ? t.q : t.qCatalog}
-            value={q}
-            onChange={(v) => setParam('q', v)}
-            type="search"
-          />
-        </div>
+        <SearchInput name="tracks-q" label={ru.common.search} placeholder={scoped ? t.q : t.qCatalog} value={q} onChange={(v) => setParam('q', v)} />
       </div>
       {scoped ? (
         <QueryView query={summary} money isEmpty={(d) => d.items.length === 0} emptyMessage={t.empty} emptyAction={emptyAction}>

@@ -11,7 +11,8 @@ import { PageHeader } from '../../components/PageHeader';
 import { PageState } from '../../components/PageState';
 import { ActionButton } from '../../components/ActionButton';
 import { DataGrid, type GridSource } from '../../components/grid/DataGrid';
-import { TextField } from '../../components/fields/TextField';
+import { SearchInput } from '../../components/fields/SearchInput';
+import { PlusIcon } from '@heroicons/react/24/outline';
 import { MoneyValue } from '../../components/money-blocks/MoneyCells';
 import { rowsByUpc } from '../../components/money-blocks/rows';
 import { ReleaseName } from '../../components/ReleaseName';
@@ -98,17 +99,12 @@ export function ReleasesPage() {
     <div data-testid="releases-page">
       <PageHeader
         title={t.title}
-        subtitle={t.subtitle}
-        toolbar={
-          <ActionButton name="import-releases" write={false} op="POST /releases/preview" variant="secondary" onPress={() => setImporting(true)}>
-            {t.import}
-          </ActionButton>
-        }
       />
-      <div className="mb-3 flex flex-wrap items-end gap-3">
-        <div className="w-72">
-          <TextField name="releases-q" label={t.qCatalog} value={q} onChange={setQ} type="search" />
-        </div>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <ActionButton name="import-releases" write={false} op="POST /releases/preview" icon={<PlusIcon className="size-4" />} onPress={() => setImporting(true)}>
+          {t.import}
+        </ActionButton>
+        <SearchInput name="releases-q" label={ru.common.search} placeholder={t.qCatalog} value={q} onChange={setQ} />
       </div>
       {importing ? (
         <ReleaseImportDialog

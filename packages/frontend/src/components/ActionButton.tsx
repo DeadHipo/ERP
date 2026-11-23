@@ -19,6 +19,11 @@ interface CommonProps {
    * repeat «укажите оператора» 50 times; the page says it once, `OperatorNotice`).
    */
   compact?: boolean;
+  /**
+   * A round icon button (D-278): the icon is shown, `children` (a string) is its accessible name and tooltip; the reason
+   * of a disabled button is the tooltip, as `compact`.
+   */
+  icon?: ReactNode;
 }
 
 /**
@@ -47,6 +52,27 @@ export function ActionButton(props: ActionButtonProps) {
       : !allowed
         ? ru.shell.role.closed
         : props.reason;
+  if (props.icon !== undefined) {
+    const label = typeof props.children === 'string' ? props.children : undefined;
+    return (
+      <span className="inline-flex" title={disabled && reason ? `${label ?? ''} · ${reason}` : label}>
+        <Button
+          data-testid={`action-${props.name}`}
+          data-op={props.op}
+          variant={props.variant ?? 'primary'}
+          size="sm"
+          isIconOnly
+          aria-label={label}
+          className="rounded-full"
+          isDisabled={disabled}
+          isPending={props.isPending}
+          onPress={props.onPress}
+        >
+          {props.icon}
+        </Button>
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-2" title={props.compact && disabled && reason ? reason : undefined}>
       <Button

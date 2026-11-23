@@ -13,14 +13,14 @@ export const catalog = {
   },
   tracks: {
     title: 'Треки',
-    subtitle: 'Какие ISRC зарабатывают, сколько в B, C и нашем по каждому (за счёт и месяц, если заданы) и у каких нет сплита?',
     filterAccount: 'Счёт',
     filterMonth: 'Отчётный месяц',
-    q: 'Поиск: ISRC, название, артист (псевдоним или строка отчёта), UPC',
+    /** D-278: the placeholders of the search say what is searched. */
+    q: 'ISRC, название, артист или UPC',
     /** D-262: the search of the catalog page is the server's: the title of the meta, a pseudonym, the ISRC. */
     /** D-263: the accessible name of the overlay of a track. */
     previewLabel: 'Трек',
-    qCatalog: 'Поиск: ISRC, название (мета), псевдоним (сплит или участие)',
+    qCatalog: 'ISRC, название или псевдоним',
     hasSplit: 'Сплит',
     all: 'все',
     withSplit: 'есть сплит',
@@ -337,11 +337,10 @@ export const catalog = {
   },
   releases: {
     title: 'Релизы',
-    subtitle: 'Какие UPC зарабатывают и что в них входит?',
     empty: 'Релизов нет: отчёты не загружены или поиск ничего не нашёл.',
     cols: { upc: 'UPC', title: 'Релиз', artist: 'Артисты', trackCount: 'Треков' },
     /** D-273: the search of the catalog page is the server's: the shown title or the UPC. */
-    qCatalog: 'Поиск: название релиза или UPC',
+    qCatalog: 'Название релиза или UPC',
     previewLabel: 'Релиз',
     earned: 'Заработал',
     earnedHint: 'net начислений по трекам релиза за все месяцы отчётов (B + C + наше)',
