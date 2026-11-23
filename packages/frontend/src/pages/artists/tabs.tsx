@@ -1,104 +1,28 @@
-import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ArtistDetail } from '@erp/shared/api-responses';
 import { ownerQueries } from '../../api/queries/owners';
-import { useTracks } from '../../api/queries/tracks';
 import { settlementQueries } from '../../api/queries/settlements';
 import { AuditTable } from '../../components/AuditTable';
-import { TrackName } from '../../components/TrackName';
 import { EntityLink } from '../../components/EntityLink';
 import { QueryView } from '../../components/PageState';
 import { StatusChip } from '../../components/StatusChip';
 import { formatDateTime } from '../../lib/datetime';
 import { fmt, ru } from '../../i18n/ru';
 import { OperationsGrid } from '../operations/OperationsGrid';
+import { ArtistTracks } from './ArtistTracks';
 import { Section, SimpleTable, Td } from '../owners/components/Fact';
-import { DocumentCell, period } from '../reference/shared';
 
 const t = ru.money.artist;
-const r = ru.catalog.rules;
 
 /**
- * P12 Сплиты и участия: the tracks, every split with a row of the pseudonym, its participations, the sublabel rules naming
- * it. The name of a track (title, version, cover) comes from the track directory (`useTracks`, D-252).
+ * P12 Сплиты и участия (D-281): the tracks of the pseudonym in one table with the split history in a panel
+ * (`ArtistTracks`), then its merges.
  */
 export function ArtistRulesTab(props: { detail: ArtistDetail }) {
   const d = props.detail;
-  const mine = new Set([d.artist.id, ...d.previousIds]);
-  const isrcs = useMemo(() => d.tracks.flatMap((tr) => (tr.isrc ? [tr.isrc] : [])), [d.tracks]);
-  const { track } = useTracks(isrcs);
   return (
     <div className="flex flex-col gap-4" data-testid="rules-tab">
-      <Section title={t.rules.tracks} testId="artist-tracks">
-        {d.tracks.length === 0 ? (
-          <span className="text-sm text-muted">{t.rules.noTracks}</span>
-        ) : (
-          <ul className="flex flex-wrap gap-4 text-sm">
-            {d.tracks.map((tr) => (
-              <li key={tr.id} data-testid={`artist-track-${tr.isrc ?? tr.id}`}>
-                {tr.isrc ? <TrackName isrc={tr.isrc} track={track(tr.isrc)} /> : tr.title}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-      <Section title={t.rules.splits} testId="artist-splits">
-        {d.splits.length === 0 ? (
-          <span className="text-sm text-muted">{ru.reference.artists.noSplits}</span>
-        ) : (
-          <SimpleTable head={[ru.reference.splits.cols.isrc, r.period, r.shares, t.rules.cols.ourShare, r.document]}>
-            {d.splits.map((s) => (
-              <tr key={s.id} data-testid={`split-${s.id}`}>
-                <Td>
-                  <EntityLink kind="isrc" id={s.isrc} />
-                </Td>
-                <Td>{period(s.validFrom, s.validTo)}</Td>
-                <Td>
-                  {s.shares.map((sh, i) => (
-                    <span key={sh.artistId} className={mine.has(sh.artistId) ? 'font-medium' : ''}>
-                      {i > 0 ? ', ' : ''}
-                      <EntityLink kind="artist" id={sh.artistId} label={sh.pseudonym} /> {sh.percent} %
-                      {sh.documentId ? (
-                        <>
-                          {' '}
-                          <EntityLink kind="document" id={sh.documentId} label="→" />
-                        </>
-                      ) : null}
-                    </span>
-                  ))}
-                </Td>
-                <Td>{s.ourShare} %</Td>
-                <Td>
-                  <DocumentCell id={s.documentId} status={s.documentStatus} />
-                </Td>
-              </tr>
-            ))}
-          </SimpleTable>
-        )}
-      </Section>
-      <Section title={t.rules.participations} testId="artist-participations">
-        {d.participations.length === 0 ? (
-          <span className="text-sm text-muted">{ru.reference.artists.noParticipations}</span>
-        ) : (
-          <SimpleTable head={[ru.reference.splits.cols.isrc, r.percent, r.base, r.fundedFrom, r.fromPseudonym, r.period, r.document]}>
-            {d.participations.map((p) => (
-              <tr key={p.id} data-testid={`participation-${p.id}`}>
-                <Td>
-                  <EntityLink kind="isrc" id={p.isrc} />
-                </Td>
-                <Td>{p.percent}</Td>
-                <Td>{r.bases[p.base]}</Td>
-                <Td>{ru.signalsPage.funded[p.fundedFrom]}</Td>
-                <Td>{p.fromArtistId ? <EntityLink kind="artist" id={p.fromArtistId} label={p.fromPseudonym ?? p.fromArtistId} /> : '—'}</Td>
-                <Td>{period(p.validFrom, p.validTo)}</Td>
-                <Td>
-                  <DocumentCell id={p.documentId} status={p.documentStatus} />
-                </Td>
-              </tr>
-            ))}
-          </SimpleTable>
-        )}
-      </Section>
+      <ArtistTracks detail={d} />
       {d.merges.length > 0 ? (
         <Section title={t.rules.merges} testId="artist-merges">
           <ul className="list-disc pl-5 text-sm">

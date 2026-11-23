@@ -38,11 +38,27 @@ test('S24/1 A: earned 50 of net 100, nothing recouped, charged or paid by pseudo
 test('S24/1 A: the tabs — the split row with its document, the contract, operations, history; the period narrows the per-period fields', async ({ page }) => {
   const k = sc(24, 1);
   await openArtist(page, k.artists.A ?? '', 'rules');
-  await expect(page.getByTestId(`artist-track-${isrc(24, 1, 1)}`)).toBeVisible();
-  const split = page.getByTestId(`split-${k.splits[isrc(24, 1, 1)]?.[0]}`);
-  await expect(split).toContainText('A-241 50 %');
+  // D-281: one row per ISRC with the share of the pseudonym in the split in force; the panel holds the split history
+  const splitId = k.splits[isrc(24, 1, 1)]?.[0] ?? '';
+  const row = page.getByTestId(`artist-track-${isrc(24, 1, 1)}`);
+  await expect(row).toHaveAttribute('data-kind', 'split');
+  await expect(row).toHaveAttribute('data-split-id', splitId);
+  await expect(row.locator('[data-col="share"]')).toContainText('50 %');
+  await expect(row.locator('[data-col="coauthors"]')).toHaveText('—');
+  await expect(row.locator('[data-col="document"]').getByTestId('chip-approved')).toBeVisible();
+  await expect(row.getByTestId(`track-name-${isrc(24, 1, 1)}`)).toBeVisible();
+  await row.getByTestId(`artist-track-history-${isrc(24, 1, 1)}`).click();
+  await expect(page).toHaveURL(new RegExp(`open=${isrc(24, 1, 1)}`));
+  const panel = page.getByTestId('preview-panel');
+  await expect(panel.locator(`[data-preview="track:${isrc(24, 1, 1)}"]`)).toBeVisible();
+  const split = panel.getByTestId(`history-split-${splitId}`);
+  await expect(split).toHaveAttribute('data-mine', 'true');
+  await expect(split.getByTestId(`history-share-${splitId}-${k.artists.A}`)).toContainText('A-241');
+  await expect(split.getByTestId(`history-share-${splitId}-${k.artists.A}`)).toContainText('50 %');
   await expect(split.getByTestId('chip-approved')).toBeVisible();
-  await expect(page.getByTestId('artist-participations')).toContainText('Участий нет');
+  await expect(panel.getByTestId('artist-track-participations')).toContainText('Участий нет');
+  await panel.getByTestId('preview-close').click();
+  await expect(page).not.toHaveURL(/open=/);
   await page.getByTestId('tab-documents').click();
   await expect(page).toHaveURL(/tab=documents/);
   await expect(page.getByTestId(`document-${k.documents['contract:A']}`)).toContainText('утверждён');
