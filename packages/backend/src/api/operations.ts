@@ -895,7 +895,7 @@ const operations: ApiOperation[] = [
     ability: { action: 'read', subject: 'splits', scope: 'record' },
     tag: 'splits',
     summary: 'Participations (top, pool, artist share, label share) with pseudonyms and document status',
-    query: S.listQuery,
+    query: S.participationsQuery,
     response: R.participationListSchema,
   },
   {

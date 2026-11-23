@@ -10,12 +10,14 @@ export function participationsRouter(facade: Facade) {
   const r = Router();
 
   r.get('/participations', async (req, res) => {
-    const q = parse(S.listQuery, req.query);
+    const q = parse(S.participationsQuery, req.query);
     const limit = q.limit ?? defaultLimit(res);
     res.json(
       await facade.listParticipations({
         ...(q.isrc ? { isrc: q.isrc } : {}),
         ...(q.artistId ? { artistId: q.artistId } : {}),
+        ...(q.q?.trim() ? { q: q.q.trim() } : {}),
+        ...(q.document ? { document: q.document } : {}),
         ...(limit !== undefined ? { limit } : {}),
         ...(q.offset !== undefined ? { offset: q.offset } : {}),
       }, viewerOf(res)),

@@ -236,6 +236,19 @@ export const listQuery = z.object({
   status: z.enum(['unconfirmed']).optional().describe('unconfirmed: the document is missing or not approved'),
 });
 
+/**
+ * `GET /participations` (D-285, P16): the filters of `listQuery` plus `q` (a substring of the ISRC without dashes and
+ * spaces, of the title of the track meta or catalog, of the pseudonym or of the pseudonym it comes from) and `document`
+ * (`approved`; `unconfirmed` = attached but not approved; `none` = no document).
+ */
+export const participationsQuery = listQuery.extend({
+  q: z.string().optional().describe('A substring of the ISRC, the track title, the pseudonym or the source pseudonym'),
+  document: z
+    .enum(['approved', 'unconfirmed', 'none'])
+    .optional()
+    .describe('approved | unconfirmed (attached, not approved) | none (no document)'),
+});
+
 /** `GET /documents` (N12): all filters optional; `q` is a case-insensitive substring of the title. */
 export const documentsQuery = z.object({
   ownerId: z.string().optional().describe('Only this owner (id)'),

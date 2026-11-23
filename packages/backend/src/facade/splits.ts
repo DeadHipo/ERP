@@ -188,16 +188,53 @@ export function splitsApi(ctx: FacadeContext) {
         return splits.closeParticipation(id, floorEnd(p.validFrom, validTo) ?? validTo);
       });
     },
-    /** Participations with pseudonyms, owner ids and document status. */
-    async listParticipations(filter: { isrc?: string; artistId?: string; limit?: number; offset?: number } = {}, viewer: Viewer = ALL_VIEWER) {
+    /**
+     * Participations with pseudonyms, owner ids and document status. D-285 (P16): `q` keeps a row whose ISRC (without
+     * dashes and spaces), track title (the meta of D-238 or a catalog row), pseudonym or source pseudonym holds it;
+     * `document` keeps `approved`, `unconfirmed` (attached, not approved) or `none` (no document or a missing one).
+     */
+    async listParticipations(
+      filter: { isrc?: string; artistId?: string; q?: string; document?: 'approved' | 'unconfirmed' | 'none'; limit?: number; offset?: number } = {},
+      viewer: Viewer = ALL_VIEWER,
+    ) {
       // a viewer of some labels (D-171): the rows on the ISRCs of the ISRC rule
       const mayTouch = await scopeOf(viewer).isrcFilter();
       return db.snapshot(async () => {
-        const list = (await splits.listParticipations({
+        const idx = await owners.artistIndex();
+        const statusOf = (p: { documentId: string | null }, statuses: ReadonlyMap<string, string>) =>
+          p.documentId ? (statuses.get(p.documentId) ?? 'missing') : 'missing';
+        let list = (await splits.listParticipations({
           ...(filter.isrc ? { isrc: filter.isrc } : {}),
           ...(filter.artistId ? { artistId: filter.artistId } : {}),
         })).filter((p) => mayTouch(p.isrc));
-        const idx = await owners.artistIndex();
+        const needle = (filter.q ?? '').trim().toLocaleLowerCase('ru');
+        if (needle !== '') {
+          const isrcNeedle = needle.replace(/[-\s]/g, '');
+          const isrcs = [...new Set(list.map((p) => p.isrc))];
+          const meta = isrcs.length > 0 ? await owners.trackMeta.of(isrcs) : [];
+          const titles = new Map<string, string[]>();
+          const addTitle = (isrc: string, t: string | null | undefined) => {
+            if (t) (titles.get(isrc) ?? titles.set(isrc, []).get(isrc))?.push(t.toLocaleLowerCase('ru'));
+          };
+          for (const m of meta) addTitle(m.isrc, m.title);
+          for (const t of isrcs.length > 0 ? await owners.listTracks({ isrcs }) : []) if (t.isrc) addTitle(t.isrc, t.title);
+          const has = (x: string | null | undefined) => (x ?? '').toLocaleLowerCase('ru').includes(needle);
+          list = list.filter(
+            (p) =>
+              (isrcNeedle !== '' && p.isrc.toLocaleLowerCase('ru').replace(/[-\s]/g, '').includes(isrcNeedle)) ||
+              (titles.get(p.isrc) ?? []).some((t) => t.includes(needle)) ||
+              has(idx.get(p.artistId)?.pseudonym) ||
+              (p.fromArtistId !== null && has(idx.get(p.fromArtistId)?.pseudonym)),
+          );
+        }
+        if (filter.document) {
+          const all = await owners.documentStatuses([...new Set(list.flatMap((p) => (p.documentId ? [p.documentId] : [])))]);
+          const want = filter.document;
+          list = list.filter((p) => {
+            const st = statusOf(p, all);
+            return want === 'approved' ? st === 'approved' : want === 'none' ? st === 'missing' : st !== 'approved' && st !== 'missing';
+          });
+        }
         const page =
           filter.limit === undefined && filter.offset === undefined
             ? list
@@ -209,7 +246,7 @@ export function splitsApi(ctx: FacadeContext) {
           total: list.length,
           items: page.map((p) => ({
             ...p,
-            documentStatus: p.documentId ? (statuses.get(p.documentId) ?? 'missing') : 'missing',
+            documentStatus: statusOf(p, statuses),
             pseudonym: idx.get(p.artistId)?.pseudonym ?? '?',
             ownerId: idx.get(p.artistId)?.ownerId ?? null,
             fromPseudonym: p.fromArtistId ? (idx.get(p.fromArtistId)?.pseudonym ?? '?') : null,

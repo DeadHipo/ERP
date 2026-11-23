@@ -471,6 +471,13 @@ const OPERATOR = 'contract-test';
     expect(plist.total).toBe(1);
     const ppage = await call('get', '/participations', { query: { limit: '1', offset: '1' } });
     expect(ppage.items).toEqual([]);
+    // D-285: the search (the ISRC, the title, the pseudonym) and the document filter of P16
+    expect((await call('get', '/participations', { query: { q: I1.slice(2, 9) } })).total).toBe(1);
+    expect((await call('get', '/participations', { query: { q: a2.pseudonym.toUpperCase() } })).total).toBe(1);
+    expect((await call('get', '/participations', { query: { q: 'no such participation' } })).total).toBe(0);
+    const partDoc = plist.items[0]?.documentStatus === 'approved' ? 'approved' : plist.items[0]?.documentStatus === 'missing' ? 'none' : 'unconfirmed';
+    expect((await call('get', '/participations', { query: { document: partDoc } })).total).toBe(1);
+    expect((await call('get', '/participations', { query: { document: partDoc === 'approved' ? 'none' : 'approved' } })).total).toBe(0);
     await call('post', '/participations/:id/close', {
       params: { id: part.id },
       body: { validTo: '2026-09-01' },

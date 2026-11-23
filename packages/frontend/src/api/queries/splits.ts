@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { z } from 'zod';
-import type { listQuery } from '@erp/shared/api-schemas';
+import type { listQuery, participationsQuery } from '@erp/shared/api-schemas';
 import * as api from '../client';
 import { labelQuery } from '../../lib/label';
 
@@ -57,7 +57,8 @@ export const splitQueries = {
     }),
   page: (query: QueryPage) =>
     queryOptions({ queryKey: ['splits', 'page', query] as const, queryFn: () => api.splits.list(query) }),
-  participationsPage: (query: QueryPage) =>
+  /** D-285: one page of P16, asked by the data source of the grid through `fetchQuery`. */
+  participationsPage: (query: z.input<typeof participationsQuery>) =>
     queryOptions({
       queryKey: ['splits', 'participationsPage', query] as const,
       queryFn: () => api.participations.list(query),

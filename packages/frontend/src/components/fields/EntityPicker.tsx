@@ -33,10 +33,15 @@ export function EntityPicker(props: {
     return () => clearTimeout(timer);
   }, [text]);
 
-  const enabled = debounced.length >= MIN_CHARS;
+  // the chosen item (D-285): its text stands in the field, which is not a query, and it stays in the list, else the
+  // combo box finds the chosen key gone from the collection and clears the choice
+  const [chosen, setChosen] = useState<PickerItem | null>(null);
+  const showsChosen = chosen !== null && chosen.id === props.value && text === chosen.label;
+  const enabled = !showsChosen && debounced.length >= MIN_CHARS && debounced !== chosen?.label.trim();
   const result = useQuery({ ...searchQueries.query(debounced, [props.kind]), enabled });
   const all = pickItems(props.kind, result.data);
-  const items = enabled ? all.filter((i) => props.accept?.(i) ?? true).slice(0, PICKER_LIMIT) : [];
+  const found = enabled ? all.filter((i) => props.accept?.(i) ?? true).slice(0, PICKER_LIMIT) : [];
+  const items = chosen && chosen.id === props.value && !found.some((i) => i.id === chosen.id) ? [chosen, ...found] : found;
 
   return (
     <ComboBox
@@ -50,6 +55,12 @@ export function EntityPicker(props: {
       onSelectionChange={(key) => {
         if (key === null) return props.onChange(null, '');
         const item = items.find((i) => i.id === String(key));
+        // the field shows what was chosen (D-285): with a controlled `inputValue` the combo box does not always put the
+        // text of the chosen item back, and the typed fragment stayed in the field as if nothing was picked
+        if (item) {
+          setChosen(item);
+          setText(item.label);
+        }
         props.onChange(String(key), item?.label ?? '');
       }}
       menuTrigger="input"
@@ -76,7 +87,16 @@ export function EntityPicker(props: {
   );
 }
 
-function pickItems(kind: PickerKind, data: SearchResult | undefined): PickerItem[] {
+/**
+ * The options of the list, one per id (D-285): the search answers a track once per catalog row (one per release), and a
+ * repeated key breaks the list box (React Aria throws «Duplicate key», the page goes blank), so the first one wins.
+ */
+export function pickItems(kind: PickerKind, data: SearchResult | undefined): PickerItem[] {
+  const seen = new Set<string>();
+  return rawItems(kind, data).filter((i) => !seen.has(i.id) && seen.add(i.id));
+}
+
+function rawItems(kind: PickerKind, data: SearchResult | undefined): PickerItem[] {
   if (!data) return [];
   switch (kind) {
     case 'owners':

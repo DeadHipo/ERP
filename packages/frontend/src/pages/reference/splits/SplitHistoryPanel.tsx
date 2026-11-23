@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { SplitListItem } from '@erp/shared/api-responses';
+import type { ParticipationListItem, SplitListItem } from '@erp/shared/api-responses';
 import { splitQueries } from '../../../api/queries/splits';
 import { useTracks } from '../../../api/queries/tracks';
 import { ALL_ITEMS } from '../../../nav';
@@ -12,7 +12,7 @@ import { EntityPanel } from '../../../components/preview/EntityPanel';
 import { displayTitle } from '../../../lib/track-title';
 import { fmt, ru } from '../../../i18n/ru';
 import { ConfirmSplitDialog } from '../../work/actions/dialogs';
-import { CreateParticipationDialog } from '../../catalog/track/ParticipationDialogs';
+import { CloseParticipationDialog, CreateParticipationDialog } from '../../catalog/track/ParticipationDialogs';
 import { DocumentCell, period } from '../shared';
 import { AssumeDialog } from './AssumeDialog';
 import { IsrcActionDialog, WithSplits } from './IsrcDialogs';
@@ -53,6 +53,7 @@ type Dialog =
   | { kind: 'participation' }
   | { kind: 'confirm'; split: SplitListItem }
   | { kind: 'assume'; split: SplitListItem }
+  | { kind: 'close'; part: ParticipationListItem }
   | null;
 
 /**
@@ -61,11 +62,13 @@ type Dialog =
  * rows with the MC chip and the row documents, the label share, the origin) and every participation on the ISRC
  * (`GET /participations?isrc=`). `mine` (P12) puts the rows of the pseudonym in bold and mutes the versions without
  * it. `actions` adds the rule actions of the ISRC (change from a date, buyout, a participation) and of a version
- * without a document (confirm with a document, take as an assumption).
+ * without a document (confirm with a document, take as an assumption) and the closing of a participation in force (D-285).
  */
 export function SplitHistoryPanel(props: {
   isrc: string;
   mine?: ReadonlySet<string>;
+  /** D-285 (P16): the participation of the row, in bold and marked `data-focus`. */
+  focus?: string;
   upcs?: readonly string[];
   actions?: boolean;
   onClose: () => void;
@@ -242,14 +245,28 @@ export function SplitHistoryPanel(props: {
                   <li
                     key={x.id}
                     data-testid={`history-participation-${x.id}`}
-                    className={`rounded-lg border border-border p-2.5 ${mine?.has(x.artistId) ? 'font-medium' : ''}`}
+                    data-focus={props.focus === x.id ? 'true' : undefined}
+                    className={`rounded-lg border p-2.5 ${props.focus === x.id ? 'border-accent/60' : 'border-border'} ${mine?.has(x.artistId) || props.focus === x.id ? 'font-medium' : ''}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-1">
                         <ParticipationMark />
                         <EntityLink kind="artist" id={x.artistId} label={x.pseudonym} /> {x.percent} %
                       </span>
-                      <DocumentCell id={x.documentId} status={x.documentStatus} />
+                      <span className="flex flex-wrap items-center gap-2">
+                        <DocumentCell id={x.documentId} status={x.documentStatus} />
+                        {/* D-285: a participation is closed here (P16 and P15 both) */}
+                        {props.actions && (x.validTo === null || x.validTo > date) ? (
+                          <ActionButton
+                            name={`close-participation-${x.id}`}
+                            op="POST /participations/:id/close"
+                            variant="secondary"
+                            onPress={() => setDialog({ kind: 'close', part: x })}
+                          >
+                            {ru.reference.participations.close}
+                          </ActionButton>
+                        ) : null}
+                      </span>
                     </div>
                     <div className="text-xs font-normal text-muted">
                       {r.bases[x.base]} · {ru.signalsPage.funded[x.fundedFrom]}
@@ -282,6 +299,7 @@ export function SplitHistoryPanel(props: {
           {(all) => <CreateParticipationDialog isrc={isrc} splits={all} onClose={close} />}
         </WithSplits>
       ) : null}
+      {dialog?.kind === 'close' ? <CloseParticipationDialog part={dialog.part} onClose={close} /> : null}
       {dialog?.kind === 'confirm' ? (
         <ConfirmSplitDialog splitId={dialog.split.id} isrc={isrc} onClose={close} />
       ) : null}

@@ -65,7 +65,7 @@ export function CreateForIsrc({ what, onClose }: { what: 'split' | 'participatio
       isOpen
       onOpenChange={(o) => (o ? null : onClose())}
       title={t.createPick}
-      subtitle={t.createPickSubtitle}
+      subtitle={what === 'split' ? t.createPickSubtitle : t.createPickSubtitleParticipation}
       footer={
         <ActionButton name="create-pick-next" write={false} isDisabled={!isrc} onPress={() => setGo(true)}>
           {t.next2}

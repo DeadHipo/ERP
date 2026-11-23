@@ -333,7 +333,8 @@ export const splits = {
 };
 
 export const participations = {
-  list: (query: z.input<typeof S.listQuery> = {}) =>
+  /** D-285: with the search `q` and the document filter of P16. */
+  list: (query: z.input<typeof S.participationsQuery> = {}) =>
     call('GET', '/participations', { query, schema: R.participationListSchema }),
   create: (body: z.input<typeof S.createParticipationBody>) =>
     call('POST', '/participations', { body, schema: R.participationSchema }),
