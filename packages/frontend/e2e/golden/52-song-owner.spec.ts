@@ -11,8 +11,8 @@ const W2 = ownerName('W2', 18, 1);
 
 test('S18 the owner of a song: set on «Треки», the money follows, then taken away', async ({ page }) => {
   // the row of the song (its centre part holds the title); the actions sit in the part pinned right, same row-id
-  const row = () => page.locator('.ag-center-cols-container [row-id]').filter({ hasText: 'T-A-181' });
-  const ownerButton = async () => page.locator(`.ag-pinned-right-cols-container [row-id="${await row().getAttribute('row-id')}"]`).getByTestId('action-song-owner');
+  const row = () => page.locator('[row-id]').filter({ hasText: 'T-A-181' });
+  const ownerButton = async () => page.locator(`[row-id="${await row().getAttribute('row-id')}"]`).getByTestId('action-song-owner');
   await openAs(page, '/publishing-v2?tab=tracks&label=');
   await page.getByTestId('field-song-search').fill('T-A-181');
   await expect(row()).toHaveCount(1);
