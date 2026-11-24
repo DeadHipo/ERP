@@ -1,9 +1,12 @@
 /**
  * The only place that formats money (R1). The API sends exact decimal strings; Intl.NumberFormat (ES2023, number
  * format v3) accepts such a string and rounds it as a decimal, so no float is ever involved.
- * Examples: '4.165' -> '4,17', '999.995' -> '1 000,00', '-0.004' -> '0,00' (no sign), '-21.25' -> '-21,25'.
+ * US dollars in the US form (D-286): '4.165' -> '$4.17', '999.995' -> '$1,000.00', '-0.004' -> '$0.00' (no sign),
+ * '-21.25' -> '-$21.25'.
  */
-const formatter = new Intl.NumberFormat('ru-RU', {
+const formatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
   roundingMode: 'halfExpand',

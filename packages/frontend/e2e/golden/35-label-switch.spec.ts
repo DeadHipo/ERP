@@ -89,13 +89,13 @@ test('S38 the payout under 0to8 pays the book (10.00) and carries the label; aft
   await page.getByTestId('action-pay').click();
   const dialog = page.getByTestId('confirm-dialog');
   await expect(dialog).toContainText('Лейбл: 0to8');
-  await expect(dialog).toContainText('К выплате: 10,00 (будет отправлено 1000 центов)');
+  await expect(dialog).toContainText('К выплате: $10.00 (будет отправлено 1000 центов)');
   const paid = page.waitForResponse((r) => r.url().includes(`/owners/${ownerId}/payouts`) && r.request().method() === 'POST');
   await dialog.getByTestId('confirm-dialog-ok').click();
   const body = (await (await paid).json()) as { id: string; amountCents: number; labelId: string };
   expect([body.amountCents, body.labelId]).toEqual([1000, k.labels['0to8']]);
   payoutId = body.id;
-  await toastOk(page, 'Выплачено: 10,00');
+  await toastOk(page, 'Выплачено: $10.00');
   // without a label the API refuses a payout
   const noLabel = await apiPost(request, `/owners/${ownerId}/payouts`, {});
   expect([noLabel.status, noLabel.code]).toEqual([400, 'label_required']);

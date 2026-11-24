@@ -66,7 +66,7 @@ test('S49 a buyout 15 (counted by its proof: buyouts 15, payable stays 20) and a
   await tab(page, 'operations');
   buyout = await createOwnerOperation(page, 'выкуп', '15', 'dummy://e2e-buyout-491.pdf', [
     'Вид: выкуп',
-    'Сумма: 15,00',
+    'Сумма: $15.00',
     `Владелец: ${ownerName('A', 24, 1)}`,
     'Область книги: мастер',
   ]);
@@ -85,7 +85,7 @@ test('S49 a buyout 15 (counted by its proof: buyouts 15, payable stays 20) and a
     'корректировка',
     '5',
     'dummy://e2e-adjustment-491.pdf',
-    ['Вид: корректировка', 'Сумма: -5,00'],
+    ['Вид: корректировка', 'Сумма: -$5.00'],
     'в пользу владельца (увеличивает к выплате)',
   );
   await expect(row(page, adjustment).locator('[data-col="kind"]')).toHaveAttribute('data-kind', 'adjustment');
@@ -126,7 +126,7 @@ test('S50 forgive the seeded advance of S22/2: 20 is refused (unrecouped 10), 4 
   await expect(doc.getByTestId('document-ready')).toBeVisible();
   await dialog.getByTestId('field-forgive-comment').fill('e2e: the label forgives part of the advance');
   await dialog.getByTestId('action-forgive-submit').click();
-  await expect(page.getByTestId('confirm-dialog')).toContainText('Прощается: 20,00 с 2026-05-01');
+  await expect(page.getByTestId('confirm-dialog')).toContainText('Прощается: $20.00 с 2026-05-01');
   await confirm(page);
   await expect(page.locator('[data-testid="toast"][data-code="forgiveness_exceeds"]').first()).toBeVisible();
   // the dialog stays: the amount is corrected
@@ -140,7 +140,7 @@ test('S50 forgive the seeded advance of S22/2: 20 is refused (unrecouped 10), 4 
   await confirm(page);
   const op = (await (await forgiven).json()) as { id: string; kind: string; amountCents: number };
   expect([op.kind, op.amountCents]).toEqual(['forgiveness', 400]);
-  await toastOk(page, 'Аванс прощён: 4,00');
+  await toastOk(page, 'Аванс прощён: $4.00');
   await expect(row(page, op.id).locator('[data-col="kind"]')).toHaveAttribute('data-kind', 'forgiveness');
   // the balance: forgiven 4, the position waits for 6; payable does not move
   await openAs(page, `/owners/${ownerId}?tab=balance&label=${labelOf('0to8')}`);

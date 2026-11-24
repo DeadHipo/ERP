@@ -44,10 +44,10 @@ test('S22/1 before: earned 15, recouped 10, remaining 0, payable 5; Pay → the 
   await page.getByTestId('action-pay').click();
   const dialog = page.getByTestId('confirm-dialog');
   await expect(dialog).toContainText('Лейбл: 0to8');
-  await expect(dialog).toContainText('Область: мастер; к выплате в области 5,00'); // D-173: master by default
-  await expect(dialog).toContainText('К выплате: 5,00 (будет отправлено 500 центов)');
-  await expect(dialog).toContainText('Заработано 15,00 − удержано 10,00 − выплачено 0,00');
-  await expect(dialog).toContainText('P-221: заработано 15,00, удержано 10,00');
+  await expect(dialog).toContainText('Область: мастер; к выплате в области $5.00'); // D-173: master by default
+  await expect(dialog).toContainText('К выплате: $5.00 (будет отправлено 500 центов)');
+  await expect(dialog).toContainText('Заработано $15.00 − удержано $10.00 − выплачено $0.00');
+  await expect(dialog).toContainText('P-221: заработано $15.00, удержано $10.00');
   await expect(dialog).toContainText('снимок будет сохранён');
   await expect(dialog).toContainText('e2e-operator');
   let posts = 0;
@@ -60,7 +60,7 @@ test('S22/1 before: earned 15, recouped 10, remaining 0, payable 5; Pay → the 
   const body = (await (await paid).json()) as { id: string; amountCents: number; deferred: boolean; labelId: string };
   expect([body.amountCents, body.deferred, body.labelId]).toEqual([500, true, labelOf('0to8')]);
   payoutId = body.id;
-  await toastOk(page, 'Выплачено: 5,00');
+  await toastOk(page, 'Выплачено: $5.00');
   expect(posts).toBe(1);
   // after: an unproved payout is not counted; it blocks the next one
   await settled(page);
@@ -215,11 +215,11 @@ test('S31/1 under 0to8 the Pay dialog: master 50,00 by default, the whole book 8
   await page.getByTestId('action-pay').click();
   const dialog = page.getByTestId('confirm-dialog');
   await expect(dialog).toContainText('Лейбл: 0to8');
-  await expect(dialog).toContainText('К выплате: 50,00 (будет отправлено 5000 центов)');
+  await expect(dialog).toContainText('К выплате: $50.00 (будет отправлено 5000 центов)');
   await expect(page.getByTestId('balance-area-master').locator('[data-col="payable"]').getByTestId('money')).toHaveAttribute('title', '50');
   await choose(page, 'pay-area', 'мастер и паблишинг');
-  await expect(dialog).toContainText('К выплате: 80,00 (будет отправлено 8000 центов)');
-  await expect(dialog).toContainText('Заработано 80,00 − удержано 0,00 − выплачено 0,00');
+  await expect(dialog).toContainText('К выплате: $80.00 (будет отправлено 8000 центов)');
+  await expect(dialog).toContainText('Заработано $80.00 − удержано $0.00 − выплачено $0.00');
   await page.getByTestId('confirm-dialog-cancel').click();
   await expect(dialog).toHaveCount(0);
 });
@@ -237,13 +237,13 @@ test('S18 W1 (publishing only) under 0to8: master has nothing to pay; the area �
   await expect(dialog.getByTestId('confirm-dialog-blocked')).toContainText('нечего выплачивать');
   await expect(dialog.getByTestId('confirm-dialog-ok')).toBeDisabled();
   await choose(page, 'pay-area', 'паблишинг');
-  await expect(dialog).toContainText('К выплате: 50,00 (будет отправлено 5000 центов)');
+  await expect(dialog).toContainText('К выплате: $50.00 (будет отправлено 5000 центов)');
   await expect(dialog.getByTestId('confirm-dialog-blocked')).toHaveCount(0);
   const paid = page.waitForResponse((r) => r.url().endsWith(`/owners/${ownerId}/payouts`) && r.request().method() === 'POST');
   await dialog.getByTestId('confirm-dialog-ok').click();
   const body = (await (await paid).json()) as { id: string; amountCents: number; labelId: string };
   expect([body.amountCents, body.labelId]).toEqual([5000, labelOf('0to8')]);
-  await toastOk(page, 'Выплачено: 50,00');
+  await toastOk(page, 'Выплачено: $50.00');
   const proof = await apiPost(request, `/settlements/operations/${body.id}/proof`, { fileRef: 'dummy://e2e-proof-181.pdf' });
   expect(proof.status).toBe(200);
   await openOwner(page, ownerId);

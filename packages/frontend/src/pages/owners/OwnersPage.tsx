@@ -188,7 +188,7 @@ const money = (colId: MoneyCol, headerName: string, sortable: boolean): ColDef<O
   headerName,
   filter: false,
   sortable,
-  // Wide enough for the largest amounts (e.g. «1 114 884,25»): money is never cut with an ellipsis (stage 4 walk F9).
+  // Wide enough for the largest amounts (e.g. «$1,114,884.25»): money is never cut with an ellipsis (stage 4 walk F9).
   minWidth: 150,
   headerTooltip: headerName,
   wrapHeaderText: true,

@@ -81,7 +81,7 @@ test('P14 the S32 document before its approval: what it confirms and the 5 waiti
   await expect(page.getByTestId('document-header').getByTestId('chip-approved')).toHaveCount(0);
   await expect(page.getByTestId('waiting-amount').getByTestId('money')).toHaveAttribute('title', '5');
   await page.getByTestId('action-approve').click();
-  await expect(page.getByTestId('confirm-dialog')).toContainText('ждёт этого документа: 5,00');
+  await expect(page.getByTestId('confirm-dialog')).toContainText('ждёт этого документа: $5.00');
   await page.getByTestId('confirm-dialog-cancel').click();
   // the approval itself belongs to 20-queue (S32)
 });

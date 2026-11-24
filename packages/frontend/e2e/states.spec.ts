@@ -84,7 +84,7 @@ test('SS5: after an action the money refetch is delayed -> old numbers stay with
   await setOperator(page, 'e2e-operator');
   const money = page.getByTestId('ss5-rows').getByTestId('money');
   await expect(money).toHaveAttribute('title', '100.005');
-  expect(norm(await money.textContent())).toBe('100,01');
+  expect(norm(await money.textContent())).toBe('$100.01');
   await expect(page.getByTestId('stale-badge')).toBeHidden();
 
   await page.getByTestId('action-refresh').click();
@@ -94,7 +94,7 @@ test('SS5: after an action the money refetch is delayed -> old numbers stay with
   await expect(page.getByTestId('recalc-indicator')).toBeVisible();
 
   await expect(money).toHaveAttribute('title', '200.5');
-  expect(norm(await money.textContent())).toBe('200,50');
+  expect(norm(await money.textContent())).toBe('$200.50');
   await expect(page.getByTestId('stale-badge')).toBeHidden();
 });
 
@@ -103,7 +103,7 @@ test('SS6: 26,000 rows are paged on the client and a row of page 3 is addressabl
   await expect(page.locator('[row-id="T00001"]')).toBeVisible();
   const first = page.locator('[row-id="T00001"]').getByTestId('money');
   await expect(first).toHaveAttribute('title', '1.016');
-  expect(norm(await first.textContent())).toBe('1,02');
+  expect(norm(await first.textContent())).toBe('$1.02');
   await expect(page.locator('[row-id="T00101"]')).toHaveCount(0);
 
   const next = page.getByRole('button', { name: 'Следующая страница' });

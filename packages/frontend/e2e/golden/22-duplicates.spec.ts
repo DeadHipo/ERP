@@ -65,7 +65,7 @@ test('S30 create the split DUP-301 50 % from the candidate: the candidate goes, 
   await expect(dialog).toContainText(i);
   await dialog.getByTestId('field-split-percent-0').fill('50');
   await dialog.getByTestId('field-split-from').fill('2020-01-01');
-  await newDocument(page, 'dummy://e2e-appendix-301.pdf', '0,00');
+  await newDocument(page, 'dummy://e2e-appendix-301.pdf', '$0.00');
   await dialog.getByTestId('action-split-submit').click();
   await toastOk(page, 'Сплит создан');
   await settled(page);

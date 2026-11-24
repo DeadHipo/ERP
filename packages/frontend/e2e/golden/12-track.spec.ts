@@ -84,13 +84,13 @@ test('G03a and G34: the text is rounded half-up to cents, the exact string stays
   await openTrack(page, isrc(2, 2, 1));
   const d = await expand(page, account(2, 2), upc(2, 2, 1));
   const a = d.getByTestId('allocations').locator('[data-pseudonym="A-022"]');
-  expect(norm(await cell(a, 'amount').textContent())).toBe('33,33');
-  expect(norm(await cell(d.getByTestId('allocations').locator('[data-pseudonym="B-022"]'), 'amount').textContent())).toBe('16,67');
+  expect(norm(await cell(a, 'amount').textContent())).toBe('$33.33');
+  expect(norm(await cell(d.getByTestId('allocations').locator('[data-pseudonym="B-022"]'), 'amount').textContent())).toBe('$16.67');
   await openTrack(page, isrc(9, 1, 1));
   const d9 = await expand(page, account(9, 1), upc(9, 1, 1));
   const b = cell(d9.getByTestId('allocations').locator('[data-pseudonym="B-091"]'), 'amount');
   await expect(b).toHaveAttribute('title', '12.266666666667');
-  expect(norm(await b.textContent())).toBe('12,27');
+  expect(norm(await b.textContent())).toBe('$12.27');
 });
 
 // D-232: «G15 negative unit» removed with the sublabel rule
@@ -128,7 +128,7 @@ test('G45, G46, G47: two months each', async ({ page }) => {
     const m1 = d.getByTestId('allocations').locator('[data-pseudonym="M1-042"]');
     await expect(m1).toHaveCount(2);
     for (const n of [0, 1]) await expect(cell(m1.nth(n), 'amount')).toHaveAttribute('title', '4.165');
-    expect(norm(await cell(m1.nth(0), 'amount').textContent())).toBe('4,17');
+    expect(norm(await cell(m1.nth(0), 'amount').textContent())).toBe('$4.17');
     await expect(cell(d.getByTestId('allocations').locator('[data-pseudonym="A-042"]'), 'amount')).toHaveAttribute('title', '16.67');
   }
   await openTrack(page, isrc(4, 3, 1));

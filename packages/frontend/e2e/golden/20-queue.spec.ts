@@ -83,7 +83,7 @@ test('S12 split_unconfirmed → create and approve a document, confirm the split
   await expectAmount(page, 'split', splitId, '50');
   await expect(group(page, 'split', splitId)).toContainText('2026-03 – 2026-03');
   await group(page, 'split', splitId).getByTestId('action-confirm-split').click();
-  const docId = await newDocument(page, 'dummy://e2e-appendix-121.pdf', '0,00');
+  const docId = await newDocument(page, 'dummy://e2e-appendix-121.pdf', '$0.00');
   await page.getByTestId('form-dialog').getByTestId('action-submit').click();
   await expect(page.getByTestId('confirm-dialog')).toContainText(i);
   await confirm(page);
@@ -147,7 +147,7 @@ test('S32 rule_unconfirmed → approve the rule document', async ({ page, reques
   await openReason(page, 'rule_unconfirmed');
   await expectAmount(page, 'participation', id, '5');
   await group(page, 'participation', id).getByTestId('action-approve').click();
-  await expect(page.getByTestId('confirm-dialog')).toContainText('ждёт этого документа: 5,00');
+  await expect(page.getByTestId('confirm-dialog')).toContainText('ждёт этого документа: $5.00');
   await expect(page.getByTestId('confirm-dialog')).toContainText('участий 1');
   await confirm(page);
   await toastOk(page, 'Документ утверждён');

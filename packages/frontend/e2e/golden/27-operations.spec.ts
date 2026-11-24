@@ -84,7 +84,7 @@ test('S31/1 (i) advance 40, scope publishing: unproved → payable 80, pending a
   const adv = await createOperation(
     page,
     { amount: '40', date: '2026-01-01', scope: 'паблишинг', file: 'dummy://e2e-advance-311.pdf' },
-    ['Вид: аванс', 'Сумма: 40,00', 'Псевдоним: A-311', 'Область: паблишинг', 'Основание:'],
+    ['Вид: аванс', 'Сумма: $40.00', 'Псевдоним: A-311', 'Область: паблишинг', 'Основание:'],
   );
   advance1 = adv;
   await expect(row(page, adv).locator('[data-col="kind"]')).toContainText('аванс');
@@ -208,7 +208,7 @@ test('S31/4 deduction 10 → recouped 10, payable 40; credit −5 → credits 5,
   deduction = await createOperation(
     page,
     { kind: 'удержание', amount: '10', date: '2026-03-01', file: 'dummy://e2e-adjustment-314a.pdf' },
-    ['Вид: удержание', 'Сумма: 10,00', 'Область: без области'],
+    ['Вид: удержание', 'Сумма: $10.00', 'Область: без области'],
   );
   deductionBody = lastBody;
   await expect(row(page, deduction).locator('[data-col="kind"]')).toContainText('удержание');
@@ -218,7 +218,7 @@ test('S31/4 deduction 10 → recouped 10, payable 40; credit −5 → credits 5,
   const credit = await createOperation(
     page,
     { kind: 'зачисление', amount: '5', date: '2026-03-01', file: 'dummy://e2e-adjustment-314b.pdf' },
-    ['Сумма: -5,00'],
+    ['Сумма: -$5.00'],
   );
   creditBody = lastBody;
   await expect(row(page, credit).locator('[data-col="kind"]')).toContainText('зачисление');
@@ -233,7 +233,7 @@ test('S31/4 deactivate the deduction («необратимо») → recouped 0, 
   await page.getByTestId('field-deactivate-reason').fill('e2e: entered by mistake');
   await page.getByTestId('form-dialog').getByTestId('action-deactivate-submit').click();
   await expect(page.getByTestId('confirm-dialog')).toContainText('необратимо');
-  await expect(page.getByTestId('confirm-dialog')).toContainText('удержание 10,00 от 2026-03-01');
+  await expect(page.getByTestId('confirm-dialog')).toContainText('удержание $10.00 от 2026-03-01');
   await confirm(page);
   await toastOk(page, 'Операция отменена');
   await expect(row(page, deduction).locator('[data-col="active"]')).toHaveAttribute('data-value', 'false');
@@ -256,7 +256,7 @@ test('S31/4 pay 55 (5500 cents) and attach the proof → paid 55, payable 0', as
   const paid = page.waitForResponse((r) => r.url().endsWith(`/owners/${ownerId}/payouts`) && r.request().method() === 'POST');
   await confirm(page);
   payout = ((await (await paid).json()) as { id: string }).id;
-  await toastOk(page, 'Выплачено: 55,00');
+  await toastOk(page, 'Выплачено: $55.00');
   await tab(page, 'operations');
   await attachProof(page, payout, 'dummy://e2e-proof-314.pdf');
   // the snapshot stored with the button payout
@@ -276,13 +276,13 @@ test('S31/4 return the payout («необратимо») → a return of -55.00,
   await page.getByTestId('field-return-comment').fill('e2e: the transfer came back');
   const date = await page.getByTestId('field-return-date').inputValue();
   await page.getByTestId('form-dialog').getByTestId('action-return-submit').click();
-  await expect(page.getByTestId('confirm-dialog')).toContainText('Возврат выплаты 55,00');
+  await expect(page.getByTestId('confirm-dialog')).toContainText('Возврат выплаты $55.00');
   await expect(page.getByTestId('confirm-dialog')).toContainText('необратимо');
   const returned = page.waitForResponse((r) => r.url().endsWith(`/operations/${payout}/return`));
   await confirm(page);
   const ret = (await (await returned).json()) as { id: string; amountCents: number; meaning: string; date: string };
   expect([ret.amountCents, ret.meaning, ret.date]).toEqual([-5500, 'return', date]);
-  await toastOk(page, 'Возврат записан: -55,00');
+  await toastOk(page, 'Возврат записан: -$55.00');
   await expect(row(page, ret.id).locator('[data-col="amount"]').getByTestId('money')).toHaveAttribute('title', '-55.00');
   await expect(row(page, ret.id).locator('[data-col="kind"]')).toContainText('возврат');
   await tab(page, 'balance');

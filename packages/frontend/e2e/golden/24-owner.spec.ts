@@ -128,7 +128,7 @@ test('Документы и договоры: a contract with a new approved doc
   await dialog.getByTestId('action-document-create').click();
   const docId = ((await (await created).json()) as { id: string }).id;
   await dialog.getByTestId('action-document-approve').click();
-  await expect(page.getByTestId('confirm-dialog')).toContainText('ждёт этого документа: 0,00');
+  await expect(page.getByTestId('confirm-dialog')).toContainText('ждёт этого документа: $0.00');
   await page.getByTestId('confirm-dialog').getByTestId('confirm-dialog-ok').click();
   await expect(dialog.getByTestId('document-ready')).toBeVisible();
   await dialog.getByTestId('action-contract-submit').click();
