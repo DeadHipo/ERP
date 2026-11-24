@@ -1,5 +1,5 @@
 /** Stage 4.4 to 4.6 steps: echo8, main (history of payments), terms. */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Decimal } from '../../src/shared/money';
 import { normalizeName, normalizeUpc } from '../../src/shared/identifiers';
@@ -146,9 +146,17 @@ export async function stepMain(ctx: Ctx) {
     return null;
   };
 
+  const overridesPath = join(LOAD_DIR, 'main', 'nick_overrides.json');
+  const nickOverrides: Record<string, { artistId: string }> = existsSync(overridesPath) ? (JSON.parse(readFileSync(overridesPath, 'utf8')) as Record<string, { artistId: string }>) : {};
   // ---- holders: matched nicknames carry owner and artist; unmatched ones get a person owner with one pseudonym
   const holders = new Map<string, { ownerId: string; artistId: string } | null>();
   const holderOf = async (r: CashRow, create: boolean): Promise<{ ownerId: string; artistId: string } | null> => {
+    // D-295: the reconciliation's decision «this nickname is this pseudonym» (`main/nick_overrides.json`) comes first
+    const forced = nickOverrides[r.nickname];
+    if (forced) {
+      const a = ctx.knownArtist(forced.artistId);
+      return a?.ownerId ? { ownerId: a.ownerId, artistId: a.id } : null;
+    }
     if (r.nicknameStatus === 'ambiguous') {
       const x = ctx.resolveArtist({ pseudonym: r.nickname });
       const a = x.status === 'ok' ? ctx.knownArtist(x.id) : undefined;
@@ -161,7 +169,9 @@ export async function stepMain(ctx: Ctx) {
       return ownerId ? { ownerId, artistId: a.id } : null;
     }
     if (holders.has(r.nickname)) return holders.get(r.nickname) ?? null;
-    if (!create) return null;
+    // D-295: `MVP_NO_NEW_NICKS=1` never makes an owner and a pseudonym for a nickname the registry does not know:
+    // its rows are skipped and listed (the owner's decision of 2026-11-24)
+    if (!create || process.env.MVP_NO_NEW_NICKS === '1') return null;
     const h = await ctx.ownerWithPseudonym(r.nickname, 'person', 'mvp:main');
     holders.set(r.nickname, h);
     // counts every holder nickname resolved to its owner (found or created); the creations are `owners_created`

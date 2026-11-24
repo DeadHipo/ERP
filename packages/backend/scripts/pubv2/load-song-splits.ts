@@ -4,7 +4,7 @@
  * reports by its normal form (accents and a known broken encoding repaired); consecutive quarters with the same rows
  * are one version from the report month of the first of them. Written through the facade, all or nothing.
  *
- *   npx tsx packages/backend/scripts/pubv2/load-song-splits.ts <alloc.json> [--apply] [--operator <login>] [--org <id>]
+ *   npx tsx packages/backend/scripts/pubv2/load-song-splits.ts <alloc.json> [--apply] [--operator <login>] [--overrides <nick_overrides.json>] [--org <id>]
  *
  * Dry run by default: everything is applied inside one transaction, the publishing per owner and pseudonym is
  * calculated before and after, the difference is printed and written to `data/mvp-load/song-splits/`, and the
@@ -30,7 +30,9 @@ const ORG = takeOrgArgument(args);
 const apply = args.includes('--apply');
 const operatorAt = args.indexOf('--operator');
 const operator = operatorAt >= 0 ? (args[operatorAt + 1] as string) : 'loader';
-const file = args.find((a, i) => !a.startsWith('--') && (operatorAt < 0 || i !== operatorAt + 1));
+const overridesAt = args.indexOf('--overrides');
+const overrides: Record<string, { artistId: string }> = overridesAt >= 0 ? (JSON.parse(readFileSync(resolve(args[overridesAt + 1] as string), 'utf8')) as Record<string, { artistId: string }>) : {};
+const file = args.find((a, i) => !a.startsWith('--') && (operatorAt < 0 || i !== operatorAt + 1) && (overridesAt < 0 || i !== overridesAt + 1));
 if (!file) {
   console.error('usage: load-song-splits.ts <alloc.json> [--apply] [--operator <login>] [--org <id>]');
   process.exit(1);
@@ -74,7 +76,9 @@ try {
   const byPseudonym = new Map<string, Set<string>>();
   for (const a of index.values()) byPseudonym.set(normalizeName(a.pseudonym), (byPseudonym.get(normalizeName(a.pseudonym)) ?? new Set()).add(a.id));
   const artistOf = (pseudonym: string): { id: string } | { problem: string } => {
-    const ids = byPseudonym.get(normalizeName(pseudonym));
+    // D-295: «this name is this pseudonym» decided by the reconciliation with Main (`--overrides <json>`)
+    const forced = overrides[pseudonym];
+    const ids = forced ? new Set([index.get(forced.artistId)?.id ?? forced.artistId]) : byPseudonym.get(normalizeName(pseudonym));
     if (!ids) return { problem: `unknown pseudonym: ${pseudonym}` };
     if (ids.size > 1) return { problem: `ambiguous pseudonym: ${pseudonym}` };
     const a = index.get([...ids][0] as string);
