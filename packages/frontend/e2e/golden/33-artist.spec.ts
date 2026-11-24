@@ -33,6 +33,17 @@ test('S24/1 A: earned 50 of net 100, nothing recouped, charged or paid by pseudo
   await expect(track.getByRole('link')).toHaveAttribute('href', `/tracks/${isrc(24, 1, 1)}`);
   await expect(page.getByTestId('positions')).toContainText('нет');
   await expect(page.getByTestId('balance-ads')).toContainText('рекламы нет');
+  // D-289, D-290: no publishing on this pseudonym; the settlement adds up to the position, nothing was paid
+  await expect(page.getByTestId('balance-publishingEarned').getByTestId('money')).toHaveAttribute('title', '0');
+  const part = (name: string, col: string) => page.getByTestId(`settlement-${name}`).locator(`[data-col="${col}"]`).getByTestId('money');
+  await expect(part('earned', 'master')).toHaveAttribute('title', '50');
+  await expect(part('paid', 'total')).toHaveAttribute('title', '0');
+  // the owner's payout of 30 carries no pseudonym: it is shared to this position, not «paid by the pseudonym»
+  await expect(part('shared', 'total')).toHaveAttribute('title', '-30');
+  await expect(part('position', 'total')).toHaveAttribute('title', '20');
+  await page.getByRole('tab', { name: 'Выплаты' }).click();
+  await expect(page.getByTestId('payouts-total').getByTestId('money')).toHaveAttribute('title', '0');
+  await expect(page.getByTestId('payouts-empty').first()).toBeVisible();
 });
 
 test('S24/1 A: the tabs — the split row with its document, the contract, operations, history; the period narrows the per-period fields', async ({ page }) => {

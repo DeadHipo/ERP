@@ -386,6 +386,19 @@ describe('the money of a pseudonym from its reach (D-165)', () => {
     expect(a.tracks.map((t) => [t.isrc, t.net.toFixed(), t.amount.toFixed()])).toEqual([[I(1), '300', '135']]);
     expect(a.positions.map((p) => p.operationId)).toEqual([advance.id]);
     expect(a.ads.map((p) => [p.role, p.amount.toFixed()])).toEqual([['artist', '40']]);
+    // D-290: the settlement names the parts of the position; for every pseudonym the parts add up to the position
+    const sa = a.settlement.total;
+    expect([sa.earned, sa.recouped, sa.adsCharged, sa.position].map((x) => x.toFixed())).toEqual(['135', '30', '40', a.total.position.toFixed()]);
+    for (const letter of ['A', 'A2', 'B', 'R', 'P']) {
+      const m = await f.artistBalance(c.id(letter));
+      for (const part of [m.settlement.master, m.settlement.publishing, m.settlement.total])
+        expect(
+          part.earned.sub(part.recouped).sub(part.adsCharged).sub(part.paid).add(part.returns).add(part.credits).add(part.adjustments).sub(part.writtenOff).add(part.shared).toFixed(),
+          letter,
+        ).toBe(part.position.toFixed());
+      expect(m.settlement.master.position.add(m.settlement.publishing.position).toFixed(), letter).toBe(m.total.position.toFixed());
+      expect(m.paidByYear.reduce((x, y) => x.add(y.amount), a.total.paid.sub(a.total.paid)).toFixed(), letter).toBe(m.total.paid.toFixed());
+    }
     const a2 = await f.artistBalance(c.id('A2'));
     expect([a2.total.earned.toFixed(), a2.total.recouped.toFixed(), a2.total.adsCharged.toFixed(), a2.tracks.length]).toEqual(['16', '0', '0', 1]);
     const b = await f.artistBalance(c.id('B'));

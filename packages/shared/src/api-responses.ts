@@ -1571,6 +1571,20 @@ export const balanceSchema = z.object({
 export type Balance = z.infer<typeof balanceSchema>;
 
 /** `GET /artists/:id/balance` (P12, D-165): the money of one pseudonym, the artist row of its owner's balance with its parts. */
+/** D-290: the parts of the position of a pseudonym in one area, or in both together. */
+const positionPartsSchema = z.object({
+  earned: money.describe('Confirmed income that landed on the pseudonym (B): its master allocations or its publishing lines'),
+  recouped: money.describe('Of that income, the part taken by the recoupment of advances and deductions'),
+  adsCharged: money.describe('Advertising charged to the pseudonym'),
+  paid: money.describe('Payouts counted on the pseudonym: its own, and its part of an owner payout by the stored allocation'),
+  returns: money.describe('Returned payouts, back on the position'),
+  credits: money.describe('Credits to the pseudonym (for example ASCAP statements entered as operations)'),
+  adjustments: money.describe('Signed adjustments of the position'),
+  writtenOff: money.describe('Write-offs (publishing only)'),
+  shared: money.describe('The part of the owner\'s operations without a pseudonym shared to this position (a payout without an allocation), signed'),
+  position: money.describe('earned − recouped − adsCharged − paid + returns + credits + adjustments − writtenOff + shared: what the label owes the pseudonym; negative = the pseudonym owes'),
+});
+
 export const artistBalanceSchema = z.object({
   artist: artistSchema,
   owner: ownerSchema.nullable(),
@@ -1619,6 +1633,18 @@ export const artistBalanceSchema = z.object({
     .describe("The book of every label of the pseudonym (by name, '?' = without a label): Σ books = total (D-168)"),
   tracks: z.array(z.object({ isrc: z.string().describe(D.isrc), net: money.describe(D.net), amount: money, waiting: money.describe(D.waiting) })),
   publishing: balanceSchema.shape.publishing.describe('D-289: the publishing lines of the period that land on this pseudonym'),
+  settlement: z
+    .object({ master: positionPartsSchema, publishing: positionPartsSchema, total: positionPartsSchema })
+    .describe('D-290: the settlement with the pseudonym, all time: the parts of its position by area and together; total.position = total.position of the answer'),
+  paidByYear: z
+    .array(
+      z.object({
+        year: z.string().describe('The calendar year of the payout dates'),
+        count: z.number().int().describe('Counted payouts tied to the pseudonym in the year'),
+        amount: money.describe('Their sum, USD'),
+      }),
+    )
+    .describe('D-290: the counted payouts tied to this pseudonym by year, newest first'),
   positions: balanceSchema.shape.positions,
   ads: balanceSchema.shape.ads,
   pendingOperations: balanceSchema.shape.pendingOperations,

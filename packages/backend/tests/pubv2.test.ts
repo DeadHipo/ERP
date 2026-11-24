@@ -628,6 +628,9 @@ describe('the split of a song (D-287)', () => {
       ['2026-Q2', 'Song A', '100', '50', '50', 'B'],
     ]);
     expect(mine.total.earned.toString()).toBe('0');
+    // D-290: the settlement of the pseudonym: the publishing is its only part, nothing was paid
+    expect([mine.settlement.master.position, mine.settlement.publishing.earned, mine.settlement.publishing.position, mine.settlement.total.position, mine.total.position].map(String)).toEqual(['0', '50', '50', '50', '50']);
+    expect(mine.paidByYear).toEqual([]);
     const others = await f.artistBalance(second.id);
     expect([others.total.publishingEarned.toString(), others.publishing.length]).toEqual(['0', 0]);
     expect((await f.artistBalance(main.id, { from: '2026-07', to: '2026-09' })).publishing).toEqual([]);

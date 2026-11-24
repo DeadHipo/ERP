@@ -16,6 +16,8 @@ import { Fact, Section, SimpleTable, Td } from '../owners/components/Fact';
 
 const t = ru.money.artist.money;
 const b = ru.money.balance;
+/** The parts of the position in the order of the formula (D-290); the last row is the position itself. */
+const SETTLEMENT_ROWS = ['earned', 'credits', 'returns', 'adjustments', 'recouped', 'adsCharged', 'writtenOff', 'paid', 'shared', 'position'] as const;
 const pendingWhy = (why: string) => (Object.hasOwn(b.pendingWhy, why) ? b.pendingWhy[why] : undefined) ?? why;
 
 /**
@@ -66,6 +68,25 @@ export function ArtistBalanceTab(props: { balance: ArtistBalance }) {
           <p className="text-xs text-muted">{b.calculatedFor}</p>
         </Section>
       </div>
+      <Section title={t.settlement.title} testId="artist-settlement">
+        <SimpleTable head={[t.settlement.cols.part, t.settlement.cols.master, t.settlement.cols.publishing, t.settlement.cols.total]}>
+          {SETTLEMENT_ROWS.map((part) => (
+            <tr key={part} data-testid={`settlement-${part}`} className={part === 'position' ? 'font-semibold' : undefined}>
+              <Td>{t.settlement.rows[part]}</Td>
+              <Td col="master">
+                <Money value={m.settlement.master[part]} />
+              </Td>
+              <Td col="publishing">
+                <Money value={m.settlement.publishing[part]} />
+              </Td>
+              <Td col="total">
+                <Money value={m.settlement.total[part]} />
+              </Td>
+            </tr>
+          ))}
+        </SimpleTable>
+        <p className="mt-2 text-xs text-muted">{t.settlement.note}</p>
+      </Section>
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title={b.waitingByReason} testId="waiting-by-reason">
           {waiting.length === 0 ? (

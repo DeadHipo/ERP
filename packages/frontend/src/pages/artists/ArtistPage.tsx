@@ -14,7 +14,7 @@ import { AssignOwnerAction } from '../reference/artists/AssignOwnerAction';
 import { PeriodBar } from '../owners/components/PeriodBar';
 import { usePeriod } from '../work/OverviewPage';
 import { ArtistBalanceTab } from './ArtistBalanceTab';
-import { ArtistDocumentsTab, ArtistHistoryTab, ArtistOperationsTab, ArtistPublishingTab, ArtistRulesTab } from './tabs';
+import { ArtistDocumentsTab, ArtistHistoryTab, ArtistOperationsTab, ArtistPayoutsTab, ArtistPublishingTab, ArtistRulesTab } from './tabs';
 
 const t = ru.money.artist;
 
@@ -93,6 +93,15 @@ export function ArtistPage() {
                   content: (
                     <QueryView query={balance} money>
                       {(b) => <ArtistPublishingTab balance={b} />}
+                    </QueryView>
+                  ),
+                },
+                {
+                  id: 'payouts',
+                  label: t.tabs.payouts,
+                  content: (
+                    <QueryView query={balance} money>
+                      {(b) => <ArtistPayoutsTab balance={b} labelId={labelId} />}
                     </QueryView>
                   ),
                 },

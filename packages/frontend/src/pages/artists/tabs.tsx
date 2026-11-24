@@ -7,6 +7,7 @@ import { EntityLink } from '../../components/EntityLink';
 import { QueryView } from '../../components/PageState';
 import { StatusChip } from '../../components/StatusChip';
 import { formatDateTime } from '../../lib/datetime';
+import { formatCount } from '../../lib/money';
 import { fmt, ru } from '../../i18n/ru';
 import { OperationsGrid } from '../operations/OperationsGrid';
 import { ArtistTracks } from './ArtistTracks';
@@ -145,6 +146,44 @@ export function ArtistPublishingTab(props: { balance: ArtistBalance }) {
             ))}
           </SimpleTable>
         )}
+      </Section>
+    </div>
+  );
+}
+
+/**
+ * P12 Выплаты (D-290): what was paid on this pseudonym: the counted payouts by year (the backend's sums) and the
+ * payout operations tied to it, newest first.
+ */
+export function ArtistPayoutsTab(props: { balance: ArtistBalance; labelId?: string }) {
+  const m = props.balance;
+  const p = t.money.payouts;
+  const query = useQuery(settlementQueries.operations({ artistId: m.artistId, ...(props.labelId ? { label: props.labelId } : {}) }));
+  return (
+    <div className="flex flex-col gap-4" data-testid="payouts-tab">
+      <Section title={p.byYear} testId="artist-payouts-by-year">
+        <Fact testId="payouts-total" label={p.total} value={m.settlement.total.paid} strong />
+        {m.paidByYear.length === 0 ? (
+          <span className="text-sm text-muted" data-testid="payouts-empty">{p.empty}</span>
+        ) : (
+          <SimpleTable head={[p.year, p.count, p.amount]}>
+            {m.paidByYear.map((y) => (
+              <tr key={y.year} data-testid={`payouts-year-${y.year}`}>
+                <Td col="year">{y.year}</Td>
+                <Td col="count">{formatCount(y.count)}</Td>
+                <Td col="amount">
+                  <Money value={y.amount} />
+                </Td>
+              </tr>
+            ))}
+          </SimpleTable>
+        )}
+        <p className="mt-2 text-xs text-muted">{p.note}</p>
+      </Section>
+      <Section title={p.list}>
+        <QueryView query={query} isEmpty={(d) => d.filter((o) => o.kind === 'payout').length === 0} emptyMessage={p.empty}>
+          {(rows) => <OperationsGrid rows={rows.filter((o) => o.kind === 'payout')} showOwner={false} />}
+        </QueryView>
       </Section>
     </div>
   );

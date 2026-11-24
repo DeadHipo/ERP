@@ -353,6 +353,16 @@ interface PosAcc {
 }
 const newPos = (): PosAcc => ({ earned: ZERO, recouped: ZERO, adsCharged: ZERO, paid: ZERO, returns: ZERO, credits: ZERO, adjustments: ZERO, writtenOff: ZERO, shared: ZERO });
 const positionOf = (p: PosAcc) => payableOf(p).add(p.shared);
+/** D-290: the parts of the position of a pseudonym in one area (what `positionOf` adds up), and the position itself. */
+export type PositionParts = PosAcc & { position: Decimal };
+/**
+ * D-290: the parts behind the positions of the rows of `ownerBalance().artists`, by area, summed over the books of the
+ * answer. Kept beside the rows (not on them), so the owner's answer stays what it was.
+ */
+const positionPartsOfRow = new WeakMap<ArtistBalance, Record<Area, PosAcc>>();
+const addPos = (into: PosAcc, x: PosAcc) => {
+  for (const k of Object.keys(into) as (keyof PosAcc)[]) into[k] = into[k].add(x[k]);
+};
 const newPosByArea = (): Record<Area, PosAcc> => ({ master: newPos(), publishing: newPos() });
 /** The key of the owner's own position among the pseudonyms (D-181): a payout allocation names it ''. */
 export const OWNER_POSITION = '';
@@ -956,8 +966,12 @@ export function ownerBalance(
       byLabel: {},
     };
     const tracks = new Map<string, TrackAcc>();
+    const parts = newPosByArea();
+    positionPartsOfRow.set(row, parts);
     for (const { key, name } of keys) {
       const acc = (by as ByKey<ArtistAcc>).of(key);
+      addPos(parts.master, acc.pos.master);
+      addPos(parts.publishing, acc.pos.publishing);
       const positionByArea = { master: positionOf(acc.pos.master), publishing: positionOf(acc.pos.publishing) };
       const position = positionByArea.master.add(positionByArea.publishing);
       if ([acc.earned, acc.waiting, acc.recouped, acc.unrecouped, acc.recoupedFromMaster, acc.forgiven, position].every((x) => x.isZero()) && acc.tracks.size === 0 && !(view && key === view.labelId)) continue;
@@ -1153,6 +1167,13 @@ export interface ArtistMoney {
   byLabel: Record<string, ArtistMoneyBook>;
   /** D-289: the publishing lines of the period that land on this pseudonym, as the owner's (`OwnerBalance.publishing`). */
   publishing: OwnerBalance['publishing'];
+  /**
+   * D-290: the settlement with the pseudonym: the parts of its position (D-181) by area and together, all time.
+   * `position = earned − recouped − adsCharged − paid + returns + credits + adjustments − writtenOff + shared`.
+   */
+  settlement: { master: PositionParts; publishing: PositionParts; total: PositionParts };
+  /** D-290: the counted payouts tied to this pseudonym by year, newest first. */
+  paidByYear: { year: string; count: number; amount: Decimal }[];
   tracks: ArtistBalance['tracks'];
   positions: PositionView[];
   ads: AdChargeView[];
@@ -1247,11 +1268,22 @@ export function artistBalance(
       .sort((x, y) => y.amount.add(y.waiting).cmp(x.amount.add(x.waiting)));
 
   const paidBy = new ByKey(() => ({ paid: ZERO }));
+  const years = new Map<string, { count: number; amount: Decimal }>();
   for (const o of ops) {
     if (o.kind !== 'payout' || !o.artistId || (calc.artistIndex.get(o.artistId)?.id ?? o.artistId) !== id) continue;
     if (!inView(keyOf(o.labelId))) continue;
-    if (classifyOperation(o, calc.documentStatus).counted) paidBy.of(keyOf(o.labelId)).paid = paidBy.of(keyOf(o.labelId)).paid.add(centsToDecimal(o.amountCents));
+    if (!classifyOperation(o, calc.documentStatus).counted) continue;
+    paidBy.of(keyOf(o.labelId)).paid = paidBy.of(keyOf(o.labelId)).paid.add(centsToDecimal(o.amountCents));
+    const y = years.get(o.date.slice(0, 4)) ?? { count: 0, amount: ZERO };
+    years.set(o.date.slice(0, 4), { count: y.count + 1, amount: y.amount.add(centsToDecimal(o.amountCents)) });
   }
+  const paidByYear = [...years].map(([year, y]) => ({ year, ...y })).sort((a, b) => b.year.localeCompare(a.year));
+  const rowParts = (row && positionPartsOfRow.get(row)) ?? newPosByArea();
+  const both = newPos();
+  addPos(both, rowParts.master);
+  addPos(both, rowParts.publishing);
+  const withPosition = (p: PosAcc): PositionParts => ({ ...p, position: positionOf(p) });
+  const settlement = { master: withPosition(rowParts.master), publishing: withPosition(rowParts.publishing), total: withPosition(both) };
   const opArtist = (operationId: string) => {
     const o = ops.find((x) => x.id === operationId);
     return o?.artistId ? (calc.artistIndex.get(o.artistId)?.id ?? o.artistId) : null;
@@ -1307,6 +1339,8 @@ export function artistBalance(
     total,
     byLabel,
     publishing,
+    settlement,
+    paidByYear,
     tracks,
     positions: (owner?.positions ?? []).filter((p) => p.artistId === id),
     ads,
