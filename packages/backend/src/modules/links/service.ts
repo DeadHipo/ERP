@@ -9,12 +9,28 @@ import {
   type PublishingTermRow,
   type SongIsrcRow,
   type SongOwnerRow,
+  type SongSplitShareRow,
+  type SongSplitVersionRow,
   type SongwriterOwnerRow,
   type SublabelTermFilter,
   type SublabelTermRow,
 } from './repository';
 
 export type { PublishingTermRow, SongIsrcRow, SongOwnerRow, SongwriterOwnerRow, SublabelTermFilter, SublabelTermRow };
+
+/** A version of a song split with its rows (D-287); `share` is a canonical decimal string. */
+export interface SongSplit extends SongSplitVersionRow {
+  rows: { artistId: string; share: string }[];
+}
+
+/** A share of a song: above 0, at most 100, at most 6 decimals (numeric(9,6)). */
+function songShare(raw: string): Decimal {
+  const p = String(raw).trim();
+  if (!/^\d+(\.\d{1,6})?$/.test(p)) throw new ValidationError(`Invalid share "${raw}" (above 0, up to 100, 6 decimals)`, undefined, 'share_invalid');
+  const d = new Decimal(p);
+  if (d.isZero() || d.gt(100)) throw new ValidationError(`Invalid share "${raw}" (above 0, up to 100)`, undefined, 'share_invalid');
+  return d;
+}
 
 /** A new sublabel term as the facade hands it (D-217): the dates already floored to a month start. */
 export interface NewSublabelTerm {
@@ -257,6 +273,54 @@ export function createLinksService(db: Db, org: OrgScope) {
         }
         await repo.setSongOwner({ ...song, ...owner, decidedBy, decidedAt: nowIso() });
         return (await repo.songOwner(song.songId)) ?? null;
+      });
+    },
+    /** D-287: every version of the song splits with its rows, by song then start. */
+    async songSplits(songId?: string): Promise<SongSplit[]> {
+      const versions = await repo.songSplits(songId);
+      const rows = await repo.songSplitRows(songId === undefined ? undefined : versions.map((v) => v.id));
+      const byVersion = new Map<string, SongSplit['rows']>();
+      for (const r of rows as SongSplitShareRow[])
+        byVersion.set(r.splitId, [...(byVersion.get(r.splitId) ?? []), { artistId: r.artistId, share: new Decimal(r.share).toFixed() }]);
+      return versions.map((v) => ({ ...v, rows: byVersion.get(v.id) ?? [] }));
+    },
+    /**
+     * D-287: a new version of the split of a song from `validFrom` (a month start; the facade floors). The version in
+     * force closes at that month; a version starting the same month is replaced; a start before the latest version is
+     * refused (`split_overlap`). No row = the whole song is the label's. The shares sum to 100 at most.
+     */
+    async setSongSplit(
+      song: { songId: string; songwriterId: string },
+      input: { validFrom: string; rows: { artistId: string; share: string }[]; source: 'manual' | 'import'; note?: string | null },
+      decidedBy: string,
+    ): Promise<SongSplit> {
+      const validFrom = monthStartDate(input.validFrom, 'validFrom');
+      const rows = input.rows.map((r) => ({ artistId: r.artistId, share: songShare(r.share) }));
+      if (new Set(rows.map((r) => r.artistId)).size !== rows.length)
+        throw new ValidationError('A pseudonym is named twice in the split', undefined, 'artist_twice');
+      if (rows.reduce((a, r) => a.add(r.share), new Decimal(0)).gt(100))
+        throw new ValidationError('The shares of a song sum to more than 100', undefined, 'shares_over_100');
+      return repo.transaction(async () => {
+        const versions = await repo.songSplits(song.songId);
+        const last = versions.at(-1);
+        if (last && last.validFrom > validFrom)
+          throw new ConflictError(`A version of the split starts later (${last.validFrom})`, 'split_overlap');
+        if (last && last.validFrom === validFrom) await repo.deleteSongSplits([last.id]);
+        else if (last && (last.validTo === null || last.validTo > validFrom)) await repo.setSongSplitValidTo(last.id, validFrom);
+        const id = newId();
+        await repo.insertSongSplit(
+          { id, ...song, validFrom, validTo: null, source: input.source, note: input.note ?? null, decidedBy, createdAt: nowIso() },
+          rows.map((r) => ({ splitId: id, artistId: r.artistId, share: r.share.toFixed() })),
+        );
+        return (await this.songSplits(song.songId)).find((v) => v.id === id) as SongSplit;
+      });
+    },
+    /** D-287: every version of a song goes: its own owner or its songwriter's link counts again. */
+    async clearSongSplits(songId: string): Promise<number> {
+      return repo.transaction(async () => {
+        const versions = await repo.songSplits(songId);
+        await repo.deleteSongSplits(versions.map((v) => v.id));
+        return versions.length;
       });
     },
     /**

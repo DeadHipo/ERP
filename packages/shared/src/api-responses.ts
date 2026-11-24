@@ -890,6 +890,33 @@ export const pubV2SongOwnerResultSchema = z.object({
   decidedAt: timestamp.nullable(),
 });
 
+/** D-287: the versions of the split of a song, oldest first. */
+export const pubV2SongSplitSchema = z.object({
+  songId: z.string().describe('Id of the song of the reports'),
+  title: z.string().describe('The title of the song as the report names it'),
+  versions: z.array(
+    z.object({
+      id: z.string(),
+      validFrom: z.string().describe('The first day of the first month the version acts in'),
+      validTo: z.string().nullable().describe('The first day of the month it stops at (exclusive); null = in force'),
+      source: z.enum(['manual', 'import']).describe('manual: set by the operator; import: loaded from a past distribution'),
+      note: z.string().nullable(),
+      decidedBy: z.string().describe('The operator who set the version'),
+      createdAt: timestamp,
+      labelShare: z.string().describe('100 minus the shares of the rows: the part of the song that stays the label\'s whole'),
+      rows: z.array(
+        z.object({
+          artistId: z.string().describe('Id of the pseudonym (the surviving record of a merge)'),
+          pseudonym: z.string().describe('The pseudonym the share of the song lands on'),
+          ownerId: z.string().nullable().describe('The owner of the pseudonym, who is paid; null = the pseudonym has none and its money waits'),
+          ownerName: z.string().nullable().describe('The name of that owner'),
+          share: z.string().describe('The share of the song in percent; the money of the row = this share × the percent of the owner\'s own term'),
+        }),
+      ),
+    }),
+  ),
+});
+
 export const b17UploadSchema = z.object({ statement: statementSchema, writers: resolveWritersSchema });
 
 // ---- reports ----

@@ -1,11 +1,13 @@
 import { and, asc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { Db } from '../../shared/pg-db';
 import { orgFree, orgQuery, orgRows, orgWhere, type OrgFree, type OrgScope } from '../../shared/org-scope';
-import { publishingTerms, songIsrc, songOwner, songwriterOwner, sublabelTerms } from './schema';
+import { publishingTerms, songIsrc, songOwner, songSplitRows, songSplits, songwriterOwner, sublabelTerms } from './schema';
 
 export type SongwriterOwnerRow = OrgFree<typeof songwriterOwner.$inferSelect>;
 export type SongIsrcRow = OrgFree<typeof songIsrc.$inferSelect>;
 export type SongOwnerRow = OrgFree<typeof songOwner.$inferSelect>;
+export type SongSplitVersionRow = OrgFree<typeof songSplits.$inferSelect>;
+export type SongSplitShareRow = OrgFree<typeof songSplitRows.$inferSelect>;
 export type PublishingTermRow = OrgFree<typeof publishingTerms.$inferSelect>;
 export type SublabelTermRow = OrgFree<typeof sublabelTerms.$inferSelect>;
 
@@ -108,6 +110,36 @@ export function createLinksRepository(db: Db, org: OrgScope) {
     },
     clearSongOwner: async (songId: string) => {
       await db.orm().delete(songOwner).where(orgWhere(org, songOwner, eq(songOwner.songId, songId)));
+    },
+    /** D-287: the versions of the song splits, by song then start. */
+    songSplits: (songId?: string): Promise<SongSplitVersionRow[]> =>
+      db
+        .orm()
+        .select(orgFree(songSplits))
+        .from(songSplits)
+        .where(orgWhere(org, songSplits, ...(songId === undefined ? [] : [eq(songSplits.songId, songId)])))
+        .orderBy(asc(songSplits.songId), asc(songSplits.validFrom)),
+    /** D-287: the rows of the versions of every song, or of some versions. */
+    songSplitRows: (splitIds?: readonly string[]): Promise<SongSplitShareRow[]> => {
+      if (splitIds !== undefined && splitIds.length === 0) return Promise.resolve([]);
+      return db
+        .orm()
+        .select(orgFree(songSplitRows))
+        .from(songSplitRows)
+        .where(orgWhere(org, songSplitRows, ...(splitIds === undefined ? [] : [inArray(songSplitRows.splitId, [...splitIds])])))
+        .orderBy(asc(songSplitRows.splitId), asc(songSplitRows.artistId));
+    },
+    insertSongSplit: async (version: SongSplitVersionRow, rows: SongSplitShareRow[]) => {
+      await db.orm().insert(songSplits).values(orgRows(org, [version]));
+      if (rows.length > 0) await db.orm().insert(songSplitRows).values(orgRows(org, rows));
+    },
+    setSongSplitValidTo: async (id: string, validTo: string | null) => {
+      await db.orm().update(songSplits).set({ validTo }).where(orgWhere(org, songSplits, eq(songSplits.id, id)));
+    },
+    deleteSongSplits: async (ids: readonly string[]) => {
+      if (ids.length === 0) return;
+      await db.orm().delete(songSplitRows).where(orgWhere(org, songSplitRows, inArray(songSplitRows.splitId, [...ids])));
+      await db.orm().delete(songSplits).where(orgWhere(org, songSplits, inArray(songSplits.id, [...ids])));
     },
     /** The sublabel terms (D-217), by ISRC then start. */
     sublabelTerms: (f: SublabelTermFilter = {}): Promise<SublabelTermRow[]> => {

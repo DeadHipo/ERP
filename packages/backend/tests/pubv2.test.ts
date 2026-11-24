@@ -564,6 +564,147 @@ describe('the pseudonym of a song (D-280)', () => {
   });
 });
 
+describe('the split of a song (D-287)', () => {
+  // a registrar holds two songs in the report; Song A is the artists', Song B stays the registrar's
+  const world = async () => {
+    const f = await newFacade();
+    const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
+    const registrar = await f.modules.owners.createOwner({ name: 'Registrar Synth', kind: 'person', origin: 'test' });
+    const first = await confirmedOwner(f, 'Artist Synth Owner', ['SYNTH MAIN', 'SYNTH SECOND']);
+    const other = await confirmedOwner(f, 'Guest Synth Owner', ['SYNTH GUEST']);
+    const [main, second] = first.artists;
+    const [guest] = other.artists;
+    if (!main || !second || !guest) throw new Error('three pseudonyms expected');
+    await f.modules.pubv2.ingest({
+      path: await workbook('song-split.xlsx', {
+        'Songwriter Breakdown': [
+          ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
+          ['SONGWRITER: Registrar Synth', 140, 0, 140],
+          ['  Song A', 100, 0, 100],
+          ['  Song B', 40, 0, 40],
+        ],
+      }),
+      fileName: '0to8_Q22026_Publishing_Statement.xlsx',
+      labelId: label.id,
+    });
+    const writer = (await f.pubV2Links()).find((l) => l.name === 'Registrar Synth') as { songwriterId: string };
+    await f.linkSongwriter({ songwriterId: writer.songwriterId, ownerId: registrar.id }, 'tester');
+    await f.setPublishingTerm({ ownerId: registrar.id, percent: '90', validFrom: '2025-01-01' }, 'tester');
+    await f.setPublishingTerm({ ownerId: first.owner.id, percent: '50', validFrom: '2025-01-01', documentId: first.contractDocId }, 'tester');
+    await f.setPublishingTerm({ ownerId: other.owner.id, percent: '60', validFrom: '2025-01-01', documentId: other.contractDocId }, 'tester');
+    const songA = (await f.pubV2Songs()).find((x) => x.title === 'Song A') as { songId: string };
+    return { f, registrar, owner: first.owner, guestOwner: other.owner, main, second, guest, songA };
+  };
+  const calc = async (f: Awaited<ReturnType<typeof newFacade>>) => {
+    const { owners, splits, labels, sources, publishing, ads } = f.modules;
+    return (await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing })).publishing;
+  };
+  /** Song A as the calculation sees it: owner, pseudonym, payable, percent, author amount, label amount, category. */
+  const songParts = async (f: Awaited<ReturnType<typeof newFacade>>) =>
+    (await calc(f))
+      .filter((p) => p.workTitle === 'Song A')
+      .map((p) => [p.ownerId, p.artistId, p.payable.toFixed(), p.percent.toFixed(), p.authorAmount.toFixed(), p.labelAmount.toFixed(), p.category])
+      .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+
+  it('one pseudonym at the whole song gives the money of the song\'s own owner (D-279), on the pseudonym', async () => {
+    const { f, registrar, owner, main, songA } = await world();
+    expect(await songParts(f)).toEqual([[registrar.id, null, '100', '90', '90', '10', 'C']]);
+    await f.setPubV2SongOwner(songA.songId, owner.id, 'tester');
+    const byOwner = await songParts(f);
+    expect(byOwner).toEqual([[owner.id, null, '100', '50', '50', '50', 'B']]);
+    const set = await f.setPubV2SongSplit(songA.songId, { validFrom: '2025-01-15', rows: [{ artistId: main.id, share: '100' }] }, 'tester');
+    expect(set.versions.map((v) => [v.validFrom, v.validTo, v.labelShare, v.rows.map((r) => [r.pseudonym, r.share, r.ownerId])])).toEqual([
+      ['2025-01-01', null, '0', [['SYNTH MAIN', '100', owner.id]]],
+    ]);
+    // the same owner, payable, percent, amounts and category; only the pseudonym is named now
+    expect(await songParts(f)).toEqual([[owner.id, main.id, '100', '50', '50', '50', 'B']]);
+    const b = await f.ownerBalance(owner.id);
+    expect([b.total.ownerPosition.toString(), b.total.payable.toString()]).toEqual(['0', '50']);
+    expect(b.artists.map((a) => [a.pseudonym, a.position.toString()]).sort()).toEqual([['SYNTH MAIN', '50'], ['SYNTH SECOND', '0']]);
+    // the other song of the registrar is not touched
+    expect((await calc(f)).filter((p) => p.workTitle === 'Song B').map((p) => [p.ownerId, p.authorAmount.toFixed()])).toEqual([[registrar.id, '36']]);
+    // removed: the song's own owner decides again
+    expect((await f.setPubV2SongSplit(songA.songId, { rows: null }, 'tester')).versions).toEqual([]);
+    expect(await songParts(f)).toEqual(byOwner);
+  });
+
+  it('several pseudonyms share the payable by their shares, each at the percent of its own owner', async () => {
+    const { f, owner, guestOwner, main, guest, songA } = await world();
+    await f.setPubV2SongSplit(songA.songId, { validFrom: '2025-01-01', rows: [{ artistId: main.id, share: '70' }, { artistId: guest.id, share: '30' }] }, 'tester');
+    expect(await songParts(f)).toEqual(
+      [
+        [owner.id, main.id, '70', '50', '35', '35', 'B'],
+        [guestOwner.id, guest.id, '30', '60', '18', '12', 'B'],
+      ].sort((a, b) => String(a[1]).localeCompare(String(b[1]))),
+    );
+    expect((await f.ownerBalance(guestOwner.id)).artists.map((a) => [a.pseudonym, a.position.toString()])).toEqual([['SYNTH GUEST', '18']]);
+  });
+
+  it('shares below 100 leave the rest to the label; equal thirds keep every pico', async () => {
+    const { f, owner, guestOwner, main, second, guest, songA } = await world();
+    await f.setPubV2SongSplit(songA.songId, { validFrom: '2025-01-01', rows: [{ artistId: main.id, share: '30' }] }, 'tester');
+    // 30 % of the song at the owner's 50 % = 15 % of the line, the label keeps 85
+    expect(await songParts(f)).toEqual([[owner.id, main.id, '100', '15', '15', '85', 'B']]);
+    expect((await f.pubV2SongSplit(songA.songId)).versions[0]?.labelShare).toBe('70');
+    await f.setPubV2SongSplit(
+      songA.songId,
+      { validFrom: '2025-01-01', rows: [main, second, guest].map((a) => ({ artistId: a.id, share: '20' })) },
+      'tester',
+    );
+    const thirds = await songParts(f);
+    expect(thirds.map((p) => [p[0], p[3]]).sort()).toEqual([[guestOwner.id, '36'], [owner.id, '30'], [owner.id, '30']].sort());
+    const payables = (await calc(f)).filter((p) => p.workTitle === 'Song A').map((p) => p.payable);
+    expect(payables.map((p) => p.toFixed()).sort()).toEqual(['33.333333333333', '33.333333333333', '33.333333333334']);
+    expect(payables.reduce((a, p) => a.add(p)).toFixed()).toBe('100');
+  });
+
+  it('a version without rows gives the whole song to the label', async () => {
+    const { f, registrar, songA } = await world();
+    await f.setPubV2SongSplit(songA.songId, { validFrom: '2025-01-01', rows: [], note: 'bought out' }, 'tester');
+    expect((await songParts(f)).map((p) => [p[0], p[1], p[2], p[3], p[4], p[5]])).toEqual([[registrar.id, null, '100', '0', '0', '100']]);
+  });
+
+  it('a version acts from its month; the one in force closes; an earlier start is refused', async () => {
+    const { f, registrar, owner, main, second, songA } = await world();
+    // the report month of Q2 2026 is June: a version from July does not act yet
+    await f.setPubV2SongSplit(songA.songId, { validFrom: '2026-07-01', rows: [{ artistId: main.id, share: '100' }] }, 'tester');
+    expect((await songParts(f)).map((p) => p[0])).toEqual([registrar.id]);
+    await expect(f.setPubV2SongSplit(songA.songId, { validFrom: '2026-06-01', rows: [] }, 'tester')).rejects.toMatchObject({ code: 'split_overlap' });
+    await f.setPubV2SongSplit(songA.songId, { rows: null }, 'tester');
+    await f.setPubV2SongSplit(songA.songId, { validFrom: '2025-01-01', rows: [{ artistId: second.id, share: '100' }] }, 'tester');
+    await f.setPubV2SongSplit(songA.songId, { validFrom: '2026-06-20', rows: [{ artistId: main.id, share: '100' }] }, 'tester');
+    expect((await f.pubV2SongSplit(songA.songId)).versions.map((v) => [v.validFrom, v.validTo, v.rows[0]?.pseudonym])).toEqual([
+      ['2025-01-01', '2026-06-01', 'SYNTH SECOND'],
+      ['2026-06-01', null, 'SYNTH MAIN'],
+    ]);
+    expect((await songParts(f)).map((p) => [p[0], p[1]])).toEqual([[owner.id, main.id]]);
+    // the same month again replaces the version
+    await f.setPubV2SongSplit(songA.songId, { validFrom: '2026-06-01', rows: [{ artistId: second.id, share: '100' }] }, 'tester');
+    expect((await f.pubV2SongSplit(songA.songId)).versions.map((v) => [v.validFrom, v.rows[0]?.pseudonym])).toEqual([
+      ['2025-01-01', 'SYNTH SECOND'],
+      ['2026-06-01', 'SYNTH SECOND'],
+    ]);
+  });
+
+  it('refuses a wrong split and sets nothing', async () => {
+    const { f, main, second, songA } = await world();
+    const free = await f.modules.owners.createArtist({ pseudonym: 'SYNTH FREE' });
+    const company = await f.modules.owners.createOwner({ name: 'Company Synth', kind: 'label', origin: 'test' });
+    const ofCompany = await f.modules.owners.createArtist({ pseudonym: 'SYNTH COMPANY', ownerId: company.id });
+    const set = (rows: { artistId: string; share: string }[], validFrom: string | undefined = '2025-01-01') =>
+      f.setPubV2SongSplit(songA.songId, { validFrom, rows }, 'tester');
+    await expect(set([{ artistId: main.id, share: '60' }, { artistId: second.id, share: '50' }])).rejects.toMatchObject({ code: 'shares_over_100' });
+    await expect(set([{ artistId: main.id, share: '0' }])).rejects.toMatchObject({ code: 'share_invalid' });
+    await expect(set([{ artistId: main.id, share: '10' }, { artistId: main.id, share: '10' }])).rejects.toMatchObject({ code: 'artist_twice' });
+    await expect(set([{ artistId: free.id, share: '50' }])).rejects.toMatchObject({ code: 'artist_without_owner' });
+    await expect(set([{ artistId: ofCompany.id, share: '50' }])).rejects.toMatchObject({ code: 'owner_is_label' });
+    await expect(set([{ artistId: 'no-such-artist', share: '50' }])).rejects.toMatchObject({ code: 'not_found' });
+    await expect(f.setPubV2SongSplit(songA.songId, { rows: [] }, 'tester')).rejects.toMatchObject({ code: 'valid_from_required' });
+    await expect(f.setPubV2SongSplit('no-such-song', { validFrom: '2025-01-01', rows: [] }, 'tester')).rejects.toMatchObject({ code: 'not_found' });
+    expect(await f.modules.links.songSplits()).toEqual([]);
+  });
+});
+
 describe('a merge of owners under v2 (D-194)', () => {
   it('moves the songwriters of the merged owner to the survivor; the survivor\'s own term wins over the merged one', async () => {
     const f = await newFacade(0);

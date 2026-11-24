@@ -90,6 +90,7 @@ export const audit = {
     'POST /publishing-v2/terms/:id/cancel': 'паблишинг v2: условие отменено',
     'POST /publishing-v2/songs/:id/isrcs': 'паблишинг v2: ISRC песни заданы',
     'POST /publishing-v2/songs/:id/owner': 'паблишинг v2: владелец песни задан или снят',
+    'POST /publishing-v2/songs/:id/split': 'паблишинг v2: сплит песни задан или снят',
     'POST /settlements/operations/import': 'импорт операций из файла',
     'POST /settlements/cuts': 'создание среза',
     'PATCH /settlements/cuts/:id': 'изменение среза',

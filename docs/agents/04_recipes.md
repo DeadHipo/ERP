@@ -538,3 +538,13 @@ the data of the live store, in order (every script is a dry run without `--apply
 5. Links (D-183): the tab «Связи» of `/publishing-v2`. The recommendation is a hint: `из старого паблишинга` often means an owner made from the same B17 name, so check it before confirming.
 6. ISRCs (D-184): the tab «Треки». Link the songwriter to the real owner first: only then the dialog marks «трек владельца» and ticks those tracks.
 7. The shadow run (D-185): `npx tsx packages/backend/scripts/pubv2/shadow.ts --csv data/mvp-load/verify/pubv2-shadow.csv` (reads only). `PUBLISHING_SOURCE=v2` in `.env` switches the calculation; the default is `v1`.
+
+## 21. The splits of the songs of publishing v2 from the past distribution (D-287)
+
+1. `npm run migrate:pg` (once, migration 0042).
+2. `python3 -I packages/backend/scripts/pubv2/alloc_to_json.py context_data/ERP_data/publishing/v3_check.db data/mvp-load/song-splits/alloc.json` (read-only; per song title and quarter the pseudonyms and their shares of the song).
+3. `npx tsx packages/backend/scripts/pubv2/publishing-by-artist.ts --out data/mvp-load/song-splits/before.json` keeps the publishing per owner and pseudonym as it is.
+4. `npx tsx packages/backend/scripts/pubv2/load-song-splits.ts data/mvp-load/song-splits/alloc.json` is the dry run: it writes in a transaction, prints what moves (the label, B, C, the positions) and the songs left with their reasons, writes `dry-run.json` beside the input and rolls back. `--apply` commits (`applied.json`); a second run writes the same versions.
+5. One song by hand: `POST /publishing-v2/songs/:id/split` (`rows: null` removes its versions; the song's owner or its songwriter's link decides again). A row is a pseudonym whose owner is a person; the money of a row = its share of the song × the percent of that owner's own term, and it waits while the term has no approved document.
+6. To take a load back: `rows: null` per song, or, for the whole load, delete the rows of `links.song_split_rows` and `links.song_splits` with `source = 'import'` of the organization (no other table refers to them).
+

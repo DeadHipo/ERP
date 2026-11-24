@@ -356,6 +356,23 @@ export const pubV2SongOwnerBody = z.object({
   ownerId: z.string().min(1).nullable().describe('Id of a person-owner; null = the songwriter\'s link decides again'),
 });
 
+/**
+ * D-287: a new version of the split of one song from a month; `rows: null` removes every version of the song.
+ */
+export const pubV2SongSplitBody = z.object({
+  validFrom: date.optional().describe('The first month the version acts in (floored to the month start); required with rows'),
+  rows: z
+    .array(
+      z.object({
+        artistId: z.string().min(1).describe('Id of a pseudonym whose owner is a person'),
+        share: z.string().min(1).describe('The share of the song in percent: above 0, up to 100, 6 decimals'),
+      }),
+    )
+    .nullable()
+    .describe('The pseudonyms and their shares (sum up to 100, the rest is the label\'s; empty = the whole song is the label\'s); null = remove every version'),
+  note: z.string().optional(),
+});
+
 /** The upload of a report summary (D-182): `replace=1` takes the quarters over from the loaded files of the label. */
 export const pubV2UploadQuery = uploadLabelQuery.extend({
   replace: z

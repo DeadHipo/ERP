@@ -2,7 +2,7 @@ import { date, numeric, pgSchema, text } from 'drizzle-orm/pg-core';
 import { isoTimestamp } from '../../shared/pg-db';
 
 // The links between modules (D-183): an operator's decisions that belong to no module, since modules do not know each
-// other. The ids are opaque text with no foreign key (D-121). The DDL is migrations/postgres/0024_links.sql, 0025_song_isrc.sql, 0026_publishing_terms.sql, 0027_terms_cancel.sql, 0029_isrc_terms.sql, 0033_sublabels.sql and 0041_song_owner.sql: change both.
+// other. The ids are opaque text with no foreign key (D-121). The DDL is migrations/postgres/0024_links.sql, 0025_song_isrc.sql, 0026_publishing_terms.sql, 0027_terms_cancel.sql, 0029_isrc_terms.sql, 0033_sublabels.sql, 0041_song_owner.sql and 0042_song_splits.sql: change both.
 
 const s = pgSchema('links');
 
@@ -38,6 +38,32 @@ export const songOwner = s.table('song_owner', {
   source: text('source', { enum: ['recommended', 'manual'] }).notNull(),
   decidedBy: text('decided_by').notNull(),
   decidedAt: isoTimestamp('decided_at').notNull(),
+});
+
+/**
+ * A version of the split of one song (D-287, 0042_song_splits.sql): from `validFrom` (a month start) to `validTo`
+ * (exclusive) the money of the song is shared by the pseudonyms of its rows; no row = the whole song is the label's.
+ * While a version is in force it takes the place of the song's own owner (D-279) and of its songwriter's link.
+ */
+export const songSplits = s.table('song_splits', {
+  orgId: text('org_id').notNull(),
+  id: text('id').primaryKey(),
+  songId: text('song_id').notNull(),
+  songwriterId: text('songwriter_id').notNull(),
+  validFrom: date('valid_from', { mode: 'string' }).notNull(),
+  validTo: date('valid_to', { mode: 'string' }),
+  source: text('source', { enum: ['manual', 'import'] }).notNull(),
+  note: text('note'),
+  decidedBy: text('decided_by').notNull(),
+  createdAt: isoTimestamp('created_at').notNull(),
+});
+
+/** A row of a song split (D-287): the pseudonym and its share of the song in percent (the rest is the label's). */
+export const songSplitRows = s.table('song_split_rows', {
+  orgId: text('org_id').notNull(),
+  splitId: text('split_id').notNull(),
+  artistId: text('artist_id').notNull(),
+  share: numeric('share', { precision: 9, scale: 6 }).notNull(),
 });
 
 export const publishingTerms = s.table('publishing_terms', {

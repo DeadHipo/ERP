@@ -1,9 +1,10 @@
-import { ConflictError, NotFoundError } from '../shared/errors';
+import { ConflictError, NotFoundError, ValidationError } from '../shared/errors';
 import { assertIsrc, normalizeName } from '../shared/identifiers';
+import { Decimal } from '../shared/money';
 import type { LinksService } from '../modules/links';
 import type { PubV2Service } from '../modules/pubv2';
 import type { FacadeContext } from './context';
-import { monthStart, todayIso } from '../shared/dates';
+import { assertDate, monthStart, todayIso } from '../shared/dates';
 import { isrcTermOf, ownerTermAt, type IsrcTermState } from './pubv2-isrc-terms';
 import { songArtistOf } from './pubv2-song-artist';
 
@@ -42,6 +43,24 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       byId,
       isPerson: (id: string) => byId.get(id)?.kind === 'person',
     };
+  };
+
+  /** D-287: what the check of a split row reads, once per call: the pseudonyms and the kinds of the owners. */
+  const splitContext = async () => {
+    const [index, all, resolveOwner] = await Promise.all([owners.artistIndex(), owners.listOwners(), owners.ownerResolver()]);
+    return { index, kind: new Map(all.map((o) => [o.id, o.kind])), resolveOwner };
+  };
+  /** D-287: a row names a pseudonym of the registry whose owner is a person; the surviving id is stored. */
+  const checkedSplitRows = async (raw: { artistId: string; share: string }[], c: Awaited<ReturnType<typeof splitContext>>) => {
+    const rows: { artistId: string; share: string }[] = [];
+    for (const r of raw) {
+      const a = c.index.get(r.artistId);
+      if (!a) throw new NotFoundError('Artist', r.artistId);
+      if (!a.ownerId) throw new ConflictError(`The pseudonym ${a.pseudonym} has no owner`, 'artist_without_owner');
+      if (c.kind.get(c.resolveOwner(a.ownerId)) !== 'person') throw new ConflictError('Publishing goes only to a person, not to a label', 'owner_is_label');
+      rows.push({ artistId: a.id, share: r.share });
+    }
+    return rows;
   };
 
   /** The catalog once per read: the ISRCs of a base title and the pseudonyms of the open split of an ISRC. */
@@ -403,6 +422,89 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       const source = hint.owners.some((o) => o.ownerId === ownerId) ? ('recommended' as const) : ('manual' as const);
       const row = await links.setSongOwner({ songId, songwriterId: song.songwriterId }, { ownerId, source }, decidedBy);
       return { songId, ownerId, ownerName: owner.name, source, decidedBy, decidedAt: row?.decidedAt ?? null };
+    },
+
+    /** D-287: the versions of the split of a song, oldest first, with the names of the pseudonyms and their owners. */
+    async pubV2SongSplit(songId: string) {
+      const song = await pubv2.getSong(songId);
+      const [versions, index, all] = await Promise.all([links.songSplits(songId), owners.artistIndex(), owners.listOwners()]);
+      const ownerName = new Map(all.map((o) => [o.id, o.name]));
+      return {
+        songId,
+        title: song.title,
+        versions: versions.map((v) => ({
+          id: v.id,
+          validFrom: v.validFrom,
+          validTo: v.validTo,
+          source: v.source,
+          note: v.note,
+          decidedBy: v.decidedBy,
+          createdAt: v.createdAt,
+          labelShare: v.rows.reduce((a, r) => a.sub(r.share), new Decimal(100)).toFixed(),
+          rows: v.rows.map((r) => {
+            const a = index.get(r.artistId);
+            return {
+              artistId: a?.id ?? r.artistId,
+              pseudonym: a?.pseudonym ?? '?',
+              ownerId: a?.ownerId ?? null,
+              ownerName: a?.ownerId ? (ownerName.get(a.ownerId) ?? null) : null,
+              share: r.share,
+            };
+          }),
+        })),
+      };
+    },
+
+    /**
+     * D-287: the operator's decision: from the month of `validFrom` the money of this song is shared by these
+     * pseudonyms (the share of the song in percent; the rest and a song without rows are the label's). The version in
+     * force closes; `rows: null` removes every version (the song's owner or its songwriter's link decides again).
+     * A pseudonym must be a record of the registry with an owner who is a person.
+     */
+    async setPubV2SongSplit(
+      songId: string,
+      input: { validFrom?: string; rows: { artistId: string; share: string }[] | null; note?: string | null; source?: 'manual' | 'import' },
+      decidedBy: string,
+    ) {
+      const song = await pubv2.getSong(songId);
+      if (input.rows === null) {
+        await links.clearSongSplits(songId);
+        return this.pubV2SongSplit(songId);
+      }
+      if (!input.validFrom) throw new ValidationError('validFrom is required', undefined, 'valid_from_required');
+      const validFrom = monthStart(assertDate(input.validFrom).slice(0, 7));
+      const rows = await checkedSplitRows(input.rows, await splitContext());
+      await links.setSongSplit(
+        { songId, songwriterId: song.songwriterId },
+        { validFrom, rows, source: input.source ?? 'manual', note: input.note ?? null },
+        decidedBy,
+      );
+      return this.pubV2SongSplit(songId);
+    },
+
+    /**
+     * D-287: the splits of many songs at once, all or nothing (the loader of a past distribution): for every song its
+     * versions replace the ones it had, oldest first. The same checks as one split, read once.
+     */
+    async importPubV2SongSplits(
+      items: { songId: string; versions: { validFrom: string; rows: { artistId: string; share: string }[]; note?: string | null }[] }[],
+      decidedBy: string,
+    ) {
+      return ctx.db.transaction(async () => {
+        const context = await splitContext();
+        let versions = 0;
+        for (const item of items) {
+          const song = await pubv2.getSong(item.songId);
+          await links.clearSongSplits(item.songId);
+          for (const v of [...item.versions].sort((a, b) => a.validFrom.localeCompare(b.validFrom))) {
+            const validFrom = monthStart(assertDate(v.validFrom).slice(0, 7));
+            const rows = await checkedSplitRows(v.rows, context);
+            await links.setSongSplit({ songId: item.songId, songwriterId: song.songwriterId }, { validFrom, rows, source: 'import', note: v.note ?? null }, decidedBy);
+            versions += 1;
+          }
+        }
+        return { songs: items.length, versions };
+      });
     },
 
     /** A new percent of the linked owner (D-185): the open term closes, a new one starts at the date. */

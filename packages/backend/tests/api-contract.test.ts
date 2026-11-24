@@ -581,6 +581,16 @@ const OPERATOR = 'contract-test';
     const ownedView = await call('get', '/publishing-v2/songs/:id/candidates', { params: { id: pubV2Song.songId } });
     expect([ownedView.ownerVia, ownedView.songOwner.ownerId, ownedView.ownerSuggestions.basis]).toEqual(['song', owner.id, 'title']);
     expect((await call('post', '/publishing-v2/songs/:id/owner', { params: { id: pubV2Song.songId }, body: { ownerId: null } })).ownerId).toBeNull();
+    // D-287: the split of one song from a month, read back, then removed
+    const songSplit = await call('post', '/publishing-v2/songs/:id/split', {
+      params: { id: pubV2Song.songId },
+      body: { validFrom: '2026-01-15', rows: [{ artistId: a1.id, share: '70' }], note: 'contract check' },
+    });
+    expect(songSplit.versions.map((v: { validFrom: string; labelShare: string; rows: { artistId: string }[] }) => [v.validFrom, v.labelShare, v.rows.map((r) => r.artistId)])).toEqual([
+      ['2026-01-01', '30', [a1.id]],
+    ]);
+    expect((await call('get', '/publishing-v2/songs/:id/split', { params: { id: pubV2Song.songId } })).versions).toHaveLength(1);
+    expect((await call('post', '/publishing-v2/songs/:id/split', { params: { id: pubV2Song.songId }, body: { rows: null } })).versions).toEqual([]);
     await call('post', '/publishing-v2/files/:id/remove', { params: { id: pubV2File.id } });
     // the split import (D-172): a refusal, the preview (no audit row), the apply
     const importFile = tmpPath('contract-splits.csv');
