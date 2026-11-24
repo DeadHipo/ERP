@@ -861,6 +861,7 @@ export const setPayeeBody = z.object({
 });
 export const createHoldBody = z.object({
   ownerId: z.string(),
+  artistId: z.string().min(1).nullish().describe('D-292: the pseudonym of the owner the hold is on: it closes the payout of this pseudonym and leaves it out of the owner\'s payout; empty = every pseudonym of the owner'),
   labelId: z.string().nullish().describe('The book the hold acts in; empty = every book'),
   kind: z.enum(['decision', 'artist_request', 'question', 'dispute']),
   blocks: z.boolean().optional().describe('Default: true, a dispute false'),

@@ -57,6 +57,9 @@ export function createSettlementsRepository(db: Db, org: OrgScope) {
         .from(holds)
         .where(orgWhere(org, holds, f.ownerId ? eq(holds.ownerId, f.ownerId) : undefined, f.status ? eq(holds.status, f.status) : undefined))
         .orderBy(holds.since, holds.createdAt, holds.id),
+    setHoldArtist: async (id: string, artistId: string) => {
+      await orm().update(holds).set({ artistId }).where(orgWhere(org, holds, eq(holds.id, id)));
+    },
     setHoldReleased: async (id: string, at: string, reason: string) => {
       await orm().update(holds).set({ status: 'released', releasedAt: at, releasedReason: reason }).where(orgWhere(org, holds, eq(holds.id, id)));
     },

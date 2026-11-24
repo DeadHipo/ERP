@@ -257,7 +257,7 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
           payable: b.total.payable,
           payableShown: b.total.payableShown,
           payableNegative: b.total.payableNegative,
-          payout: gateOf(b, area, admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId: view?.labelId, operations: opsOf.get(o.id) ?? [] })),
+          payout: gateOf(b, area, admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId: view?.labelId, operations: opsOf.get(o.id) ?? [], canon: (a) => calc.artistIndex.get(a)?.id ?? a })),
           blockingPayouts: b.blockingPayouts.length,
           pendingOperations: b.pendingOperations.length,
           lastPayoutDate: payouts.reduce<string | null>((m, x) => (m === null || x.date > m ? x.date : m), null),

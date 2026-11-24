@@ -12,6 +12,7 @@ import { Money } from '../../components/Money';
 import { QueryView } from '../../components/PageState';
 import { SelectField } from '../../components/fields/SelectField';
 import { TextField } from '../../components/fields/TextField';
+import { EntityLink } from '../../components/EntityLink';
 import { fmt, ru } from '../../i18n/ru';
 import { GateChip } from './OwnersPage';
 import { centsToText } from './components/cents';
@@ -22,7 +23,6 @@ const t = ru.operations.admission;
 const d = t.dialogs;
 type Active =
   | { kind: 'payee' }
-  | { kind: 'hold' }
   | { kind: 'answer' }
   | { kind: 'threshold' }
   | { kind: 'reason'; what: 'payee' | 'hold' | 'answer'; id: string };
@@ -95,20 +95,17 @@ export function AdmissionTab(props: { detail: OwnerDetail; balance: Balance | un
               <Section
                 title={t.holds.title}
                 testId="admission-holds"
-                toolbar={
-                  <ActionButton name="create-hold" op="POST /settlements/holds" variant="secondary" onPress={() => setActive({ kind: 'hold' })}>
-                    {t.holds.add}
-                  </ActionButton>
-                }
+                toolbar={<span className="text-xs text-muted" data-testid="holds-on-artist-note">{t.holds.onArtist}</span>}
               >
                 {data.holds.length === 0 ? (
                   <span className="text-sm text-muted" data-testid="holds-none">
                     {t.holds.none}
                   </span>
                 ) : (
-                  <SimpleTable head={[t.holds.cols.kind, t.holds.cols.blocks, t.holds.cols.reason, t.holds.cols.release, t.holds.cols.amount, t.holds.cols.period, t.holds.cols.reviewOn, t.holds.cols.since, t.holds.cols.label, t.holds.cols.status, '']}>
+                  <SimpleTable head={[t.holds.cols.artist, t.holds.cols.kind, t.holds.cols.blocks, t.holds.cols.reason, t.holds.cols.release, t.holds.cols.amount, t.holds.cols.period, t.holds.cols.reviewOn, t.holds.cols.since, t.holds.cols.label, t.holds.cols.status, '']}>
                     {data.holds.map((h) => (
                       <tr key={h.id} data-testid={`hold-${h.id}`} data-kind={h.kind} data-status={h.status} data-blocks={String(h.blocks)}>
+                        <Td col="artist">{h.artistId ? <EntityLink kind="artist" id={h.artistId} label={h.pseudonym ?? h.artistId} /> : t.holds.allArtists}</Td>
                         <Td col="kind">{t.holdKinds[h.kind]}</Td>
                         <Td col="blocks">{h.blocks ? t.blocks.yes : t.blocks.no}</Td>
                         <Td col="reason">{h.reason}</Td>
@@ -188,7 +185,6 @@ export function AdmissionTab(props: { detail: OwnerDetail; balance: Balance | un
         </span>
       </Section>
       {active?.kind === 'payee' ? <PayeeDialog ownerId={ownerId} onClose={() => setActive(null)} /> : null}
-      {active?.kind === 'hold' ? <HoldDialog ownerId={ownerId} labelId={props.labelId} onClose={() => setActive(null)} /> : null}
       {active?.kind === 'answer' ? <AnswerDialog ownerId={ownerId} labelId={props.labelId} due={gate ? centsToText(gate.amountCents) : ''} onClose={() => setActive(null)} /> : null}
       {active?.kind === 'threshold' ? <ThresholdDialog detail={props.detail} onClose={() => setActive(null)} /> : null}
       {active?.kind === 'reason' ? <ReasonDialog what={active.what} id={active.id} onClose={() => setActive(null)} /> : null}
@@ -224,7 +220,8 @@ function PayeeDialog(props: { ownerId: string; onClose: () => void }) {
   );
 }
 
-function HoldDialog(props: { ownerId: string; labelId: string; onClose: () => void }) {
+/** The dialog of a new hold (D-176); D-292: `artistId` puts it on a pseudonym (the page of the pseudonym opens it). */
+export function HoldDialog(props: { ownerId: string; artistId?: string; labelId: string; onClose: () => void }) {
   const [kind, setKind] = useState<Hold['kind']>('decision');
   const [blocks, setBlocks] = useState(true);
   const [reason, setReason] = useState('');
@@ -237,6 +234,7 @@ function HoldDialog(props: { ownerId: string; labelId: string; onClose: () => vo
     () =>
       api.settlements.createHold({
         ownerId: props.ownerId,
+        ...(props.artistId ? { artistId: props.artistId } : {}),
         labelId: props.labelId || null,
         kind,
         blocks,
@@ -329,7 +327,7 @@ function ThresholdDialog(props: { detail: OwnerDetail; onClose: () => void }) {
   );
 }
 
-function ReasonDialog(props: { what: 'payee' | 'hold' | 'answer'; id: string; onClose: () => void }) {
+export function ReasonDialog(props: { what: 'payee' | 'hold' | 'answer'; id: string; onClose: () => void }) {
   const [reason, setReason] = useState('');
   const run = useAction(
     async (): Promise<unknown> => {

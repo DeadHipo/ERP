@@ -135,7 +135,7 @@ export const operations = {
     payee: { title: 'Получатель', none: 'Получатель не задан', byHistory: 'по истории выплат', set: 'Задать получателя', replace: 'Заменить получателя', deactivate: 'Отключить', cols: { channel: 'Канал', ref: 'Получатель', status: 'Статус', basis: 'Основание', validFrom: 'С' } },
     channels: { tipalti: 'Tipalti', easystaff: 'EasyStaff', other: 'другой' },
     payeeStatus: { confirmed: 'подтверждён', proposed: 'предложен' },
-    holds: { title: 'Холды и спорная история', none: 'Холдов нет', add: 'Поставить холд', release: 'Снять', cols: { kind: 'Вид', blocks: 'Закрывает', reason: 'Причина', release: 'Снимается когда', amount: 'Сумма', period: 'Период', reviewOn: 'Пересмотр', since: 'С', label: 'Книга', status: 'Статус' } },
+    holds: { title: 'Холды и спорная история', none: 'Холдов нет', add: 'Поставить холд', release: 'Снять', onArtist: 'Холд ставится на ник — на странице ника, вкладка «Деньги»', allArtists: 'все ники владельца', thisArtist: 'этот ник', artistTitle: 'Холды ника', artistNote: 'Холд закрывает выплату этому нику; кнопка владельца платит остальные его ники.', cols: { artist: 'Ник', kind: 'Вид', blocks: 'Закрывает', reason: 'Причина', release: 'Снимается когда', amount: 'Сумма', period: 'Период', reviewOn: 'Пересмотр', since: 'С', label: 'Книга', status: 'Статус' } },
     holdKinds: { decision: 'решение', artist_request: 'просьба артиста', question: 'вопрос', dispute: 'спорная история' },
     holdStatus: { active: 'действует', released: 'снят' },
     blocks: { yes: 'да', no: 'нет (информация)' },

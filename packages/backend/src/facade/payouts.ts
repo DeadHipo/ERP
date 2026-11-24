@@ -266,11 +266,13 @@ export function payoutsApi(ctx: FacadeContext) {
         const positionIn = (a: (typeof balance.artists)[number]) =>
           area === 'all' ? a.position : Object.values(a.byLabel).reduce((s, x) => s.add(x.positionByArea[area]), ZERO);
         const ownerPosition = area === 'all' ? balance.total.ownerPosition : balance.total.byArea[area].ownerPosition;
-        // D-291: a payout of one pseudonym takes from that pseudonym alone
+        // D-291: a payout of one pseudonym takes from that pseudonym alone; D-292: the owner's button leaves the
+        // pseudonyms on hold out (the gate did not count them)
+        const heldArtists = new Set(balance.admission.heldArtistIds);
         const parts = [
           ...balance.artists.map((a) => ({ key: a.artistId, label: a.pseudonym, net: positionIn(a) })),
           { key: OWNER_POSITION, label: 'Owner (no pseudonym)', net: ownerPosition },
-        ].filter((p) => p.net.gt(0) && (artistId === undefined || p.key === artistId));
+        ].filter((p) => p.net.gt(0) && (artistId === undefined ? !heldArtists.has(p.key) : p.key === artistId));
         const totalNet = parts.reduce((s, p) => s.add(p.net), ZERO);
         const allocation: Record<string, number> = {};
         if (parts.length > 0) {

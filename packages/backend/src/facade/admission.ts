@@ -1,4 +1,4 @@
-import { ValidationError } from '../shared/errors';
+import { NotFoundError, ValidationError } from '../shared/errors';
 import { decimalToCents, parseUsd } from '../shared/money';
 import type { AnswerDecision, HoldKind, HoldView, OperationView, PayeeChannel, PayeeView, PayoutAnswerView, SettlementsService } from '../modules/settlements';
 import type { Admission } from './payout-gate';
@@ -47,14 +47,24 @@ export function contractThresholds(
 /** The gate's input from the rows of an owner (D-176): holds and answers of the book (or of every book). */
 export function admissionOf(
   rows: AdmissionRows | undefined,
-  o: { active: boolean; thresholdCents: number | null; labelId: string | undefined; operations: Pick<OperationView, 'kind' | 'active' | 'labelId'>[] },
+  o: {
+    active: boolean;
+    thresholdCents: number | null;
+    labelId: string | undefined;
+    operations: Pick<OperationView, 'kind' | 'active' | 'labelId'>[];
+    /** D-292: the surviving id of a pseudonym (a merge); without it the stored id. */
+    canon?: (artistId: string) => string;
+  },
 ): Admission {
   const inBook = (labelId: string | null) => labelId === null || o.labelId === undefined || labelId === o.labelId;
+  const blocking = (rows?.holds ?? []).filter((h) => h.status === 'active' && h.blocks && inBook(h.labelId));
   return {
     active: o.active,
     thresholdCents: o.thresholdCents,
     hasPayee: rows?.payee !== null && rows?.payee !== undefined,
-    held: (rows?.holds ?? []).some((h) => h.status === 'active' && h.blocks && inBook(h.labelId)),
+    // D-292: a hold names its pseudonym; one without a pseudonym (before D-292) closes every pseudonym of the owner
+    held: blocking.some((h) => h.artistId === null),
+    heldArtistIds: [...new Set(blocking.flatMap((h) => (h.artistId === null ? [] : [o.canon ? o.canon(h.artistId) : h.artistId])))],
     hadPayout: o.operations.some((op) => op.kind === 'payout' && op.active && (o.labelId === undefined || op.labelId === o.labelId)),
     answeredCents: (rows?.answers ?? []).filter((a) => a.active && inBook(a.labelId)).map((a) => a.dueCents),
   };
@@ -107,10 +117,13 @@ export function admissionApi(ctx: FacadeContext) {
       const visible = (id: string) => (lc ? lc.visible.ownerIds.has(id) : true);
       const nameOf = new Map(names.map((o) => [o.id, o.name]));
       const name = <T extends { ownerId: string }>(r: T) => ({ ...r, ownerName: nameOf.get(r.ownerId) ?? null });
+      // D-292: the pseudonym of a hold by its surviving record
+      const index = await owners.artistIndex();
+      const nick = <T extends { artistId: string | null }>(r: T) => ({ ...r, artistId: r.artistId ? (index.get(r.artistId)?.id ?? r.artistId) : null, pseudonym: r.artistId ? (index.get(r.artistId)?.pseudonym ?? null) : null });
       return {
         active: (await settlements.listPayees({})).length > 0,
         payees: payees.filter((p) => visible(p.ownerId)).map(name),
-        holds: holds.filter((h) => visible(h.ownerId) && (!lc || h.labelId === null || h.labelId === lc.book.id)).map(name),
+        holds: holds.filter((h) => visible(h.ownerId) && (!lc || h.labelId === null || h.labelId === lc.book.id)).map(name).map(nick),
         answers: answers.filter((a) => visible(a.ownerId) && (!lc || a.labelId === null || a.labelId === lc.book.id)).map(name),
       };
     },
@@ -125,13 +138,24 @@ export function admissionApi(ctx: FacadeContext) {
       return settlements.deactivatePayee(id, reason);
     },
 
-    /** A hold on the payouts of an owner, in a book (`labelId`) or in every book. */
-    async createHold(input: { ownerId: string; labelId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amount?: string | null; period?: string | null; reviewOn?: string | null; since?: string; source?: string | null }) {
+    /**
+     * A hold on the payouts of a pseudonym (D-292), in a book (`labelId`) or in every book. `artistId` names the
+     * pseudonym (its owner must be `ownerId`); without it the hold is on every pseudonym of the owner, as before D-292.
+     */
+    async createHold(input: { ownerId: string; artistId?: string | null; labelId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amount?: string | null; period?: string | null; reviewOn?: string | null; since?: string; source?: string | null }) {
       const ownerId = await owners.resolveOwnerId(input.ownerId);
       await owners.getOwner(ownerId);
       const labelId = await labelOf(input.labelId);
       const amountCents = input.amount ? decimalToCents(parseUsd(input.amount)) : null;
-      return settlements.createHold({ ...input, ownerId, labelId, amountCents, since: input.since ?? new Date().toISOString().slice(0, 10) });
+      let artistId: string | null = null;
+      if (input.artistId) {
+        const a = (await owners.artistIndex()).get(input.artistId);
+        if (!a) throw new NotFoundError('Artist', input.artistId);
+        if (!a.ownerId || (await owners.resolveOwnerId(a.ownerId)) !== ownerId)
+          throw new ValidationError('The pseudonym does not belong to this owner', undefined, 'artist_not_of_owner');
+        artistId = a.id;
+      }
+      return settlements.createHold({ ...input, ownerId, artistId, labelId, amountCents, since: input.since ?? new Date().toISOString().slice(0, 10) });
     },
     async releaseHold(id: string, reason: string) {
       return settlements.releaseHold(id, reason);

@@ -110,6 +110,8 @@ export interface PayeeView {
 export interface HoldView {
   id: string;
   ownerId: string;
+  /** D-292: the pseudonym the hold is on; null = every pseudonym of the owner. */
+  artistId: string | null;
   labelId: string | null;
   kind: HoldKind;
   blocks: boolean;
@@ -253,6 +255,7 @@ const payeeView = (r: PayeeRow): PayeeView => ({
 const holdView = (r: HoldRow): HoldView => ({
   id: r.id,
   ownerId: r.ownerId,
+  artistId: r.artistId,
   labelId: r.labelId,
   kind: r.kind,
   blocks: r.blocks,
@@ -662,7 +665,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       });
     },
 
-    async createHold(input: { ownerId: string; labelId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amountCents?: number | null; period?: string | null; reviewOn?: string | null; since: string; source?: string | null }): Promise<HoldView> {
+    async createHold(input: { ownerId: string; artistId?: string | null; labelId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amountCents?: number | null; period?: string | null; reviewOn?: string | null; since: string; source?: string | null }): Promise<HoldView> {
       return repo.transaction(async () => {
         if (!['decision', 'artist_request', 'question', 'dispute'].includes(input.kind)) throw new ValidationError(`Unknown hold kind ${String(input.kind)}`, undefined, 'kind_unknown');
         const reason = input.reason.trim();
@@ -672,6 +675,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
         await repo.insertHold({
           id,
           ownerId: input.ownerId,
+          artistId: input.artistId ?? null,
           labelId: input.labelId ?? null,
           kind: input.kind,
           blocks: input.blocks ?? input.kind !== 'dispute',
@@ -697,6 +701,16 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       const r = await repo.getHold(id);
       if (!r) throw new NotFoundError('Hold', id);
       return holdView(r);
+    },
+    /** D-292: moves an active hold onto a pseudonym (the migration of the holds that were on an owner). */
+    async setHoldArtist(id: string, artistId: string): Promise<HoldView> {
+      return repo.transaction(async () => {
+        const r = await repo.getHold(id);
+        if (!r) throw new NotFoundError('Hold', id);
+        if (r.status === 'released') throw new ConflictError('The hold is released already', 'already_released');
+        await repo.setHoldArtist(id, artistId);
+        return holdView((await repo.getHold(id)) as HoldRow);
+      });
     },
     async releaseHold(id: string, reason: string): Promise<HoldView> {
       return repo.transaction(async () => {

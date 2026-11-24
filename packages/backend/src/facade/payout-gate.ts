@@ -12,8 +12,10 @@ export interface Admission {
   thresholdCents: number | null;
   /** An active payee of the owner exists. */
   hasPayee: boolean;
-  /** An active hold that blocks, in the book or in every book. */
+  /** An active hold that blocks, in the book or in every book, on every pseudonym of the owner (a hold without a pseudonym). */
   held: boolean;
+  /** D-292: the pseudonyms (surviving ids) with an active hold that blocks, in the book or in every book. */
+  heldArtistIds?: string[];
   /** The owner had a payout (any status) in the book: the first payout needs an answer. */
   hadPayout: boolean;
   /** The amounts (cents) of the active answers «pay» of the owner in the book. */

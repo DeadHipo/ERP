@@ -277,19 +277,14 @@ export function createFacadeContext(
       ownerBalance(calc, id, opsAt(operations), cutFilter(f, opts.asOf), {}, view),
     );
     // the payouts the owner had are those of the cut (`asOf`): a payout after it does not count
-    const admission = admissionOf(rows, { active, thresholdCents: thresholds.get(id) ?? null, labelId: view?.labelId, operations: opsAt(operations) });
+    const admission = admissionOf(rows, { active, thresholdCents: thresholds.get(id) ?? null, labelId: view?.labelId, operations: opsAt(operations), canon: (a) => calc.artistIndex.get(a)?.id ?? a });
     return {
       files: calc.believeFiles,
       balance: {
         owner,
         ...balance,
-        payout: gateOf(
-          { ...balance, confirmedAny },
-          opts.area,
-          admission,
-          opts.artistId === undefined ? undefined : artistPositionIn(balance.artists.find((a) => a.artistId === opts.artistId), opts.area),
-        ),
-        admission: { ...rows, active: admission.active, thresholdCents: admission.thresholdCents, hadPayout: admission.hadPayout },
+        payout: gateOf({ ...balance, confirmedAny }, opts.area, admission, opts.artistId),
+        admission: { ...rows, active: admission.active, thresholdCents: admission.thresholdCents, hadPayout: admission.hadPayout, heldArtistIds: admission.heldArtistIds ?? [] },
       },
     };
   }
@@ -322,15 +317,18 @@ export function createFacadeContext(
     // D-291: the payout gate of the pseudonym: the checks of its owner (the contract, the payee, the holds, the answer,
     // the payouts without a proof) on the position of this pseudonym
     const ownerId = entry.ownerId;
+    const canon = (a: string) => calc.artistIndex.get(a)?.id ?? a;
+    const holdsOfOwner = ownerId ? await settlements.listHolds({ ownerId, status: 'active' }) : [];
     const admission = ownerId
       ? await db.snapshot(async () =>
           admissionOf(
             {
               payee: (await settlements.listPayees({ ownerId, active: true }))[0] ?? null,
-              holds: await settlements.listHolds({ ownerId, status: 'active' }),
+              holds: holdsOfOwner,
               answers: await settlements.listAnswers({ ownerId, active: true }),
             },
             {
+              canon,
               active: (await settlements.listPayees({})).length > 0,
               thresholdCents: contractThresholds(await owners.approvedContracts(), view?.labelId).get(ownerId) ?? null,
               labelId: view?.labelId,
@@ -339,15 +337,21 @@ export function createFacadeContext(
           ),
         )
       : undefined;
+    // D-292: the hold of this pseudonym closes its payout (one without a pseudonym closes every pseudonym of the owner)
+    const heldHere = admission?.heldArtistIds?.includes(entry.id) ?? false;
     const payout = payoutGate({
       confirmed: ownerGate.confirmed,
       confirmedAny: ownerGate.confirmedAny,
       blocking: ownerGate.blockingPayouts,
       payableCents: floorToCents(money.total.position),
       thresholdCents: config.payoutThresholdCents,
-      ...(admission ? { admission } : {}),
+      ...(admission ? { admission: heldHere ? { ...admission, held: true } : admission } : {}),
     });
-    return { artist, owner, ...money, payout, blockingPayouts: ownerGate.blockingPayouts };
+    // the holds the pseudonym sees: its own and those on every pseudonym of its owner, of the book of the view
+    const holds = holdsOfOwner.filter(
+      (h) => (h.artistId === null || canon(h.artistId) === entry.id) && (view === undefined || h.labelId === null || h.labelId === view.labelId),
+    );
+    return { artist, owner, ...money, payout, blockingPayouts: ownerGate.blockingPayouts, holds };
   }
 
   /** What a viewer reaches (D-171): the ISRC rule and the visibility of its labels, read lazily once per call. */
@@ -362,26 +366,51 @@ export function createFacadeContext(
     return Decimal.min(Object.values(row.byLabel).reduce((s, x) => s.add(x.positionByArea[area]), new Decimal(0)), row.position);
   }
 
-  /** The payout gate of a balance (N19): the very decision the payout button takes. */
+  /**
+   * The payout gate of a balance (N19): the very decision the payout button takes. D-292: a hold names a pseudonym.
+   * The gate of one pseudonym (`pseudonym`) is closed by its own hold; the owner's button leaves the held pseudonyms
+   * out of what it pays.
+   */
   function gateOf(
-    b: Pick<ReturnType<typeof ownerBalance>, 'confirmed' | 'confirmedAny' | 'blockingPayouts' | 'total'>,
+    b: Pick<ReturnType<typeof ownerBalance>, 'confirmed' | 'confirmedAny' | 'blockingPayouts' | 'total' | 'artists'>,
     /** D-173 К10: the area pays min(payable of the area, payable of the book); without it (or `all`) the book. */
     area?: PayoutArea,
     /** D-176: the admission of the owner (payee, holds, answers, the contract threshold); without it the old checks only. */
     admission?: Admission,
-    /** D-291: the position of one pseudonym: the gate of its own payout reads it instead of the owner's payable. */
-    position?: Decimal,
+    /** D-291: one pseudonym (its surviving id): the gate of its own payout reads its position instead of the owner's payable. */
+    pseudonym?: string,
   ) {
-    // D-181: what is paid is Σ of the positive positions (`payableShown`), never the net of the formula
-    const payable =
-      position ?? (area === undefined || area === 'all' ? b.total.payableShown : Decimal.min(b.total.byArea[area].payableShown, b.total.payableShown));
+    const held = new Set(admission?.heldArtistIds ?? []);
+    const ZERO = new Decimal(0);
+    let payable: Decimal;
+    let adm = admission;
+    if (pseudonym !== undefined) {
+      payable = artistPositionIn(b.artists.find((a) => a.artistId === pseudonym), area);
+      if (adm && held.has(pseudonym)) adm = { ...adm, held: true };
+    } else {
+      // D-181: what is paid is Σ of the positive positions (`payableShown`), never the net of the formula; D-292:
+      // without the positive positions of the pseudonyms on hold
+      const rows = b.artists.filter((a) => held.has(a.artistId));
+      const out = (ar?: PayoutArea) =>
+        rows.reduce((s, a) => s.add(Decimal.max(ar === undefined || ar === 'all' ? a.position : Object.values(a.byLabel).reduce((x, y) => x.add(y.positionByArea[ar]), ZERO), 0)), ZERO);
+      const of = (minus: boolean) => {
+        const whole = b.total.payableShown.sub(minus ? out() : ZERO);
+        return area === undefined || area === 'all' ? whole : Decimal.min(b.total.byArea[area].payableShown.sub(minus ? out(area) : ZERO), whole);
+      };
+      payable = of(true);
+      // everything payable is on hold: the gate says «hold» for the amount held, not «nothing to pay»
+      if (adm && rows.length > 0 && floorToCents(payable) <= 0 && floorToCents(of(false)) > 0) {
+        payable = of(false);
+        adm = { ...adm, held: true };
+      }
+    }
     return payoutGate({
       confirmed: b.confirmed,
       confirmedAny: b.confirmedAny,
       blocking: b.blockingPayouts,
       payableCents: floorToCents(payable),
       thresholdCents: config.payoutThresholdCents,
-      ...(admission ? { admission } : {}),
+      ...(adm ? { admission: adm } : {}),
     });
   }
 

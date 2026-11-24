@@ -73,6 +73,8 @@ export const holds = s.table('holds', {
   ownerId: text('owner_id').notNull(),
   /** The book the hold acts in; null = every book. */
   labelId: text('label_id'),
+  /** D-292: the pseudonym whose payouts the hold closes; null = every pseudonym of the owner (the holds before D-292). */
+  artistId: text('artist_id'),
   kind: text('kind', { enum: ['decision', 'artist_request', 'question', 'dispute'] }).notNull(),
   /** Closes the payout (a hold, a dispute that blocks the row) or informs only. */
   blocks: boolean('blocks').notNull(),

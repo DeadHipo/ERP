@@ -201,4 +201,35 @@ describe('the position per pseudonym (D-181)', () => {
     expect((await f.artistBalance(c.id('M'), {}, zero)).settlement.total.position.toFixed()).toBe('40');
     await c.verify();
   });
+
+  it('D-292: a hold on a pseudonym closes its payout and leaves it out of the owner\'s payout; all on hold = «hold»', async () => {
+    const { c, f, owner, zero } = await world();
+    await c.second('M', 'P');
+    const basis = await approvedDoc(f, 'adjustment_basis', owner);
+    await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-40.00', ownerId: owner, artistId: c.id('M'), date: '2026-02-28', documentId: basis.id, comment: 'opening position', labelId: zero });
+    await c.person('X');
+    await expect(f.createHold({ ownerId: owner, artistId: c.id('X'), kind: 'decision', reason: 'not ours' })).rejects.toMatchObject({ code: 'artist_not_of_owner' });
+    const hold = await f.createHold({ ownerId: owner, artistId: c.id('P'), kind: 'question', reason: 'a question on P' });
+    expect(hold.artistId).toBe(c.id('P'));
+    // P (100) is closed, M (40) is not; the owner's button pays M alone
+    const p = await f.artistBalance(c.id('P'), {}, zero);
+    expect(p.payout).toMatchObject({ allowed: false, reason: 'hold', amountCents: 10000 });
+    expect(p.holds.map((h) => h.id)).toEqual([hold.id]);
+    const m = await f.artistBalance(c.id('M'), {}, zero);
+    expect([m.payout.allowed, m.payout.amountCents, m.holds.length]).toEqual([true, 4000, 0]);
+    expect((await f.ownerBalance(owner, {}, zero)).payout).toMatchObject({ allowed: true, amountCents: 4000 });
+    expect((await f.listAdmission({ ownerId: owner })).holds.map((h) => [h.artistId, h.pseudonym])).toEqual([[c.id('P'), 'P']]);
+    await expect(f.createPayout(owner, { labelId: zero, artistId: c.id('P') })).rejects.toMatchObject({ code: 'hold' });
+    // a second hold, on M: everything payable is on hold, the owner's gate says so
+    const second = await f.createHold({ ownerId: owner, artistId: c.id('M'), kind: 'decision', reason: 'wait' });
+    expect((await f.ownerBalance(owner, {}, zero)).payout).toMatchObject({ allowed: false, reason: 'hold', amountCents: 14000 });
+    await f.releaseHold(second.id, 'go');
+    const op = await f.createPayout(owner, { labelId: zero, area: 'all' });
+    expect([op.amountCents, op.allocation]).toEqual([4000, { [c.id('M')]: 4000 }]);
+    await f.attachPaymentProof(op.id, { fileRef: 'dummy://proof.pdf' });
+    // the release opens P again
+    await f.releaseHold(hold.id, 'answered');
+    expect((await f.artistBalance(c.id('P'), {}, zero)).payout).toMatchObject({ allowed: true, amountCents: 10000 });
+    await c.verify();
+  });
 });

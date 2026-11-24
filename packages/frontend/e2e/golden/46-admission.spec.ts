@@ -10,6 +10,7 @@ test.describe.configure({ mode: 'serial' });
 
 const PSEUDONYM = 'S56 Admit e2e';
 let ownerId = '';
+let artistId = '';
 
 const gate = (page: Page) => page.getByTestId('admission-gate');
 async function openAdmission(page: Page) {
@@ -28,6 +29,7 @@ test('S56 an owner with a contract and an opening position: the gate is allowed 
   ownerId = (owner.body as { id: string }).id;
   const artist = await apiPost(request, '/artists', { pseudonym: PSEUDONYM, ownerId, force: true });
   expect(artist.status).toBe(201);
+  artistId = (artist.body as { id: string }).id;
   const doc = await apiPost(request, '/documents', { kind: 'contract', title: 'Contract S56 e2e', fileRef: 'dummy://s56.pdf', ownerId, requiresApproval: true });
   expect(doc.status).toBe(201);
   expect((await apiPost(request, `/documents/${(doc.body as { id: string }).id}/approve`, {})).status).toBe(200);
@@ -80,15 +82,25 @@ test('S56 the first payee turns the admission on: the first payout needs an answ
 });
 
 test('S56 a hold closes the payout, its release opens it; P9 and P10 show the same reason', async ({ page }) => {
+  // D-292: a hold is put on the pseudonym, on its own page; the owner's tab only lists it
   await openAdmission(page);
+  await expect(page.getByTestId('action-create-hold')).toHaveCount(0);
+  await openAs(page, `/artists/${artistId}?tab=balance&label=${labelOf('0to8')}`);
+  await settled(page);
+  await expect(page.getByTestId('artist-payout-gate').locator('[data-allowed]')).toHaveAttribute('data-allowed', 'true');
   await page.getByTestId('action-create-hold').click();
   await page.getByTestId('field-hold-reason').fill('the artist asked to wait');
   await page.getByTestId('action-hold-submit').click();
   await toastOk(page, 'Холд поставлен');
   await settled(page);
+  await expect(page.getByTestId('artist-payout-gate').locator('[data-allowed]')).toHaveAttribute('data-reason', 'hold');
+  await expect(page.getByTestId('artist-holds').locator('[data-testid^="hold-"]')).toHaveAttribute('data-own', 'true');
+  // the only pseudonym of the owner is on hold: the owner's gate says the same
+  await openAdmission(page);
   await expect(gate(page)).toHaveAttribute('data-reason', 'hold');
   const hold = page.locator('[data-testid^="hold-"][data-status="active"]').first();
   await expect(hold).toHaveAttribute('data-kind', 'decision');
+  await expect(hold.locator('[data-col="artist"]')).toContainText(PSEUDONYM);
   await openAs(page, `/owners/${ownerId}?tab=balance&label=${labelOf('0to8')}`);
   await settled(page);
   await expect(page.getByTestId('payout-gate').locator('[data-reason]')).toHaveAttribute('data-reason', 'hold');

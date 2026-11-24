@@ -9,6 +9,7 @@ import { ActionButton } from '../../components/ActionButton';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useWriteLabel } from '../../lib/label';
 import { GateChip } from '../owners/OwnersPage';
+import { HoldDialog, ReasonDialog } from '../owners/AdmissionTab';
 import { useTracks } from '../../api/queries/tracks';
 import { EntityLink } from '../../components/EntityLink';
 import { TrackName } from '../../components/TrackName';
@@ -92,6 +93,53 @@ function ArtistPayButton(props: { balance: ArtistBalance }) {
 }
 
 /**
+ * D-292: the holds of the pseudonym: its own, and those on every pseudonym of its owner (set before D-292). A new hold
+ * is put on this pseudonym; it closes its payout and leaves it out of the owner's payout.
+ */
+function ArtistHolds(props: { balance: ArtistBalance }) {
+  const m = props.balance;
+  const h = ru.operations.admission;
+  const [creating, setCreating] = useState(false);
+  const [releasing, setReleasing] = useState<string | null>(null);
+  return (
+    <Section
+      title={h.holds.artistTitle}
+      testId="artist-holds"
+      toolbar={
+        <ActionButton name="create-hold" op="POST /settlements/holds" variant="secondary" isDisabled={m.ownerId === null} reason={t.pay.noOwner} onPress={() => setCreating(true)}>
+          {h.holds.add}
+        </ActionButton>
+      }
+    >
+      {m.holds.length === 0 ? (
+        <span className="text-sm text-muted" data-testid="holds-none">{h.holds.none}</span>
+      ) : (
+        <SimpleTable head={[h.holds.cols.artist, h.holds.cols.kind, h.holds.cols.blocks, h.holds.cols.reason, h.holds.cols.release, h.holds.cols.since, '']}>
+          {m.holds.map((x) => (
+            <tr key={x.id} data-testid={`hold-${x.id}`} data-kind={x.kind} data-blocks={String(x.blocks)} data-own={String(x.artistId !== null && x.artistId !== undefined)}>
+              <Td col="artist">{x.artistId ? h.holds.thisArtist : h.holds.allArtists}</Td>
+              <Td col="kind">{h.holdKinds[x.kind]}</Td>
+              <Td col="blocks">{x.blocks ? h.blocks.yes : h.blocks.no}</Td>
+              <Td col="reason">{x.reason}</Td>
+              <Td col="release">{x.releaseWhen ?? '—'}</Td>
+              <Td col="since">{x.since}</Td>
+              <Td>
+                <ActionButton name={`release-hold-${x.id}`} op="POST /settlements/holds/:id/release" compact variant="secondary" onPress={() => setReleasing(x.id)}>
+                  {h.holds.release}
+                </ActionButton>
+              </Td>
+            </tr>
+          ))}
+        </SimpleTable>
+      )}
+      <p className="mt-2 text-xs text-muted">{h.holds.artistNote}</p>
+      {creating && m.ownerId ? <HoldDialog ownerId={m.ownerId} artistId={m.artistId} labelId={m.label?.id ?? ''} onClose={() => setCreating(false)} /> : null}
+      {releasing ? <ReasonDialog what="hold" id={releasing} onClose={() => setReleasing(null)} /> : null}
+    </Section>
+  );
+}
+
+/**
  * P12 Деньги: the artist row of the owner balance as fields (all-time and for the period), waiting by reason, by label
  * of record, per ISRC, the positions (advances) and the advertising charged to this pseudonym. Every number is the
  * backend's (R1); the payout and the payable are the owner's (the owner link in the header).
@@ -159,6 +207,7 @@ export function ArtistBalanceTab(props: { balance: ArtistBalance }) {
         <p className="mt-2 text-xs text-muted">{t.settlement.note}</p>
       </Section>
       <ArtistPayButton balance={m} />
+      <ArtistHolds balance={m} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title={b.waitingByReason} testId="waiting-by-reason">
           {waiting.length === 0 ? (

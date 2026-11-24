@@ -227,7 +227,7 @@ export function payrollApi(ctx: FacadeContext) {
         for (const [reason, amount] of Object.entries(b.period.waitingBreakdown) as [CReason, Decimal][])
           if (!amount.isZero()) waiting.push({ ownerId: o.id, ownerName: o.name, reason, amount, paidAlready: t.paid });
         if (MONEY.every((k) => total[k].isZero()) && payable.isZero()) continue;
-        const gate = gateOf(b, area, admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId, operations: ops.filter((x) => x.ownerId === o.id) }));
+        const gate = gateOf(b, area, admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId, operations: ops.filter((x) => x.ownerId === o.id), canon: (a) => calc.artistIndex.get(a)?.id ?? a }));
         const blockedByOtherLabel =
           gate.reason === 'payout_blocked' && b.blockingPayouts.every((id) => opById.get(id)?.labelId !== labelId);
         rows.push(...pseudonymRows);
