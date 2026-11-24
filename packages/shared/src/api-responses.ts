@@ -1586,10 +1586,14 @@ export const artistBalanceSchema = z.object({
     earned: money.describe(D.earned),
     waiting: money.describe(D.waiting),
     waitingBreakdown: cBreakdown,
+    publishingEarned: money.describe('D-289: the publishing of the period that lands on this pseudonym, confirmed; not part of earned (master)'),
+    publishingWaiting: money.describe('D-289: the publishing of the period that lands on this pseudonym and waits; not part of waiting (master)'),
   }),
   total: z.object({
     earned: money.describe(D.earned),
     waiting: money.describe(D.waiting),
+    publishingEarned: money.describe('D-289: the publishing that lands on this pseudonym (the split of a song, D-287, or its confirmed ISRCs, D-280), confirmed, all time; not part of earned (master)'),
+    publishingWaiting: money.describe('D-289: the same publishing that waits (the terms of the owner are not confirmed); not part of waiting (master)'),
     recouped: money.describe(D.recouped),
     unrecouped: money.describe(D.unrecouped),
     recoupedFromMaster: money.describe('Part of this pseudonym\'s master income consumed by recoupment'),
@@ -1614,6 +1618,7 @@ export const artistBalanceSchema = z.object({
     )
     .describe("The book of every label of the pseudonym (by name, '?' = without a label): Σ books = total (D-168)"),
   tracks: z.array(z.object({ isrc: z.string().describe(D.isrc), net: money.describe(D.net), amount: money, waiting: money.describe(D.waiting) })),
+  publishing: balanceSchema.shape.publishing.describe('D-289: the publishing lines of the period that land on this pseudonym'),
   positions: balanceSchema.shape.positions,
   ads: balanceSchema.shape.ads,
   pendingOperations: balanceSchema.shape.pendingOperations,

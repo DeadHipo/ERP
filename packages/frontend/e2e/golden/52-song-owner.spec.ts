@@ -78,6 +78,12 @@ test('S18 the split of a song: set on «Треки», the money lands on the pse
   await openAs(page, `/owners/${sc(18).owners.W2 ?? ''}?tab=balance&label=`);
   await settled(page);
   await expect(page.getByTestId('balance-earned').getByTestId('money')).toHaveAttribute('title', '180');
+  // D-289: the page of the pseudonym names its publishing: the song of the split (90), not the owner's own T-B-181
+  await openAs(page, `/artists/${sc(18).artists.W2 ?? ''}?tab=publishing&label=`);
+  await settled(page);
+  await expect(page.getByTestId('publishing-earned').getByTestId('money')).toHaveAttribute('title', '90');
+  await expect(page.getByTestId('publishing-line')).toHaveCount(1);
+  await expect(page.getByTestId('publishing-line')).toContainText('T-A-181');
 
   // removed: the songwriter's link decides again
   await openAs(page, '/publishing-v2?tab=tracks&label=');

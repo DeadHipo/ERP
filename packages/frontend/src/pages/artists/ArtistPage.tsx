@@ -14,7 +14,7 @@ import { AssignOwnerAction } from '../reference/artists/AssignOwnerAction';
 import { PeriodBar } from '../owners/components/PeriodBar';
 import { usePeriod } from '../work/OverviewPage';
 import { ArtistBalanceTab } from './ArtistBalanceTab';
-import { ArtistDocumentsTab, ArtistHistoryTab, ArtistOperationsTab, ArtistRulesTab } from './tabs';
+import { ArtistDocumentsTab, ArtistHistoryTab, ArtistOperationsTab, ArtistPublishingTab, ArtistRulesTab } from './tabs';
 
 const t = ru.money.artist;
 
@@ -72,7 +72,7 @@ export function ArtistPage() {
                 <div className="flex flex-col items-end gap-2">
                   <div className="flex items-center gap-2 text-lg" data-testid="artist-headline">
                     <StaleBadge show={balance.isFetching && balance.data !== undefined} />
-                    {t.money.earned}: <Money value={balance.data?.total.earned} />
+                    {t.money.earnedMaster}: <Money value={balance.data?.total.earned} />
                   </div>
                   {d.owner === null ? <AssignOwnerAction artistId={d.artist.id} pseudonym={d.artist.pseudonym} /> : null}
                 </div>
@@ -84,6 +84,15 @@ export function ArtistPage() {
                   content: (
                     <QueryView query={balance} money>
                       {(b) => <ArtistBalanceTab balance={b} />}
+                    </QueryView>
+                  ),
+                },
+                {
+                  id: 'publishing',
+                  label: t.tabs.publishing,
+                  content: (
+                    <QueryView query={balance} money>
+                      {(b) => <ArtistPublishingTab balance={b} />}
                     </QueryView>
                   ),
                 },

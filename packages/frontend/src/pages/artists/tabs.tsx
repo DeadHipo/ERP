@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { ArtistDetail } from '@erp/shared/api-responses';
+import type { ArtistBalance, ArtistDetail } from '@erp/shared/api-responses';
 import { ownerQueries } from '../../api/queries/owners';
 import { settlementQueries } from '../../api/queries/settlements';
 import { AuditTable } from '../../components/AuditTable';
@@ -10,7 +10,8 @@ import { formatDateTime } from '../../lib/datetime';
 import { fmt, ru } from '../../i18n/ru';
 import { OperationsGrid } from '../operations/OperationsGrid';
 import { ArtistTracks } from './ArtistTracks';
-import { Section, SimpleTable, Td } from '../owners/components/Fact';
+import { Money } from '../../components/Money';
+import { Fact, Section, SimpleTable, Td } from '../owners/components/Fact';
 
 const t = ru.money.artist;
 
@@ -107,6 +108,44 @@ export function ArtistHistoryTab(props: { artistId: string }) {
       <QueryView query={query} isEmpty={(d) => d.items.length === 0} emptyMessage={ru.audit.empty}>
         {(data) => <AuditTable items={data.items} />}
       </QueryView>
+    </div>
+  );
+}
+
+/**
+ * P12 Паблишинг (D-289): the publishing that lands on this pseudonym (the split of a song, or its confirmed ISRCs):
+ * the sums of all time and the lines of the period, as the owner's tab shows its own. Every number is the backend's.
+ */
+export function ArtistPublishingTab(props: { balance: ArtistBalance }) {
+  const m = props.balance;
+  const b = ru.money.balance;
+  return (
+    <div className="flex flex-col gap-4" data-testid="publishing-tab">
+      <Section title={t.money.publishingTotals} testId="artist-publishing-totals">
+        <Fact testId="publishing-earned" label={t.money.publishingEarned} value={m.total.publishingEarned} strong />
+        <Fact testId="publishing-waiting" label={t.money.publishingWaiting} value={m.total.publishingWaiting} />
+        <p className="text-xs text-muted">{t.money.publishingNote}</p>
+      </Section>
+      <Section title={b.publishingLines}>
+        {m.publishing.length === 0 ? (
+          <span className="text-sm text-muted" data-testid="publishing-empty">{t.money.publishingEmpty}</span>
+        ) : (
+          <SimpleTable head={[b.period, b.workTitle, b.amount, b.percent, b.category, b.reason]}>
+            {m.publishing.map((x, i) => (
+              <tr key={`${x.period}-${x.workTitle}-${i}`} data-testid="publishing-line" data-period={x.period}>
+                <Td col="period">{x.period}</Td>
+                <Td col="workTitle">{x.workTitle}</Td>
+                <Td col="amount">
+                  <Money value={x.amount} />
+                </Td>
+                <Td>{x.percent} %</Td>
+                <Td col="category">{x.category}</Td>
+                <Td>{x.reason ? (ru.reasons[x.reason as keyof typeof ru.reasons] ?? x.reason) : ''}</Td>
+              </tr>
+            ))}
+          </SimpleTable>
+        )}
+      </Section>
     </div>
   );
 }

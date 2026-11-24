@@ -43,8 +43,10 @@ export function ArtistBalanceTab(props: { balance: ArtistBalance }) {
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title={t.total} testId="balance-total">
-          <Fact testId="balance-earned" label={t.earned} value={m.total.earned} strong />
-          <Fact testId="balance-waiting" label={t.waiting} value={m.total.waiting} />
+          <Fact testId="balance-earned" label={t.earnedMaster} value={m.total.earned} strong />
+          <Fact testId="balance-publishingEarned" label={t.publishingEarned} value={m.total.publishingEarned} strong />
+          <Fact testId="balance-waiting" label={t.waitingMaster} value={m.total.waiting} />
+          <Fact testId="balance-publishingWaiting" label={t.publishingWaiting} value={m.total.publishingWaiting} />
           <Fact testId="balance-recouped" label={t.recouped} value={m.total.recouped} />
           <Fact testId="balance-unrecouped" label={t.unrecouped} value={m.total.unrecouped} />
           <Fact testId="balance-recoupedFromMaster" label={t.recoupedFromMaster} value={m.total.recoupedFromMaster} />
@@ -59,6 +61,8 @@ export function ArtistBalanceTab(props: { balance: ArtistBalance }) {
           <Fact testId="balance-received" label={t.received} value={m.period.received} />
           <Fact testId="balance-periodEarned" label={t.periodEarned} value={m.period.earned} />
           <Fact testId="balance-periodWaiting" label={t.periodWaiting} value={m.period.waiting} />
+          <Fact testId="balance-periodPublishingEarned" label={t.publishingEarned} value={m.period.publishingEarned} />
+          <Fact testId="balance-periodPublishingWaiting" label={t.publishingWaiting} value={m.period.publishingWaiting} />
           <p className="text-xs text-muted">{b.calculatedFor}</p>
         </Section>
       </div>

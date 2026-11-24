@@ -607,7 +607,7 @@ describe('the split of a song (D-287)', () => {
       .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
 
   it('one pseudonym at the whole song gives the money of the song\'s own owner (D-279), on the pseudonym', async () => {
-    const { f, registrar, owner, main, songA } = await world();
+    const { f, registrar, owner, main, second, songA } = await world();
     expect(await songParts(f)).toEqual([[registrar.id, null, '100', '90', '90', '10', 'C']]);
     await f.setPubV2SongOwner(songA.songId, owner.id, 'tester');
     const byOwner = await songParts(f);
@@ -621,6 +621,16 @@ describe('the split of a song (D-287)', () => {
     const b = await f.ownerBalance(owner.id);
     expect([b.total.ownerPosition.toString(), b.total.payable.toString()]).toEqual(['0', '50']);
     expect(b.artists.map((a) => [a.pseudonym, a.position.toString()]).sort()).toEqual([['SYNTH MAIN', '50'], ['SYNTH SECOND', '0']]);
+    // D-289: the pseudonym's own page names its publishing; the other pseudonym of the owner has none
+    const mine = await f.artistBalance(main.id);
+    expect([mine.total.publishingEarned.toString(), mine.total.publishingWaiting.toString(), mine.period.publishingEarned.toString()]).toEqual(['50', '0', '50']);
+    expect(mine.publishing.map((p) => [p.period, p.workTitle, p.payable.toString(), p.percent.toString(), p.amount.toString(), p.category])).toEqual([
+      ['2026-Q2', 'Song A', '100', '50', '50', 'B'],
+    ]);
+    expect(mine.total.earned.toString()).toBe('0');
+    const others = await f.artistBalance(second.id);
+    expect([others.total.publishingEarned.toString(), others.publishing.length]).toEqual(['0', 0]);
+    expect((await f.artistBalance(main.id, { from: '2026-07', to: '2026-09' })).publishing).toEqual([]);
     // the other song of the registrar is not touched
     expect((await calc(f)).filter((p) => p.workTitle === 'Song B').map((p) => [p.ownerId, p.authorAmount.toFixed()])).toEqual([[registrar.id, '36']]);
     // removed: the song's own owner decides again

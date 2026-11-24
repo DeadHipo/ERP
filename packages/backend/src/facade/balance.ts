@@ -1129,10 +1129,16 @@ export interface ArtistMoney {
     earned: Decimal;
     waiting: Decimal;
     waitingBreakdown: Partial<Record<CReason, Decimal>>;
+    /** D-289: the publishing of the period that lands on this pseudonym, confirmed and waiting. */
+    publishingEarned: Decimal;
+    publishingWaiting: Decimal;
   };
   total: {
     earned: Decimal;
     waiting: Decimal;
+    /** D-289: the publishing that lands on this pseudonym (the split of a song, or its confirmed ISRCs), all time. */
+    publishingEarned: Decimal;
+    publishingWaiting: Decimal;
     recouped: Decimal;
     unrecouped: Decimal;
     recoupedFromMaster: Decimal;
@@ -1145,6 +1151,8 @@ export interface ArtistMoney {
   };
   /** The book of every label of the pseudonym (by name, '?' = without a label); Σ books = total (D-168). */
   byLabel: Record<string, ArtistMoneyBook>;
+  /** D-289: the publishing lines of the period that land on this pseudonym, as the owner's (`OwnerBalance.publishing`). */
+  publishing: OwnerBalance['publishing'];
   tracks: ArtistBalance['tracks'];
   positions: PositionView[];
   ads: AdChargeView[];
@@ -1213,6 +1221,25 @@ export function artistBalance(
     }
     trackAgg.set(u.isrc, t);
   }
+  // D-289: the publishing that lands on this pseudonym: the lines of its owner that name it (D-280, D-287). The same
+  // lines the owner balance puts on the pseudonym's position; nothing is calculated anew.
+  const publishing: ArtistMoney['publishing'] = [];
+  const pub = { earned: ZERO, waiting: ZERO, periodEarned: ZERO, periodWaiting: ZERO };
+  if (ownerId)
+    for (const p of index.owner?.publishing ?? calc.publishing) {
+      if (p.ownerId !== ownerId || !p.artistId || (calc.artistIndex.get(p.artistId)?.id ?? p.artistId) !== id) continue;
+      if (!inView(keyOf(p.labelId))) continue;
+      const inP = pubInPeriod(p, f);
+      if (p.category === 'B') {
+        pub.earned = pub.earned.add(p.authorAmount);
+        if (inP) pub.periodEarned = pub.periodEarned.add(p.authorAmount);
+      } else {
+        pub.waiting = pub.waiting.add(p.authorAmount);
+        if (inP) pub.periodWaiting = pub.periodWaiting.add(p.authorAmount);
+      }
+      if (inP)
+        publishing.push({ period: p.period, workTitle: p.workTitle, payable: p.payable, percent: p.percent, amount: p.authorAmount, category: p.category, reason: p.reason });
+    }
   const tracks =
     row?.tracks ??
     [...trackAgg.values()]
@@ -1237,7 +1264,7 @@ export function artistBalance(
   const rowBooks = row?.byLabel ?? {};
   const rowKeyOf = new Map(Object.entries(rowBooks).map(([name, b]) => [keyOf(b.labelId), name]));
   const keys = namedKeys(calc, [...earnedBy.map.keys(), ...paidBy.map.keys(), ...adsBy.map.keys(), ...rowKeyOf.keys()]);
-  const total: ArtistMoney['total'] = { earned: ZERO, waiting: ZERO, recouped: ZERO, unrecouped: ZERO, recoupedFromMaster: ZERO, adsCharged: ZERO, paid: ZERO, position: ZERO };
+  const total: ArtistMoney['total'] = { earned: ZERO, waiting: ZERO, publishingEarned: pub.earned, publishingWaiting: pub.waiting, recouped: ZERO, unrecouped: ZERO, recoupedFromMaster: ZERO, adsCharged: ZERO, paid: ZERO, position: ZERO };
   for (const { key, name } of keys) {
     const rb = rowBooks[rowKeyOf.get(key) ?? ''];
     const b: ArtistMoneyBook = {
@@ -1274,9 +1301,12 @@ export function artistBalance(
       earned: row?.earned ?? pEarned,
       waiting: row?.waiting ?? pWaiting,
       waitingBreakdown,
+      publishingEarned: pub.periodEarned,
+      publishingWaiting: pub.periodWaiting,
     },
     total,
     byLabel,
+    publishing,
     tracks,
     positions: (owner?.positions ?? []).filter((p) => p.artistId === id),
     ads,
