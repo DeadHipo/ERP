@@ -92,6 +92,4 @@ test('S52 asOf 2026-03 on P9, the export and P10: earned 50, paid 0, payable 45 
   await expect(page.getByTestId('balance-earned').getByTestId('money')).toHaveAttribute('title', '50');
   await expect(page.getByTestId('balance-paid').getByTestId('money')).toHaveAttribute('title', '0');
   await expect(page.getByTestId('balance-payable').getByTestId('money')).toHaveAttribute('title', '45');
-  await expect(page.getByTestId('action-pay')).toBeDisabled();
-  await expect(page.getByTestId('action-pay').locator('..')).toContainText('уберите срез');
 });

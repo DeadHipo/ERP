@@ -34,8 +34,6 @@ test('S38 under «Все»: the books of 0to8 and Echo8 add up to the owner; the
   }
   await expect(page.getByTestId(`position-${k.extra['advance-unlabelled']}`)).toBeVisible();
   await expect(page.getByTestId(`position-${k.extra['advance-echo8']}`)).toBeVisible();
-  await expect(page.getByTestId('action-pay')).toBeDisabled();
-  await expect(page.getByTestId('payout-gate')).toContainText('выберите лейбл');
 });
 
 test('S38 P1 and P21 (D-169): a file per account, each row in its own book; no file without a label', async ({ page }) => {
@@ -68,7 +66,7 @@ test('S38 the switch: under Echo8 the book of Echo8 alone, its advance only; the
   await expect(page.getByTestId('by-label-0to8')).toHaveCount(0);
   await expect(page.getByTestId(`position-${k.extra['advance-echo8']}`)).toBeVisible();
   await expect(page.getByTestId(`position-${k.extra['advance-unlabelled']}`)).toHaveCount(0);
-  await expect(page.getByTestId('action-pay')).toBeEnabled();
+  await expect(page.getByTestId('payout-gate').getByTestId('gate-allowed')).toBeVisible();
   // the stored switch survives a reload without the parameter; a link with `?label=` wins over it
   await page.reload();
   await settled(page);
@@ -84,9 +82,14 @@ test('S38 the switch: under Echo8 the book of Echo8 alone, its advance only; the
 test('S38 the payout under 0to8 pays the book (10.00) and carries the label; after the proof the 0to8 book is 0, Echo8 keeps 20', async ({ page, request }) => {
   const k = sc(38);
   const ownerId = k.owners.A ?? '';
-  await openAs(page, `/owners/${ownerId}?tab=balance&label=${k.labels['0to8']}`);
+  // D-293: the payout is made on the page of the pseudonym, under the label
+  await openAs(page, `/artists/${k.artists.A}?tab=balance&label=`);
   await settled(page);
-  await page.getByTestId('action-pay').click();
+  await expect(page.getByTestId('action-pay-artist')).toBeDisabled();
+  await expect(page.getByTestId('artist-payout-gate')).toContainText('выберите лейбл');
+  await openAs(page, `/artists/${k.artists.A}?tab=balance&label=${k.labels['0to8']}`);
+  await settled(page);
+  await page.getByTestId('action-pay-artist').click();
   const dialog = page.getByTestId('confirm-dialog');
   await expect(dialog).toContainText('Лейбл: 0to8');
   await expect(dialog).toContainText('К выплате: $10.00 (будет отправлено 1000 центов)');

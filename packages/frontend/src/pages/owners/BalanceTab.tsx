@@ -5,31 +5,22 @@ import { useQuery } from '@tanstack/react-query';
 import type { z } from 'zod';
 import type { balanceQuery } from '@erp/shared/api-schemas';
 import type { Balance, CReason, Operation } from '@erp/shared/api-responses';
-import * as api from '../../api/client';
-import { useAction } from '../../api/queries/core';
-import { ownerQueries } from '../../api/queries/owners';
 import { settlementQueries } from '../../api/queries/settlements';
 import { useTracks } from '../../api/queries/tracks';
 import { statusLabel } from '../../components/StatusChip';
-import { ActionButton } from '../../components/ActionButton';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EntityLink } from '../../components/EntityLink';
+import { GateChip } from './OwnersPage';
 import { Money } from '../../components/Money';
-import { SelectField } from '../../components/fields/SelectField';
 import { formatMoney } from '../../lib/money';
-import { useWriteLabel } from '../../lib/label';
 import { fmt, ru } from '../../i18n/ru';
 import { centsToText } from './components/cents';
 import { Fact, Section, SimpleTable, Td } from './components/Fact';
 import { scopeText, scopeTitle } from '../operations/scope-text';
-import { GateChip } from './OwnersPage';
 
 const t = ru.money.balance;
 const k = ru.operations.book;
 /** The period, the cut and the area of the owner's money call (P10), for the area read of the payout dialog. */
 type BalancePeriod = Omit<z.input<typeof balanceQuery>, 'label'>;
-type Area = 'master' | 'publishing' | 'all';
-const AREAS: readonly Area[] = ['master', 'publishing', 'all'];
 
 /** One operation as the operator reads it: date · meaning · amount · pseudonym (from `GET /settlements/operations`). */
 function operationText(op: Operation | undefined, id: string): string {
@@ -117,7 +108,7 @@ function PeriodMonths(props: { period: Balance['period'] }) {
   );
 }
 
-/** P10 Баланс: the formula as fields, the gate and the payout button, waiting by reason, by label, per pseudonym and ISRC, positions. */
+/** P10 Сводка (D-293): the formula as fields, the pseudonyms with their positions (the payout is on the page of a pseudonym), waiting by reason, by label, per pseudonym and ISRC, positions. */
 export function BalanceTab(props: {
   ownerId: string;
   balance: Balance;
@@ -171,12 +162,43 @@ export function BalanceTab(props: {
           <Fact testId="balance-buyouts" label={k.buyouts} value={b.total.buyouts} />
           <Fact testId="balance-forgiven" label={k.forgiven} value={b.total.forgiven} />
         </Section>
-        <Section title={t.gate} testId="payout-gate">
-          <div className="flex flex-wrap items-center gap-2" data-allowed={String(b.payout.allowed)} data-reason={b.payout.reason ?? ''}>
+        <Section title={t.nicks.title} testId="owner-nicks">
+          {/* D-293: the owner is the legal side and the payee: the money is read and paid per pseudonym, on its page */}
+          <SimpleTable head={[t.nicks.cols.nick, t.nicks.cols.earned, t.nicks.cols.waiting, t.nicks.cols.position]}>
+            {b.artists.map((a) => (
+              <tr key={a.artistId} data-testid={`owner-nick-${a.artistId}`}>
+                <Td col="nick">
+                  <EntityLink kind="artist" id={a.artistId} label={a.pseudonym} />
+                </Td>
+                <Td col="earned">
+                  <Money value={a.earned} />
+                </Td>
+                <Td col="waiting">
+                  <Money value={a.waiting} />
+                </Td>
+                <Td col="position">
+                  <Money value={a.position ?? '0'} />
+                </Td>
+              </tr>
+            ))}
+            {b.total.ownerPosition !== undefined ? (
+              <tr data-testid="owner-nick-none">
+                <Td col="nick">{t.nicks.none}</Td>
+                <Td col="earned">—</Td>
+                <Td col="waiting">—</Td>
+                <Td col="position">
+                  <Money value={b.total.ownerPosition} />
+                </Td>
+              </tr>
+            ) : null}
+          </SimpleTable>
+          {/* the checks of the owner (contract, payee, a payout without a proof) as a status; the button is on the page of a pseudonym */}
+          <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="payout-gate" data-allowed={String(b.payout.allowed)} data-reason={b.payout.reason ?? ''}>
+            <span className="text-muted">{t.nicks.gate}:</span>
             <GateChip allowed={b.payout.allowed} reason={b.payout.reason} />
             <Money value={b.total.payableShown} />
           </div>
-          <PayButton ownerId={props.ownerId} balance={b} period={props.period} />
+          <p className="text-xs text-muted" data-testid="owner-nicks-note">{t.nicks.note}</p>
           {b.blockingPayouts.length > 0 ? (
             <div className="text-sm" data-testid="blocking-payouts">
               {t.blocking}:{' '}
@@ -377,87 +399,3 @@ function AdsSection(props: { balance: Balance }) {
   );
 }
 
-/**
- * «Выплатить» (17 §6): enabled only by `balance.payout.allowed` (else the reason beside it), under a label (D-168: the
- * button pays the book of the label; under «Все» it is unavailable with the hint) and without a cut `asOf` (the payout
- * pays today's balance). The ConfirmDialog chooses the area (D-173 FIX-8: `field-pay-area`, master by default) and states
- * the payable of that area and the cents its gate pays (`GET /owners/:id/balance?area=`, the OK waits for it; a gate
- * that refuses the area closes the OK with its reason) → `POST /owners/:id/payouts` with `labelId` and `area`; the toast
- * shows the response's `amountCents`.
- */
-function PayButton(props: { ownerId: string; balance: Balance; period: BalancePeriod }) {
-  const b = props.balance;
-  const [open, setOpen] = useState(false);
-  const [area, setArea] = useState<Area>('master');
-  const { labelId, closed, reason } = useWriteLabel();
-  const cut = props.period.asOf !== undefined || props.period.cut !== undefined; // D-208: at a cut too
-  // the gate of the chosen area: the same call with `area` (the money fields stay the book), only while the dialog is open
-  // (the button is closed under a cut, so the period has no `asOf` here)
-  const gate = useQuery({ ...ownerQueries.balance(props.ownerId, { ...props.period, area }, labelId), enabled: open && labelId !== '' });
-  const run = useAction(() => api.owners.payout(props.ownerId, { labelId, area }), {
-    invalidate: 'all',
-    success: (o) => fmt(ru.money.pay.toast, { amount: formatMoney(centsToText(o.amountCents)), date: o.date }),
-  });
-  const l = ru.money.pay.lines;
-  const m = formatMoney;
-  const g = gate.data?.payout;
-  const areaPayable = area === 'all' ? b.total.payable : b.total.byArea?.[area].payable;
-  const lines = [
-    fmt(l.label, { label: b.label?.name ?? t.allLabels }),
-    fmt(ru.operations.pay.areaLine, { area: ru.operations.kind.areas[area], amount: areaPayable !== undefined ? m(areaPayable) : '—' }),
-    fmt(l.payable, { amount: g ? m(centsToText(g.amountCents)) : '…', cents: g ? g.amountCents : '…' }),
-    fmt(l.formula, {
-      earned: m(b.total.earned),
-      recouped: m(b.total.recouped),
-      paid: m(b.total.paid),
-      returns: m(b.total.returns),
-      credits: m(b.total.credits),
-    }),
-    ...b.artists.map((a) => fmt(l.artist, { pseudonym: a.pseudonym, earned: m(a.earned), recouped: m(a.recouped) })),
-    l.snapshot,
-    l.deferred,
-  ];
-  const blocked = g && !g.allowed ? fmt(ru.operations.pay.blocked, { reason: g.reason ? ru.status.payoutGate[g.reason] : '—' }) : undefined;
-  return (
-    <>
-      <ActionButton
-        name="pay" op="POST /owners/:id/payouts"
-        isDisabled={!b.payout.allowed || closed || b.label === null || cut}
-        reason={
-          closed || b.label === null
-            ? reason
-            : cut
-              ? props.period.cut !== undefined
-                ? ru.cuts.picker.payClosed
-                : ru.operations.asOf.payClosed
-              : b.payout.reason
-                ? ru.status.payoutGate[b.payout.reason]
-                : undefined
-        }
-        isPending={run.isPending}
-        onPress={() => setOpen(true)}
-      >
-        {t.pay}
-      </ActionButton>
-      <ConfirmDialog
-        isOpen={open}
-        onOpenChange={setOpen}
-        title={ru.money.pay.title}
-        lines={lines}
-        isPending={run.isPending}
-        isLoading={gate.data === undefined || gate.isFetching}
-        blockedReason={blocked}
-        confirmLabel={t.pay}
-        onConfirm={() => run.mutate(undefined, { onSettled: () => setOpen(false) })}
-      >
-        <SelectField
-          name="pay-area"
-          label={ru.operations.pay.area}
-          value={area}
-          onChange={(v) => setArea(AREAS.find((a) => a === v) ?? 'master')}
-          options={AREAS.map((a) => ({ id: a, label: ru.operations.kind.areas[a] }))}
-        />
-      </ConfirmDialog>
-    </>
-  );
-}

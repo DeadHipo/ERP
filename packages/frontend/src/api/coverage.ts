@@ -43,7 +43,7 @@ export const OPERATION_COVERAGE = {
   'GET /owners/payroll': { page: 'P9', route: '/owners', note: 'D-173: action-payroll-export (closed under «Все») → field-payroll-area (master by default), field-payroll-sheet, action-payroll-download: format=csv saved as the server names it, with asOf of the page; the json form has no screen (the csv is the export)' },
   'GET /owners/:id': { page: 'P10', route: '/owners/:id' },
   'GET /owners/:id/balance': { page: 'P10', route: '/owners/:id', note: 'one call shared by the tabs (under a label its book: master of its files and publishing of its statements, D-169); asOf of field-as-of, or cut of field-balance-cut (D-208: balance-at-cut with action-balance-now, the payout closed), the book fields buyouts / forgiven / writtenOff / adjustments and byArea (balance-area-<area>, D-173); also the merge confirmation (the merged owner, once) and the pay dialog (area= of field-pay-area: the gate of that area)' },
-  'POST /owners/:id/payouts': { page: 'P10', route: '/owners/:id', note: 'action-pay on the balance tab: pays the book of the label (D-169), the area of field-pay-area (master by default, D-173 FIX-8); closed under a cut asOf or at a cut (D-208)' },
+  'POST /owners/:id/payouts': { page: 'P12', route: '/artists/:id', note: 'D-291, D-293: action-pay-artist on the tab «Деньги» of a pseudonym: pays its position in the book of the label (artistId), recorded on it; closed under «Все» and by the gate with its reason. The owner page has no pay button' },
 
   'GET /artists': { page: 'P11', route: '/artists', note: 'also the pseudonyms of the rows of P14 that carry only an artist id (useArtistNames)' },
   'GET /artists/duplicates': { page: 'P11', route: '/artists/duplicates' },

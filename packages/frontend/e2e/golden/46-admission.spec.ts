@@ -103,7 +103,7 @@ test('S56 a hold closes the payout, its release opens it; P9 and P10 show the sa
   await expect(hold.locator('[data-col="artist"]')).toContainText(PSEUDONYM);
   await openAs(page, `/owners/${ownerId}?tab=balance&label=${labelOf('0to8')}`);
   await settled(page);
-  await expect(page.getByTestId('payout-gate').locator('[data-reason]')).toHaveAttribute('data-reason', 'hold');
+  await expect(page.getByTestId('payout-gate')).toHaveAttribute('data-reason', 'hold');
   await openAdmission(page);
   const id = ((await page.locator('[data-testid^="hold-"][data-status="active"]').first().getAttribute('data-testid')) ?? '').replace('hold-', '');
   await page.getByTestId(`action-release-hold-${id}`).click();

@@ -41,13 +41,14 @@ test('S22/1 before: earned 15, recouped 10, remaining 0, payable 5; Pay → the 
   const position = page.getByTestId(`position-${k.extra['advance-operation']}`);
   await expect(position.locator('[data-col="remaining"]').getByTestId('money')).toHaveAttribute('title', '0');
   await expect(gate(page, 'allowed')).toBeVisible();
-  await page.getByTestId('action-pay').click();
+  // D-293: the payout is made on the page of the pseudonym (its position, recorded on it)
+  await openAs(page, `/artists/${k.artists.P}?tab=balance&label=${labelOf('0to8')}`);
+  await settled(page);
+  await page.getByTestId('action-pay-artist').click();
   const dialog = page.getByTestId('confirm-dialog');
   await expect(dialog).toContainText('Лейбл: 0to8');
-  await expect(dialog).toContainText('Область: мастер; к выплате в области $5.00'); // D-173: master by default
   await expect(dialog).toContainText('К выплате: $5.00 (будет отправлено 500 центов)');
-  await expect(dialog).toContainText('Заработано $15.00 − удержано $10.00 − выплачено $0.00');
-  await expect(dialog).toContainText('P-221: заработано $15.00, удержано $10.00');
+  await expect(dialog).toContainText('Остаток ника: заработано $15.00 + зачисления $0.00 − удержано $10.00 − реклама $0.00 − выплачено $0.00 = $5.00');
   await expect(dialog).toContainText('снимок будет сохранён');
   await expect(dialog).toContainText('e2e-operator');
   let posts = 0;
@@ -64,11 +65,12 @@ test('S22/1 before: earned 15, recouped 10, remaining 0, payable 5; Pay → the 
   expect(posts).toBe(1);
   // after: an unproved payout is not counted; it blocks the next one
   await settled(page);
+  await expect(page.getByTestId('artist-payout-gate').locator('[data-allowed]')).toHaveAttribute('data-reason', 'payout_blocked');
+  await openOwner(page, ownerId);
   await expectTotals(page, { paid: '0', payable: '5' });
   await expect(gate(page, 'payout_blocked')).toBeVisible();
   await expect(page.getByTestId(`blocking-${payoutId}`)).toBeVisible();
   await expect(page.getByTestId(`pending-${payoutId}`)).toBeVisible();
-  await expect(page.getByTestId('action-pay')).toBeDisabled();
   await expect(page.getByTestId('payout-gate')).toContainText('есть выплата без подтверждения');
   const again = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8') });
   expect([again.status, again.code]).toEqual([422, 'payout_blocked']);
@@ -146,7 +148,6 @@ test('S22/2 G27b read-only: earned 0, recouped 0, remaining 10, payable 0; the b
   const position = page.getByTestId(`position-${k.extra['advance-operation']}`);
   await expect(position.locator('[data-col="remaining"]').getByTestId('money')).toHaveAttribute('title', '10');
   await expect(gate(page, 'nothing_to_pay')).toBeVisible();
-  await expect(page.getByTestId('action-pay')).toBeDisabled();
 });
 
 // S43 (G56, D-169): a contract opens the label of its document; a document without a label opens every label. Not
@@ -175,7 +176,6 @@ test('S43 a 0to8 contract does not open Echo8 («нет договора с эт
   await openUnder('Echo8');
   await expect(gate(page, 'no_contract_for_label')).toBeVisible();
   await expect(page.getByTestId('payout-gate')).toContainText('нет договора с этим лейблом');
-  await expect(page.getByTestId('action-pay')).toBeDisabled();
   const refused = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('Echo8') });
   expect([refused.status, refused.code]).toEqual([422, 'no_contract_for_label']);
   // under 0to8 the contract opens the owner: only nothing to pay is left
@@ -212,16 +212,11 @@ test('S31/1 under 0to8 the Pay dialog: master 50,00 by default, the whole book 8
   await expect(page.getByTestId('publishing-line')).toHaveCount(1);
   await expect(page.getByTestId('publishing-line').locator('[data-col="amount"]').getByTestId('money')).toHaveAttribute('title', '30');
   await balanceTab(page);
-  await page.getByTestId('action-pay').click();
-  const dialog = page.getByTestId('confirm-dialog');
-  await expect(dialog).toContainText('Лейбл: 0to8');
-  await expect(dialog).toContainText('К выплате: $50.00 (будет отправлено 5000 центов)');
   await expect(page.getByTestId('balance-area-master').locator('[data-col="payable"]').getByTestId('money')).toHaveAttribute('title', '50');
-  await choose(page, 'pay-area', 'мастер и паблишинг');
-  await expect(dialog).toContainText('К выплате: $80.00 (будет отправлено 8000 центов)');
-  await expect(dialog).toContainText('Заработано $80.00 − удержано $0.00 − выплачено $0.00');
-  await page.getByTestId('confirm-dialog-cancel').click();
-  await expect(dialog).toHaveCount(0);
+  // D-293: the summary of the owner: the pseudonym holds the master (50), the publishing sits without a pseudonym (30)
+  await expect(page.getByTestId(`owner-nick-${sc(31, 1).artists.A}`).locator('[data-col="position"]').getByTestId('money')).toHaveAttribute('title', '50');
+  await expect(page.getByTestId('owner-nick-none').locator('[data-col="position"]').getByTestId('money')).toHaveAttribute('title', '30');
+  await expect(page.getByTestId('action-pay')).toHaveCount(0);
 });
 
 test('S18 W1 (publishing only) under 0to8: master has nothing to pay; the area «паблишинг» pays 50.00 (D-234: its row T-A at 50 %); Echo8 has nothing to pay', async ({ page, request }) => {
@@ -231,19 +226,15 @@ test('S18 W1 (publishing only) under 0to8: master has nothing to pay; the area �
   await openOwner(page, ownerId);
   await expectTotals(page, { earned: '50', payable: '50' });
   await expect(gate(page, 'allowed')).toBeVisible();
-  await page.getByTestId('action-pay').click();
-  const dialog = page.getByTestId('confirm-dialog');
-  // D-173: the master area (the default) of a publishing-only owner has nothing: the OK is closed with the gate's reason
-  await expect(dialog.getByTestId('confirm-dialog-blocked')).toContainText('нечего выплачивать');
-  await expect(dialog.getByTestId('confirm-dialog-ok')).toBeDisabled();
-  await choose(page, 'pay-area', 'паблишинг');
-  await expect(dialog).toContainText('К выплате: $50.00 (будет отправлено 5000 центов)');
-  await expect(dialog.getByTestId('confirm-dialog-blocked')).toHaveCount(0);
-  const paid = page.waitForResponse((r) => r.url().endsWith(`/owners/${ownerId}/payouts`) && r.request().method() === 'POST');
-  await dialog.getByTestId('confirm-dialog-ok').click();
-  const body = (await (await paid).json()) as { id: string; amountCents: number; labelId: string };
+  // D-293: this publishing sits on no pseudonym (`owner-nick-none`), so no page pays it: the API still does (the
+  // master area has nothing, the area «паблишинг» pays 50)
+  await expect(page.getByTestId('owner-nick-none').locator('[data-col="position"]').getByTestId('money')).toHaveAttribute('title', '50');
+  const master = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8') });
+  expect([master.status, master.code]).toEqual([422, 'nothing_to_pay']);
+  const paid = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8'), area: 'publishing' });
+  expect(paid.status).toBe(201);
+  const body = paid.body as { id: string; amountCents: number; labelId: string };
   expect([body.amountCents, body.labelId]).toEqual([5000, labelOf('0to8')]);
-  await toastOk(page, 'Выплачено: $50.00');
   const proof = await apiPost(request, `/settlements/operations/${body.id}/proof`, { fileRef: 'dummy://e2e-proof-181.pdf' });
   expect(proof.status).toBe(200);
   await openOwner(page, ownerId);

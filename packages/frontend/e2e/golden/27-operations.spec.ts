@@ -248,15 +248,18 @@ let payout = '';
 test('S31/4 pay 55 (5500 cents) and attach the proof → paid 55, payable 0', async ({ page }) => {
   const ownerId = sc(31, 4).owners.A ?? '';
   // the button pays under a label (D-168): the income of S31/4 is 0to8, so its book is the whole owner
-  await openAs(page, `/owners/${ownerId}?tab=balance&label=${labelOf('0to8')}`);
+  // D-293: the payout is made on the page of the pseudonym
+  await openAs(page, `/artists/${sc(31, 4).artists.A}?tab=balance&label=${labelOf('0to8')}`);
   await settled(page);
   await expect(page.getByTestId('confirm-dialog')).toHaveCount(0);
-  await page.getByTestId('action-pay').click();
+  await page.getByTestId('action-pay-artist').click();
   await expect(page.getByTestId('confirm-dialog')).toContainText('будет отправлено 5500 центов');
   const paid = page.waitForResponse((r) => r.url().endsWith(`/owners/${ownerId}/payouts`) && r.request().method() === 'POST');
   await confirm(page);
   payout = ((await (await paid).json()) as { id: string }).id;
   await toastOk(page, 'Выплачено: $55.00');
+  await openAs(page, `/owners/${ownerId}?tab=balance&label=${labelOf('0to8')}`);
+  await settled(page);
   await tab(page, 'operations');
   await attachProof(page, payout, 'dummy://e2e-proof-314.pdf');
   // the snapshot stored with the button payout

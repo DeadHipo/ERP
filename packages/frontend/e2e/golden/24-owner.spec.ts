@@ -37,8 +37,12 @@ test('S24/1 G28: paid 30, payable 20; gate allowed (2000 cents); P4 lists the ow
   await expectTotals(page, { earned: '50', paid: '30', payable: '20', payableShown: '20', recouped: '0' });
   await expect(page.getByTestId('payable-negative')).toHaveCount(0);
   await expect(page.getByTestId('payout-gate').getByTestId('gate-allowed')).toBeVisible();
-  await expect(page.getByTestId('action-pay')).toBeEnabled();
-  await page.getByTestId('action-pay').click();
+  // D-293: the owner page has no pay button; the pseudonym is listed with its position and is paid on its own page
+  await expect(page.getByTestId('action-pay')).toHaveCount(0);
+  await expect(page.getByTestId(`owner-nick-${sc(24, 1).artists.A}`).locator('[data-col="position"]').getByTestId('money')).toHaveAttribute('title', '20');
+  await openAs(page, `/artists/${sc(24, 1).artists.A}?tab=balance&label=${labelOf('0to8')}`);
+  await settled(page);
+  await page.getByTestId('action-pay-artist').click();
   await expect(page.getByTestId('confirm-dialog')).toContainText('будет отправлено 2000 центов');
   await page.getByTestId('confirm-dialog-cancel').click();
   await openOwners(page, 'A-241', 'payouts');
@@ -53,7 +57,6 @@ test('S24/2 G28: payable -20 is shown as 0 with the warning; gate nothing_to_pay
   await expectTotals(page, { earned: '50', paid: '70', payable: '-20', payableShown: '0' });
   await expect(page.getByTestId('payable-negative').getByTestId('money')).toHaveAttribute('title', '-20');
   await expect(page.getByTestId('payout-gate').getByTestId('gate-nothing_to_pay')).toBeVisible();
-  await expect(page.getByTestId('action-pay')).toBeDisabled();
   await expect(page.getByTestId('payout-gate')).toContainText('нечего выплачивать');
   const again = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8') });
   expect([again.status, again.code]).toEqual([422, 'nothing_to_pay']);

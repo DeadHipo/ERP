@@ -101,7 +101,6 @@ test('S57 «Перенести»: the position at the cut is zero, after it the 
   await choose(page, 'balance-cut', 'S57 срез · 2026-06-15');
   await expect(page.getByTestId('balance-at-cut')).toHaveAttribute('data-cut-id', cutId);
   await expect(page).toHaveURL(new RegExp(`cut=${cutId}`));
-  await expect(page.getByTestId('action-pay')).toBeDisabled();
   await page.getByTestId('action-balance-now').click();
   await expect(page.getByTestId('balance-at-cut')).toHaveCount(0);
   await expect(page.getByTestId(`owner-cuts-after-positions-${labelOf('0to8')}-${artistId}`)).toHaveAttribute('data-value', '10');
