@@ -19,6 +19,7 @@ import { useLabel } from '../../../lib/label';
 import { compareDecimal, formatCount } from '../../../lib/money';
 import { IsrcTermsDialog, songTermsText } from './IsrcTermsDialog';
 import { SongOwnerDialog } from './SongOwnerDialog';
+import { SongSplitDialog, splitText } from './SongSplitDialog';
 
 const t = ru.reference.publishingV2;
 type Song = z.output<typeof pubV2SongSchema>;
@@ -116,12 +117,13 @@ export function TracksTab() {
   const [editing, setEditing] = useState<Song | null>(null);
   const [terms, setTerms] = useState<Song | null>(null);
   const [owning, setOwning] = useState<Song | null>(null);
+  const [splitting, setSplitting] = useState<Song | null>(null);
   const [search, setSearch] = useState('');
   // D-279: a search over the loaded rows (title, songwriter, owner, ISRC); text only, no money
   const filter = (rows: Song[]) => {
     const q = search.trim().toLowerCase();
     if (!q) return rows;
-    return rows.filter((r) => [r.title, r.songwriter, r.ownerName ?? '', ...r.isrcs].some((v) => v.toLowerCase().includes(q)));
+    return rows.filter((r) => [r.title, r.songwriter, r.ownerName ?? '', ...r.isrcs, ...(r.split?.inForce?.rows.map((x) => x.pseudonym) ?? [])].some((v) => v.toLowerCase().includes(q)));
   };
   const columns = useMemo<ColDef<Song>[]>(
     () => [
@@ -142,12 +144,17 @@ export function TracksTab() {
         colId: 'owner',
         headerName: t.cols.owner,
         minWidth: 320,
-        valueGetter: (p) => p.data?.ownerName ?? '',
-        // D-279: whether the song's own link or its songwriter's decides
+        valueGetter: (p) => (p.data?.split?.inForce ? splitText(p.data.split.inForce) : (p.data?.ownerName ?? '')),
+        // D-287: a split in force decides, and names the pseudonyms; else D-279: the song's own link or its songwriter's
         cellRenderer: (p: { data?: Song }) =>
-          p.data ? (
+          p.data?.split?.inForce ? (
+            <span data-testid={`song-split-${p.data.songId}`} data-label-share={p.data.split.inForce.labelShare} className="text-success">
+              {fmt(t.songSplit.cell, { rows: splitText(p.data.split.inForce) })}
+            </span>
+          ) : p.data ? (
             <span data-testid={`song-owner-${p.data.songId}`} data-via={p.data.ownerVia ?? ''}>
               {p.data.ownerName ?? t.songOwner.none}
+              {p.data.split ? <span className="ml-1 text-xs text-muted">· {t.songSplit.cellFuture}</span> : null}
               {p.data.ownerVia ? (
                 <span className={p.data.ownerVia === 'song' ? 'ml-1 text-xs text-accent' : 'ml-1 text-xs text-muted'}>
                   · {p.data.ownerVia === 'song' ? t.songOwner.viaSong : t.songOwner.viaSongwriter}
@@ -198,9 +205,9 @@ export function TracksTab() {
       {
         colId: 'actions',
         headerName: t.cols.actions,
-        // three buttons side by side (ISRC, Условие, Владелец): a narrow column clipped the last ones, and the grid's
+        // four buttons side by side (ISRC, Условие, Владелец, Сплит): a narrow column clipped the last ones, and the grid's
         // horizontal scrollbar sits under the fold; pinned right they are always on the screen (D-279)
-        minWidth: 260,
+        minWidth: 340,
         pinned: 'right',
         sortable: false,
         filter: false,
@@ -215,6 +222,9 @@ export function TracksTab() {
               </ActionButton>
               <ActionButton name="song-owner" op="POST /publishing-v2/songs/:id/owner" variant="secondary" compact onPress={() => p.data && setOwning(p.data)}>
                 {t.songOwner.action}
+              </ActionButton>
+              <ActionButton name="song-split" op="POST /publishing-v2/songs/:id/split" variant="secondary" compact onPress={() => p.data && setSplitting(p.data)}>
+                {t.songSplit.action}
               </ActionButton>
             </div>
           ) : null,
@@ -234,6 +244,7 @@ export function TracksTab() {
       {editing ? <IsrcDialog song={editing} onClose={() => setEditing(null)} /> : null}
       {terms ? <IsrcTermsDialog song={terms} onClose={() => setTerms(null)} /> : null}
       {owning ? <SongOwnerDialog song={owning} onClose={() => setOwning(null)} /> : null}
+      {splitting ? <SongSplitDialog song={splitting} onClose={() => setSplitting(null)} /> : null}
     </div>
   );
 }

@@ -8,6 +8,7 @@ export const publishingV2Keys = {
   links: (label: string) => ['publishingV2', 'links', label] as const,
   songs: (label: string) => ['publishingV2', 'songs', label] as const,
   songCandidates: (id: string) => ['publishingV2', 'songCandidates', id] as const,
+  songSplit: (id: string) => ['publishingV2', 'songSplit', id] as const,
   songwriters: (label: string) => ['publishingV2', 'songwriters', label] as const,
   songwriter: (id: string, label: string) => ['publishingV2', 'songwriter', id, label] as const,
 };
@@ -21,6 +22,8 @@ export const publishingV2Queries = {
     queryOptions({ queryKey: publishingV2Keys.songs(label), queryFn: () => api.publishingV2.songs(labelFilter(label)), ...MONEY_QUERY }),
   songCandidates: (id: string) =>
     queryOptions({ queryKey: publishingV2Keys.songCandidates(id), queryFn: () => api.publishingV2.songCandidates(id), ...MONEY_QUERY }),
+  songSplit: (id: string) =>
+    queryOptions({ queryKey: publishingV2Keys.songSplit(id), queryFn: () => api.publishingV2.songSplit(id), ...MONEY_QUERY }),
   links: (label: string) =>
     queryOptions({ queryKey: publishingV2Keys.links(label), queryFn: () => api.publishingV2.links(labelFilter(label)), ...MONEY_QUERY }),
   songwriters: (label: string) =>

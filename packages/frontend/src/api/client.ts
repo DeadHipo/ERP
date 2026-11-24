@@ -411,6 +411,11 @@ export const publishingV2 = {
   /** D-279: the owner of one song; null takes the song's own link away. */
   setSongOwner: (songId: string, ownerId: string | null) =>
     call('POST', `/publishing-v2/songs/${id(songId)}/owner`, { body: { ownerId }, schema: R.pubV2SongOwnerResultSchema }),
+  /** D-287: the versions of the split of one song. */
+  songSplit: (songId: string) => call('GET', `/publishing-v2/songs/${id(songId)}/split`, { schema: R.pubV2SongSplitSchema }),
+  /** D-287: a new version from a month; `rows: null` removes every version of the song. */
+  setSongSplit: (songId: string, body: z.input<typeof S.pubV2SongSplitBody>) =>
+    call('POST', `/publishing-v2/songs/${id(songId)}/split`, { body, schema: R.pubV2SongSplitSchema }),
   setTerm: (body: z.input<typeof S.pubV2TermBody>) => call('POST', '/publishing-v2/terms', { body, schema: R.pubV2TermSchema }),
   cancelTerm: (termId: string, reason: string) =>
     call('POST', `/publishing-v2/terms/${id(termId)}/cancel`, { body: { reason }, schema: R.pubV2TermCancelSchema }),

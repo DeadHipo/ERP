@@ -1990,7 +1990,7 @@ const operations: ApiOperation[] = [
     errors: [
       '404 not_found: song or pseudonym',
       '400 valid_from_required | share_invalid | artist_twice | shares_over_100',
-      '409 split_overlap: a version starts later',
+      '409 song_split_overlap: a version starts later',
       '409 artist_without_owner | owner_is_label',
     ],
   },

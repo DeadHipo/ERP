@@ -669,7 +669,7 @@ describe('the split of a song (D-287)', () => {
     // the report month of Q2 2026 is June: a version from July does not act yet
     await f.setPubV2SongSplit(songA.songId, { validFrom: '2026-07-01', rows: [{ artistId: main.id, share: '100' }] }, 'tester');
     expect((await songParts(f)).map((p) => p[0])).toEqual([registrar.id]);
-    await expect(f.setPubV2SongSplit(songA.songId, { validFrom: '2026-06-01', rows: [] }, 'tester')).rejects.toMatchObject({ code: 'split_overlap' });
+    await expect(f.setPubV2SongSplit(songA.songId, { validFrom: '2026-06-01', rows: [] }, 'tester')).rejects.toMatchObject({ code: 'song_split_overlap' });
     await f.setPubV2SongSplit(songA.songId, { rows: null }, 'tester');
     await f.setPubV2SongSplit(songA.songId, { validFrom: '2025-01-01', rows: [{ artistId: second.id, share: '100' }] }, 'tester');
     await f.setPubV2SongSplit(songA.songId, { validFrom: '2026-06-20', rows: [{ artistId: main.id, share: '100' }] }, 'tester');

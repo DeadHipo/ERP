@@ -294,6 +294,26 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       const names = new Map(all.map((o) => [o.id, o.name]));
       const isrcs = new Map<string, string[]>();
       for (const d of decided) isrcs.set(d.songId, [...(isrcs.get(d.songId) ?? []), d.isrc]);
+      // D-287: the split of a song in force this month, with the number of its versions
+      const [versions, index] = await Promise.all([links.songSplits(), owners.artistIndex()]);
+      const versionsOf = new Map<string, typeof versions>();
+      for (const v of versions) versionsOf.set(v.songId, [...(versionsOf.get(v.songId) ?? []), v]);
+      const month = monthStart(todayIso().slice(0, 7));
+      const splitOf = (songId: string) => {
+        const list = versionsOf.get(songId);
+        if (!list) return null;
+        const now = list.find((v) => v.validFrom <= month && (v.validTo === null || month < v.validTo));
+        return {
+          versions: list.length,
+          inForce: now
+            ? {
+                validFrom: now.validFrom,
+                labelShare: now.rows.reduce((a, r) => a.sub(r.share), new Decimal(100)).toFixed(),
+                rows: now.rows.map((r) => ({ artistId: index.get(r.artistId)?.id ?? r.artistId, pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: r.share })),
+              }
+            : null,
+        };
+      };
       const rows = songs.map((s) => {
         const view = ownerView({ id: s.id, songwriterId: s.songwriterId }, ownerOf, ofSong, names);
         const ownerId = view.ownerId;
@@ -305,6 +325,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
           songwriter: s.songwriter,
           ...view,
           songArtist: artistOf(s.id, ownerId),
+          split: splitOf(s.id),
           payable: s.payable,
           isrcs: (isrcs.get(s.id) ?? []).sort(),
           candidates: found.length,

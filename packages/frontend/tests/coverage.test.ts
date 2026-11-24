@@ -36,9 +36,6 @@ describe('operation coverage', () => {
     expect(refusals.map((r) => r.key).sort()).toEqual(
       [
         'GET /health',
-        // D-287: the split of a song has no screen yet (the loader writes it; the dialog of P32 is the next step)
-        'GET /publishing-v2/songs/:id/split',
-        'POST /publishing-v2/songs/:id/split',
         'GET /reconciliation',
         'GET /releases/registry',
         'GET /tracks/:isrc/explain',

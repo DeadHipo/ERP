@@ -798,6 +798,26 @@ export const pubV2SongSchema = z.object({
   songwriter: z.string().describe('The name of the songwriter in the reports'),
   ...pubV2SongOwnerFields,
   songArtist: pubV2SongArtistSchema,
+  split: z
+    .object({
+      versions: z.number().int().describe('How many versions the split of the song has'),
+      inForce: z
+        .object({
+          validFrom: z.string().describe('The first day of the first month the version acts in'),
+          labelShare: z.string().describe('100 minus the shares of the rows: the part of the song that stays the label\'s whole'),
+          rows: z.array(
+            z.object({
+              artistId: z.string().describe(D.artistId),
+              pseudonym: z.string().describe('The pseudonym the share lands on'),
+              share: z.string().describe('The share of the song in percent'),
+            }),
+          ),
+        })
+        .nullable()
+        .describe('The version in force this month; null = none acts now (the owner fields decide)'),
+    })
+    .nullable()
+    .describe('D-287: the split of the song; while a version is in force the money goes to its pseudonyms and the owner fields above do not decide; null = the song has no split'),
   payable: money.describe('Sum payable by the reports over the loaded files, USD: what came in, not what is owed'),
   isrcs: z.array(z.string()).describe('The ISRCs the operator confirmed for the song'),
   candidates: z.number().int().describe('Tracks of the catalog with this title'),

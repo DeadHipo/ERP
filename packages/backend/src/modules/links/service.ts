@@ -287,7 +287,7 @@ export function createLinksService(db: Db, org: OrgScope) {
     /**
      * D-287: a new version of the split of a song from `validFrom` (a month start; the facade floors). The version in
      * force closes at that month; a version starting the same month is replaced; a start before the latest version is
-     * refused (`split_overlap`). No row = the whole song is the label's. The shares sum to 100 at most.
+     * refused (`song_split_overlap`). No row = the whole song is the label's. The shares sum to 100 at most.
      */
     async setSongSplit(
       song: { songId: string; songwriterId: string },
@@ -304,7 +304,7 @@ export function createLinksService(db: Db, org: OrgScope) {
         const versions = await repo.songSplits(song.songId);
         const last = versions.at(-1);
         if (last && last.validFrom > validFrom)
-          throw new ConflictError(`A version of the split starts later (${last.validFrom})`, 'split_overlap');
+          throw new ConflictError(`A version of the split starts later (${last.validFrom})`, 'song_split_overlap');
         if (last && last.validFrom === validFrom) await repo.deleteSongSplits([last.id]);
         else if (last && (last.validTo === null || last.validTo > validFrom)) await repo.setSongSplitValidTo(last.id, validFrom);
         const id = newId();

@@ -35,6 +35,8 @@ const WITHOUT_OP = [
   'queue-reset',
   'reset-lines',
   'show-lines',
+  'song-split-add',
+  'song-split-remove-${i}',
   'split-add-row',
   'split-import-template',
   'split-remove-row-${i}',

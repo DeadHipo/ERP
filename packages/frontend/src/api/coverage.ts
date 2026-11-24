@@ -130,8 +130,8 @@ export const OPERATION_COVERAGE = {
   'GET /publishing-v2/songs/:id/candidates': { page: 'P32', route: '/publishing-v2', note: 'D-184: the dialog of a song' },
   'POST /publishing-v2/songs/:id/isrcs': { page: 'P32', route: '/publishing-v2', note: 'D-184: action-isrcs-submit' },
   'POST /publishing-v2/songs/:id/owner': { page: 'P32', route: '/publishing-v2', note: 'D-279: action-song-owner-submit, action-song-owner-clear' },
-  'GET /publishing-v2/songs/:id/split': { refusal: 'D-287: no screen yet; the splits of the songs come from the loader of the past distribution (scripts/pubv2/load-song-splits.ts), the dialog of P32 is the next step' },
-  'POST /publishing-v2/songs/:id/split': { refusal: 'D-287: no screen yet; written by the loader scripts/pubv2/load-song-splits.ts through the facade, the dialog of P32 is the next step' },
+  'GET /publishing-v2/songs/:id/split': { page: 'P32', route: '/publishing-v2', note: 'D-287: the dialog of the split of a song (song-split-dialog, song-split-version-<validFrom>)' },
+  'POST /publishing-v2/songs/:id/split': { page: 'P32', route: '/publishing-v2', note: 'D-287: action-song-split-submit, action-song-split-clear' },
   'POST /publishing-v2/terms/:id/cancel': { page: 'P32', route: '/publishing-v2', note: 'D-188: action-cancel-term in the dialog «Сплит»' },
   'POST /publishing-v2/terms': { page: 'P32', route: '/publishing-v2', note: 'D-185: action-term-submit' },
 
