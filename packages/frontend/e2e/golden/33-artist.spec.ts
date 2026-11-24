@@ -41,6 +41,10 @@ test('S24/1 A: earned 50 of net 100, nothing recouped, charged or paid by pseudo
   // the owner's payout of 30 carries no pseudonym: it is shared to this position, not «paid by the pseudonym»
   await expect(part('shared', 'total')).toHaveAttribute('title', '-30');
   await expect(part('position', 'total')).toHaveAttribute('title', '20');
+  // D-291: the payout of the pseudonym: the gate lets its position of 20 through; under «Все» the button asks for a label
+  await expect(page.getByTestId('artist-payout-gate').locator('[data-allowed]')).toHaveAttribute('data-allowed', 'true');
+  await expect(page.getByTestId('artist-payout-amount').getByTestId('money')).toHaveAttribute('title', '20.00');
+  await expect(page.getByTestId('action-pay-artist')).toBeDisabled();
   await page.getByRole('tab', { name: 'Выплаты' }).click();
   await expect(page.getByTestId('payouts-total').getByTestId('money')).toHaveAttribute('title', '0');
   await expect(page.getByTestId('payouts-empty').first()).toBeVisible();

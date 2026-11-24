@@ -188,6 +188,11 @@ export const createPayoutBody = z.object({
     .enum(['master', 'publishing', 'all'])
     .optional()
     .describe('The area paid (D-173): master by default; pays min(payable of the area, payable of the book) floored to cents; all = the whole book'),
+  artistId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('D-291: pay one pseudonym of the owner: its position in the book (both areas unless area is named), recorded on the pseudonym; the checks of the owner apply'),
 });
 /** `PATCH /settlements/operations/:id` (D-168): the label of an existing operation; the reason is required (D-173). */
 export const setOperationLabelBody = z.object({

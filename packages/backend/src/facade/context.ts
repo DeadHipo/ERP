@@ -236,7 +236,7 @@ export function createFacadeContext(
      * D-173: `asOf` cuts the inputs of the balance at the end of a month (`as-of.ts`; the payout never passes it);
      * `area` decides the gate only (without it: the book).
      */
-    opts: { asOf?: string; area?: PayoutArea; cut?: { cut: CutView; cuts: readonly CutView[] } } = {},
+    opts: { asOf?: string; area?: PayoutArea; cut?: { cut: CutView; cuts: readonly CutView[] }; /** D-291: the gate of one pseudonym (its surviving id): its position instead of the owner's payable. */ artistId?: string } = {},
   ) {
     // D-208: the balance at a cut of the view's label: its bounds and the operations up to it or attributed to it
     const bounds = opts.cut ? cutBoundsOf(opts.cut.cut, opts.cut.cuts) : null;
@@ -283,7 +283,12 @@ export function createFacadeContext(
       balance: {
         owner,
         ...balance,
-        payout: gateOf({ ...balance, confirmedAny }, opts.area, admission),
+        payout: gateOf(
+          { ...balance, confirmedAny },
+          opts.area,
+          admission,
+          opts.artistId === undefined ? undefined : artistPositionIn(balance.artists.find((a) => a.artistId === opts.artistId), opts.area),
+        ),
         admission: { ...rows, active: admission.active, thresholdCents: admission.thresholdCents, hadPayout: admission.hadPayout },
       },
     };
@@ -313,13 +318,48 @@ export function createFacadeContext(
         })),
       (r) => `${r.operations.length} operations`,
     );
-    const money = timedSync('artistBalance (JS)', () => artistBalance(calc, entry.id, operations, f, {}, view));
-    return { artist, owner, ...money };
+    const { ownerGate, ...money } = timedSync('artistBalance (JS)', () => artistBalance(calc, entry.id, operations, f, {}, view));
+    // D-291: the payout gate of the pseudonym: the checks of its owner (the contract, the payee, the holds, the answer,
+    // the payouts without a proof) on the position of this pseudonym
+    const ownerId = entry.ownerId;
+    const admission = ownerId
+      ? await db.snapshot(async () =>
+          admissionOf(
+            {
+              payee: (await settlements.listPayees({ ownerId, active: true }))[0] ?? null,
+              holds: await settlements.listHolds({ ownerId, status: 'active' }),
+              answers: await settlements.listAnswers({ ownerId, active: true }),
+            },
+            {
+              active: (await settlements.listPayees({})).length > 0,
+              thresholdCents: contractThresholds(await owners.approvedContracts(), view?.labelId).get(ownerId) ?? null,
+              labelId: view?.labelId,
+              operations,
+            },
+          ),
+        )
+      : undefined;
+    const payout = payoutGate({
+      confirmed: ownerGate.confirmed,
+      confirmedAny: ownerGate.confirmedAny,
+      blocking: ownerGate.blockingPayouts,
+      payableCents: floorToCents(money.total.position),
+      thresholdCents: config.payoutThresholdCents,
+      ...(admission ? { admission } : {}),
+    });
+    return { artist, owner, ...money, payout, blockingPayouts: ownerGate.blockingPayouts };
   }
 
   /** What a viewer reaches (D-171): the ISRC rule and the visibility of its labels, read lazily once per call. */
   function scopeOf(viewer: Viewer) {
     return viewerScope({ ...modules, settlements }, viewer);
+  }
+
+  /** D-291: the position of a pseudonym a payout takes: the whole, or min(the area, the whole) for one area; none = 0. */
+  function artistPositionIn(row: ReturnType<typeof ownerBalance>['artists'][number] | undefined, area?: PayoutArea): Decimal {
+    if (!row) return new Decimal(0);
+    if (area === undefined || area === 'all') return row.position;
+    return Decimal.min(Object.values(row.byLabel).reduce((s, x) => s.add(x.positionByArea[area]), new Decimal(0)), row.position);
   }
 
   /** The payout gate of a balance (N19): the very decision the payout button takes. */
@@ -329,9 +369,12 @@ export function createFacadeContext(
     area?: PayoutArea,
     /** D-176: the admission of the owner (payee, holds, answers, the contract threshold); without it the old checks only. */
     admission?: Admission,
+    /** D-291: the position of one pseudonym: the gate of its own payout reads it instead of the owner's payable. */
+    position?: Decimal,
   ) {
     // D-181: what is paid is Σ of the positive positions (`payableShown`), never the net of the formula
-    const payable = area === undefined || area === 'all' ? b.total.payableShown : Decimal.min(b.total.byArea[area].payableShown, b.total.payableShown);
+    const payable =
+      position ?? (area === undefined || area === 'all' ? b.total.payableShown : Decimal.min(b.total.byArea[area].payableShown, b.total.payableShown));
     return payoutGate({
       confirmed: b.confirmed,
       confirmedAny: b.confirmedAny,

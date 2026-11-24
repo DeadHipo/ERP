@@ -161,4 +161,44 @@ describe('the position per pseudonym (D-181)', () => {
     expect(b.total.payable.toFixed()).toBe('30');
     await c.verify();
   });
+
+  it('D-291: a payout of one pseudonym pays its own position, is recorded on it, and leaves the other pseudonyms as they are', async () => {
+    const { c, f, owner, zero } = await world();
+    // a third pseudonym M with a positive position of 40
+    await c.second('M', 'P');
+    const basis = await approvedDoc(f, 'adjustment_basis', owner);
+    await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-40.00', ownerId: owner, artistId: c.id('M'), date: '2026-02-28', documentId: basis.id, comment: 'opening position', labelId: zero });
+    // the gate of each pseudonym is the owner's checks on its own position
+    expect((await f.artistBalance(c.id('P'), {}, zero)).payout).toMatchObject({ allowed: true, reason: null, amountCents: 10000 });
+    expect((await f.artistBalance(c.id('M'), {}, zero)).payout).toMatchObject({ allowed: true, amountCents: 4000 });
+    expect((await f.artistBalance(c.id('N'), {}, zero)).payout).toMatchObject({ allowed: false, reason: 'nothing_to_pay', amountCents: 0 });
+    expect((await f.ownerBalance(owner, {}, zero)).payout).toMatchObject({ allowed: true, amountCents: 14000 });
+    // a pseudonym of another owner, a negative pseudonym and an unknown one are refused
+    await c.person('X');
+    await expect(f.createPayout(owner, { labelId: zero, artistId: c.id('X') })).rejects.toMatchObject({ code: 'artist_not_of_owner' });
+    await expect(f.createPayout(owner, { labelId: zero, artistId: c.id('N') })).rejects.toMatchObject({ code: 'nothing_to_pay' });
+    await expect(f.createPayout(owner, { labelId: zero, artistId: 'no-such-artist' })).rejects.toMatchObject({ code: 'not_found' });
+
+    const op = await f.createPayout(owner, { labelId: zero, artistId: c.id('M') });
+    expect([op.amountCents, op.artistId, op.allocation]).toEqual([4000, c.id('M'), { [c.id('M')]: 4000 }]);
+    const snap = payoutSnapshotSchema.parse(JSON.parse(JSON.stringify(await f.operationSnapshot(op.id))));
+    expect(snap.payoutByArtist).toEqual([{ key: c.id('M'), label: 'M', net: '40', shareOfPayout: '40' }]);
+    // until its proof the payout blocks every pseudonym of the owner
+    expect((await f.artistBalance(c.id('P'), {}, zero)).payout).toMatchObject({ allowed: false, reason: 'payout_blocked' });
+    await expect(f.createPayout(owner, { labelId: zero, artistId: c.id('P') })).rejects.toMatchObject({ code: 'payout_blocked' });
+    await f.attachPaymentProof(op.id, { fileRef: 'dummy://proof.pdf' });
+    const b = await f.ownerBalance(owner);
+    expect(['P', 'N', 'M'].map((n) => b.artists.find((a) => a.pseudonym === n)?.position.toFixed())).toEqual(['100', '-30', '0']);
+    expect(b.total.payableShown.toFixed()).toBe('100');
+    const m = await f.artistBalance(c.id('M'), {}, zero);
+    expect([m.settlement.total.paid.toFixed(), m.settlement.total.position.toFixed(), m.total.paid.toFixed()]).toEqual(['40', '0', '40']);
+    expect(m.paidByYear.map((y) => [y.count, y.amount.toFixed()])).toEqual([[1, '40']]);
+    expect(m.payout).toMatchObject({ allowed: false, reason: 'nothing_to_pay' });
+    expect((await f.artistBalance(c.id('P'), {}, zero)).payout).toMatchObject({ allowed: true, amountCents: 10000 });
+    await c.verify();
+    // a return gives the money back to the same pseudonym
+    await f.returnPayout(op.id, { date: '2030-01-05', fileRef: 'dummy://return.pdf', comment: 'bank rejected' });
+    expect((await f.artistBalance(c.id('M'), {}, zero)).settlement.total.position.toFixed()).toBe('40');
+    await c.verify();
+  });
 });

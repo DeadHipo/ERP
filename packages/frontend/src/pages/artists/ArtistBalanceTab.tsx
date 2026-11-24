@@ -1,8 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { ArtistBalance, CReason } from '@erp/shared/api-responses';
+import * as api from '../../api/client';
+import { useAction } from '../../api/queries/core';
 import { settlementQueries } from '../../api/queries/settlements';
+import { ActionButton } from '../../components/ActionButton';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useWriteLabel } from '../../lib/label';
+import { GateChip } from '../owners/OwnersPage';
 import { useTracks } from '../../api/queries/tracks';
 import { EntityLink } from '../../components/EntityLink';
 import { TrackName } from '../../components/TrackName';
@@ -19,6 +25,71 @@ const b = ru.money.balance;
 /** The parts of the position in the order of the formula (D-290); the last row is the position itself. */
 const SETTLEMENT_ROWS = ['earned', 'credits', 'returns', 'adjustments', 'recouped', 'adsCharged', 'writtenOff', 'paid', 'shared', 'position'] as const;
 const pendingWhy = (why: string) => (Object.hasOwn(b.pendingWhy, why) ? b.pendingWhy[why] : undefined) ?? why;
+
+/**
+ * D-291: the payout of one pseudonym. The gate is the backend's (`payout` of the artist balance: the checks of the owner
+ * on the position of this pseudonym); the button pays that position under the label of the view and records the payout
+ * on the pseudonym.
+ */
+function ArtistPayButton(props: { balance: ArtistBalance }) {
+  const m = props.balance;
+  const p = t.pay;
+  const [open, setOpen] = useState(false);
+  const { labelId, closed, reason } = useWriteLabel();
+  const run = useAction(() => api.owners.payout(m.ownerId ?? '', { labelId, artistId: m.artistId }), {
+    invalidate: 'all',
+    success: (o) => fmt(ru.money.pay.toast, { amount: formatMoney(centsToText(o.amountCents)), date: o.date }),
+  });
+  const s = m.settlement.total;
+  const lines = [
+    fmt(p.lines.label, { label: m.label?.name ?? b.allLabels }),
+    fmt(p.lines.owner, { owner: m.owner?.name ?? '—' }),
+    fmt(p.lines.payable, { amount: formatMoney(centsToText(m.payout.amountCents)), cents: m.payout.amountCents }),
+    fmt(p.lines.formula, {
+      earned: formatMoney(s.earned),
+      credits: formatMoney(s.credits),
+      recouped: formatMoney(s.recouped),
+      ads: formatMoney(s.adsCharged),
+      paid: formatMoney(s.paid),
+      position: formatMoney(s.position),
+    }),
+    p.lines.only,
+    ru.money.pay.lines.snapshot,
+    ru.money.pay.lines.deferred,
+  ];
+  const off = m.ownerId === null || closed || m.label === null || !m.payout.allowed;
+  return (
+    <Section title={p.section} testId="artist-payout-gate">
+      <div className="flex flex-wrap items-center gap-2" data-allowed={String(m.payout.allowed)} data-reason={m.payout.reason ?? ''}>
+        <GateChip allowed={m.payout.allowed} reason={m.payout.reason} />
+        <span className="text-sm text-muted">{p.amount}:</span>
+        <span data-testid="artist-payout-amount">
+          <Money value={centsToText(m.payout.amountCents)} />
+        </span>
+      </div>
+      <ActionButton
+        name="pay-artist"
+        op="POST /owners/:id/payouts"
+        isDisabled={off}
+        reason={m.ownerId === null ? p.noOwner : closed || m.label === null ? reason : m.payout.reason ? ru.status.payoutGate[m.payout.reason] : undefined}
+        isPending={run.isPending}
+        onPress={() => setOpen(true)}
+      >
+        {p.action}
+      </ActionButton>
+      <p className="text-xs text-muted">{p.note}</p>
+      <ConfirmDialog
+        isOpen={open}
+        onOpenChange={setOpen}
+        title={fmt(p.title, { pseudonym: m.pseudonym })}
+        lines={lines}
+        isPending={run.isPending}
+        confirmLabel={p.action}
+        onConfirm={() => run.mutate(undefined, { onSettled: () => setOpen(false) })}
+      />
+    </Section>
+  );
+}
 
 /**
  * P12 Деньги: the artist row of the owner balance as fields (all-time and for the period), waiting by reason, by label
@@ -87,6 +158,7 @@ export function ArtistBalanceTab(props: { balance: ArtistBalance }) {
         </SimpleTable>
         <p className="mt-2 text-xs text-muted">{t.settlement.note}</p>
       </Section>
+      <ArtistPayButton balance={m} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title={b.waitingByReason} testId="waiting-by-reason">
           {waiting.length === 0 ? (

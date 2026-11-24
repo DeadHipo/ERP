@@ -480,7 +480,7 @@ const operations: ApiOperation[] = [
     access: 'org',
     ability: { action: 'pay', subject: 'settlements', scope: 'label' },
     tag: 'owners',
-    summary: 'Payout button: pays the payable of the label\'s book (labelId), with a snapshot (D-168); area (master by default) pays min(payable of the area, payable of the book), the snapshot stores it (D-173)',
+    summary: 'Payout button: pays the payable of the label\'s book (labelId), with a snapshot (D-168); area (master by default) pays min(payable of the area, payable of the book), the snapshot stores it (D-173). With artistId (D-291) it pays one pseudonym of the owner: its position in the book (both areas unless area is named), recorded on the pseudonym; the checks of the owner apply, the threshold to this amount',
     body: S.createPayoutBody,
     status: 201,
     response: R.operationSchema,
@@ -488,6 +488,7 @@ const operations: ApiOperation[] = [
       '400 label_required: no labelId',
       '422 payout_blocked: a previous payout has no payment proof yet',
       '422 no_contract_for_label: the owner has an approved contract, but none with this label (D-169)',
+      '400 artist_not_of_owner | 404 not_found: artistId is not a pseudonym of this owner (D-291)',
     ],
   },
 

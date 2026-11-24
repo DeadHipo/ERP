@@ -1645,6 +1645,8 @@ export const artistBalanceSchema = z.object({
       }),
     )
     .describe('D-290: the counted payouts tied to this pseudonym by year, newest first'),
+  payout: payoutGateSchema.describe('D-291: can the pseudonym be paid now, how much (its position floored to cents) and why not: the checks of its owner (contract, hold, payout without a proof, payee, answer) and the threshold on this amount'),
+  blockingPayouts: z.array(z.string()).describe('D-291: the payouts of the owner without a payment proof: they block every pseudonym of the owner'),
   positions: balanceSchema.shape.positions,
   ads: balanceSchema.shape.ads,
   pendingOperations: balanceSchema.shape.pendingOperations,

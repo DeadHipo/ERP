@@ -586,6 +586,8 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       area?: 'master' | 'publishing';
       /** What the payout takes from which position (D-181): cents by pseudonym id, '' = the owner's own; Σ = amountCents. */
       allocation?: Record<string, number>;
+      /** D-291: the pseudonym a payout of one pseudonym is made on; without it the payout is the owner's. */
+      artistId?: string | null;
       snapshot: unknown;
     }): Promise<OperationView> {
       return repo.transaction(async () => {
@@ -608,6 +610,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
           labelSource: 'operator',
           area: input.area ?? 'master',
           ...(input.allocation ? { allocation: input.allocation } : {}),
+          ...(input.artistId ? { artistId: input.artistId } : {}),
         });
         await repo.insertSnapshot({
           operationId: op.id,

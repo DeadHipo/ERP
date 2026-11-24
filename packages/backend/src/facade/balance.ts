@@ -1174,6 +1174,11 @@ export interface ArtistMoney {
   settlement: { master: PositionParts; publishing: PositionParts; total: PositionParts };
   /** D-290: the counted payouts tied to this pseudonym by year, newest first. */
   paidByYear: { year: string; count: number; amount: Decimal }[];
+  /**
+   * D-291: what the payout gate of the pseudonym reads of its owner: the contract (under the view, and any), and the
+   * payouts of the owner without a proof (they block every pseudonym of the owner).
+   */
+  ownerGate: { confirmed: boolean; confirmedAny: boolean; blockingPayouts: string[] };
   tracks: ArtistBalance['tracks'];
   positions: PositionView[];
   ads: AdChargeView[];
@@ -1341,6 +1346,7 @@ export function artistBalance(
     publishing,
     settlement,
     paidByYear,
+    ownerGate: { confirmed: owner?.confirmed ?? false, confirmedAny: owner?.confirmedAny ?? false, blockingPayouts: owner?.blockingPayouts ?? [] },
     tracks,
     positions: (owner?.positions ?? []).filter((p) => p.artistId === id),
     ads,

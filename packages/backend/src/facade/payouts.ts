@@ -201,15 +201,25 @@ export function payoutsApi(ctx: FacadeContext) {
      * owner checks (the contract, the blocking payouts of the owner whatever their label). The checks, the calculation
      * and the recorded payout are one write transaction (D-121); the payment service is called after it commits.
      */
-    async createPayout(ownerId: string, input: { labelId?: string; comment?: string; area?: PayoutArea } = {}) {
+    async createPayout(ownerId: string, input: { labelId?: string; comment?: string; area?: PayoutArea; artistId?: string } = {}) {
       if (!input.labelId) throw new ValidationError('A payout is made under a label (labelId)', undefined, 'label_required');
       const labelId = input.labelId;
       // D-173 К10: the button pays one area, master by default: min(payable of the area, payable of the book)
-      const area: PayoutArea = input.area ?? 'master';
+      // D-291: a payout of one pseudonym pays its whole position (both areas) unless an area is named
+      const area: PayoutArea = input.area ?? (input.artistId ? 'all' : 'master');
       const { op, id, cents } = await db.transaction(async () => {
         const label = await assertOwnLabel(labelId);
         const id = await owners.resolveOwnerId(ownerId);
-        const { balance, files: believeFiles } = await balanceWithFiles(id, {}, { labelId }, { area });
+        // D-291: the pseudonym must be a pseudonym of this owner (its surviving record)
+        let artistId: string | undefined;
+        if (input.artistId) {
+          const a = (await owners.artistIndex()).get(input.artistId);
+          if (!a) throw new NotFoundError('Artist', input.artistId);
+          if (!a.ownerId || (await owners.resolveOwnerId(a.ownerId)) !== id)
+            throw new ValidationError('The pseudonym does not belong to this owner', undefined, 'artist_not_of_owner');
+          artistId = a.id;
+        }
+        const { balance, files: believeFiles } = await balanceWithFiles(id, {}, { labelId }, { area, ...(artistId ? { artistId } : {}) });
         // One decision for the button and the screen (N19): the order owner_not_confirmed, no_contract_for_label,
         // payout_blocked, nothing_to_pay, below_threshold is the order of payoutGate().
         const gate = balance.payout;
@@ -256,10 +266,11 @@ export function payoutsApi(ctx: FacadeContext) {
         const positionIn = (a: (typeof balance.artists)[number]) =>
           area === 'all' ? a.position : Object.values(a.byLabel).reduce((s, x) => s.add(x.positionByArea[area]), ZERO);
         const ownerPosition = area === 'all' ? balance.total.ownerPosition : balance.total.byArea[area].ownerPosition;
+        // D-291: a payout of one pseudonym takes from that pseudonym alone
         const parts = [
           ...balance.artists.map((a) => ({ key: a.artistId, label: a.pseudonym, net: positionIn(a) })),
           { key: OWNER_POSITION, label: 'Owner (no pseudonym)', net: ownerPosition },
-        ].filter((p) => p.net.gt(0));
+        ].filter((p) => p.net.gt(0) && (artistId === undefined || p.key === artistId));
         const totalNet = parts.reduce((s, p) => s.add(p.net), ZERO);
         const allocation: Record<string, number> = {};
         if (parts.length > 0) {
@@ -279,6 +290,7 @@ export function payoutsApi(ctx: FacadeContext) {
           labelName: label.name,
           amountCents: cents,
           area,
+          ...(artistId ? { artistId } : {}),
           payableExact: balance.total.payable.toFixed(),
           total: balance.total,
           // the positions the payout takes from (D-181): `net` = the position, `shareOfPayout` = the cents allocated
@@ -314,6 +326,7 @@ export function payoutsApi(ctx: FacadeContext) {
           // the book area of the payout (D-173): `all` is recorded as master, as the history (О5)
           area: area === 'publishing' ? 'publishing' : 'master',
           allocation,
+          ...(artistId ? { artistId } : {}),
           snapshot,
         });
         return { op, id, cents };
