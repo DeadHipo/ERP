@@ -80,6 +80,9 @@ const FIXED: Readonly<Record<string, string>> = {
   ROYALTY_CACHE_TTL_MS: '300000',
   ROYALTY_CACHE_MAX_LABELS: '4',
   ROYALTY_CACHE_MIN_REFRESH_MS: '10000',
+  // The limit of the heavy read of the report lines and the reuse of a fingerprint (the defaults of the code, said aloud).
+  ROYALTY_UNITS_TIMEOUT_MS: '180000',
+  ROYALTY_FINGERPRINT_REUSE_MS: '5000',
   MAIL_ENABLED: 'false',
   CABINET_ENABLED: 'false',
   ENTITLEMENT_PROJECTOR_DISABLED: 'true',

@@ -94,6 +94,8 @@ describe('the environment of the stand is built from nothing', () => {
     expect([env.DATAWARE_HOST, env.DATAWARE_PORT, env.SMTP_HOST, env.SMTP_PORT]).toEqual(['127.0.0.1', '9', '127.0.0.1', '9']);
     expect([env.GOOGLE_SHEETS_SYNC_ENABLED, env.AI_WORKER_ENABLED, env.MAIL_ENABLED, env.CABINET_ENABLED]).toEqual(['false', 'false', 'false', 'false']);
     expect([env.ROYALTY_ENGINE_ENABLED, env.ENTITLEMENT_PROJECTOR_DISABLED, env.IMPORTS_SKIP_CH_BOOTSTRAP, env.SYNC_WORKER_ROLE]).toEqual(['true', 'true', 'true', 'api']);
+    // The royalty tuning the stand says aloud: the limit of the heavy read and the reuse of a fingerprint.
+    expect([env.ROYALTY_UNITS_TIMEOUT_MS, env.ROYALTY_FINGERPRINT_REUSE_MS]).toEqual(['180000', '5000']);
   });
 
   it('leaves the keys that mean «on» when set, and the tuning keys, out of the environment', () => {
