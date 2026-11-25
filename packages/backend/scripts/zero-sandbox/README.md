@@ -296,3 +296,38 @@ NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sa
   -U erp -d zero_sandbox`), запустить приёмку с `--out <другая папка>`, пересобрать песочницу. Сплит ISRC под двумя
   лейблами меняют в обеих копиях, иначе модуль откажет во входе (D-169).
 - Результат и числа — `результат/sandbox.md`, раздел «Приёмка фазы 2».
+
+## Ядро как библиотека на данных zero-erp: три числа (`real/`, вариант «Г», I-198)
+
+Первый шаг: только начисления мастера. Позиции, выплаты и книга — следующий шаг.
+
+```bash
+# T (их движок), O (наше ядро на их сплитах), E (ERP на своих данных) и причины каждой разницы; около 3 минут
+NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/three-way.ts [--out <папка>] [--no-sensitivity]
+```
+
+- `adapter-main.ts` — читает только `parity_*` (копия prod zero-erp, схема ветки `main`) одной транзакцией
+  `REPEATABLE READ READ ONLY` с `ROLLBACK` в конце. Таблицы: `labels`, `import_jobs`, `participants`, `tracks`,
+  `release_tracks`, `releases`, `splits`, `split_participants`. Имён и алиасов не читает. Упрощения владельца и
+  правила для «грязных» данных — именованные опции `MainOptions`; запуск печатает их все.
+- Сторож `assertParity`: хост `127.0.0.1` / `localhost`, порт `5432`, база `parity_*`. Отказ проверяет только
+  юнит-тест `tests/zero-real-guard.test.ts`; скрипт с чужим адресом не запускать (I-196).
+- `their-engine.ts` — сохранённые результаты их движка (`earning_runs`, все кроме `superseded`; незнакомый статус —
+  отказ; строки, распределения, снимки сплитов, записанные оверлеи, метки времени треков и версий) и повтор их
+  базового правила с переключателями. Правил два, смешивать нельзя: `RUNS_RULE` — как посчитаны сохранённые прогоны
+  (месяц продаж, только покрывающая версия); `MAIN_TODAY_RULE` — код `main` сегодня (отчётный месяц и два запасных
+  правила). Оверлеи не повторяются.
+- `pairs.ts` — пары «ник ERP — участник zero-erp» и «лейбл — лейбл»: повтор спаривания пакета паритета версии 5 над
+  теми же двумя файлами выгрузки. Число пар сверяется с `compare/summary.json` пакета; пакет не менялся.
+- `three-way.ts` — всё по порядку: E и контроль (строки ERP через `core.ts` против `calculate()`, 0 или отказ), пары,
+  O, три итога по лейблу и месяцу, лестница (a) T → O от `RUNS_RULE`, лестница (c) «`main` сегодня → O» от
+  `MAIN_TODAY_RULE`, лестница данных (b) O → E, чувствительность опций, счётчики книги zero-erp. Каждая ступень
+  проверяет свою причину на трек-месяце; что не прошло — класс `NOT EXPLAINED`. Остаток (b) после последней ступени
+  равен 0 по построению (вход равен входу ERP).
+- ERP читается сессиями с `default_transaction_read_only = on` (`PGOPTIONS`); ClickHouse — только `SELECT`.
+- stdout — счётчики и итоги. Файлы с id и суммами — в `data/mvp-load/integration-zero/2026-11-25-real/three-way/`
+  (вне репозитория): `label_months.csv`, `pseudonyms.csv`, `causes_a.csv`, `causes_b.csv`, `causes_c.csv`, `causes_*_label_month.csv`,
+  `tracks_a.csv`, `tracks_b.csv`, `tracks_c.csv`, `sensitivity.csv`, `adapter_checks.csv`, `ledger_counters.csv`, `summary.json`.
+- Нужны файлы выгрузки пакета паритета (`erp_export.csv`, `zero_export.csv`) в папке `2026-11-25-real/`; другие пути —
+  `--erp-export`, `--zero-export`, `--kit-summary`.
+- Результат и числа — `результат/real_money.md`.
