@@ -1,14 +1,20 @@
+import { spawnSync } from 'node:child_process';
 import { scryptSync } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loaderTargets } from '../scripts/zero-sandbox/real/participations-plan';
 import {
   ABSENT_KEYS,
   ALWAYS_EMPTY_KEYS,
+  NODE_GYP_STUB_SOURCE,
   STAND,
   TUNNEL_PORTS,
   assertStand,
   classOfKey,
   envKeysOfSource,
+  failedBuildsOfInstallLog,
   foreignHostsInLog,
   isEnvFileName,
   maskedEnvironment,
@@ -17,15 +23,18 @@ import {
   standEnvironment,
   standFrontendEnvironment,
   standRefusals,
+  toolPath,
   type StandFacts,
   type StandInput,
 } from '../scripts/zero-sandbox/real/stand-guard';
 import { NET_GUARD_SOURCE } from '../scripts/zero-sandbox/real/stand-net-guard';
+import { runStep } from '../scripts/zero-sandbox/real/stand-tool';
 import { zeroPasswordHash } from '../scripts/zero-sandbox/real/stand-user';
 import { assertViewCopy, buildTargets } from '../scripts/zero-sandbox/real/work-copy';
 
 // The guard of the local stand of zero-erp (spec_экраны_royalty §5.2). Every refusal is proven here, on plain values:
-// the stand is NEVER started with another address to see it refuse. No socket, no file and no process is opened.
+// the stand is NEVER started with another address to see it refuse. No socket is opened. The block «the tools of
+// prepare» alone starts short-lived local Node processes and writes into a temporary folder of the system.
 
 const CODE_KEYS = [
   'DATABASE_URL', 'DIST_DATABASE_URL', 'REDIS_HOST', 'REDIS_PASSWORD', 'JWT_SECRET', 'PORT', 'SYNC_WORKER_OWNER', 'ABUSE_WORKER_OWNER', 'BELIEVE_SECRETS_KEY', 'S3_ENDPOINT', 'S3_ACCESS_KEY_ID',
@@ -238,6 +247,25 @@ describe('helpers of the launcher', () => {
     expect(envKeysOfSource(text)).toEqual(['AI_WORKER_ENABLED', 'BELIEVE_SECRETS_KEY', 'CLICKHOUSE_PORT', 'JWT_SECRET', 'NODE_ENV', 'S3_ENDPOINT', 'SYNC_WORKER_OWNER']);
   });
 
+  it('finds a key read through a helper with a numeric or boolean parse, on one line or the next', () => {
+    const text = [
+      "const a = numEnv('BELIEVE_RATE_CATALOG_RPS', 4);",
+      "const b = this.numEnv(\n  'BELIEVE_SPOTIFY_STATS_EWMA_MS_PER_TRACK',\n  4000,\n);",
+      "const c = boolEnv(\"SOME_SWITCH_ON\") && intFromEnv('SOME_LIMIT_PER_RUN', 5) && readEnvNumber<number>('SOME_TUNING_VALUE');",
+      "const d = envInt(`SOME_BACKOFF_MS`, 100);",
+    ].join('\n');
+    expect(envKeysOfSource(text)).toEqual(['BELIEVE_RATE_CATALOG_RPS', 'BELIEVE_SPOTIFY_STATS_EWMA_MS_PER_TRACK', 'SOME_BACKOFF_MS', 'SOME_LIMIT_PER_RUN', 'SOME_SWITCH_ON', 'SOME_TUNING_VALUE']);
+  });
+
+  it('finds a secret, an address or a flag by its name whatever helper reads it, and so sets it safe', () => {
+    const text = "const k = secretOf('NEW_VENDOR_API_KEY'); const u = lookup(\"NEW_VENDOR_BASE_URL\"); const f = isOn('NEW_VENDOR_SYNC_ENABLED'); const o = pick('NEW_WORKER_OWNER'); const code = 'NOT_FOUND'; const n = tune('NEW_VENDOR_BATCH_SIZE');";
+    const keys = envKeysOfSource(text);
+    expect(keys).toEqual(['NEW_VENDOR_API_KEY', 'NEW_VENDOR_BASE_URL', 'NEW_VENDOR_SYNC_ENABLED', 'NEW_WORKER_OWNER']);
+    const env = standEnvironment({ ...INPUT, codeKeys: keys });
+    expect([env.NEW_VENDOR_API_KEY, env.NEW_VENDOR_BASE_URL, env.NEW_VENDOR_SYNC_ENABLED, env.NEW_WORKER_OWNER]).toEqual(['', STAND.closedUrl, 'false', '']);
+    expect(standRefusals(env, standFrontendEnvironment(INPUT), FACTS, keys)).toEqual([]);
+  });
+
   it('knows the name of an env file', () => {
     for (const name of ['.env', '.env.example', '.env.cabinet-local', '.env.development.local', 'overrides.env', '.env-old']) expect(isEnvFileName(name), name).toBe(true);
     for (const name of ['vite-env.d.ts', 'ai-agent-env.ts', 'environment.json', 'env.ts', '.envrc.md']) expect(isEnvFileName(name), name).toBe(false);
@@ -261,6 +289,73 @@ describe('helpers of the launcher', () => {
     expect(foreignHostsInLog('Server running on http://127.0.0.1:3002\nredis://localhost:6390 ok\n[vite] /api proxy → http://127.0.0.1:3002')).toEqual([]);
     expect(foreignHostsInLog('POST https://bots.example.test/webhook failed; connect 203.0.113.7:443; pg postgresql://u:p@db.example.test:5432/x')).toEqual(['203.0.113.7', 'bots.example.test', 'db.example.test']);
   });
+});
+
+describe('the tools of prepare: no native build, a time limit', () => {
+  it('names a drive that does not exist, and refuses another one', () => {
+    expect(good().env.CONTRACT_DRIVE_ID).toBe('royalty-stand-no-drive');
+    expect(refusals((e) => (e.CONTRACT_DRIVE_ID = '0AbCdEfGhIjKlMnOpQ'))).toContain('CONTRACT_DRIVE_ID is not "royalty-stand-no-drive"');
+    expect(refusals((e) => delete e.CONTRACT_DRIVE_ID)).toContain('CONTRACT_DRIVE_ID is not "royalty-stand-no-drive"');
+  });
+
+  it('takes the node-gyp-bin folders of npm and pnpm out of PATH and keeps the rest in order', () => {
+    const path = ['/Users/x/proj/node_modules/.bin', '/Users/x/.nvm/versions/node/v24/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin', '/Users/x/.nvm/versions/node/v24/bin', '', '/Users/x/.nvm/versions/node/v24/lib/node_modules/pnpm/dist/node-gyp-bin/', '/usr/bin', '/opt/node-gyp-bin-tools'].join(':');
+    expect(toolPath(path)).toBe('/Users/x/proj/node_modules/.bin:/Users/x/.nvm/versions/node/v24/bin:/usr/bin:/opt/node-gyp-bin-tools');
+    expect(toolPath('/usr/bin:/bin')).toBe('/usr/bin:/bin');
+  });
+
+  it('the node-gyp of the install builds nothing: it refuses at once and says so', () => {
+    const r = spawnSync(process.execPath, ['-e', NODE_GYP_STUB_SOURCE.replace(/^#!.*\n/, ''), '--', 'rebuild'], { encoding: 'utf8', timeout: 20_000 });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('native builds are skipped');
+    expect(NODE_GYP_STUB_SOURCE.startsWith('#!/usr/bin/env node\n')).toBe(true);
+  });
+
+  it('reads from an install log which build scripts failed', () => {
+    const log = [
+      '.../node_modules/cpu-features install$ node buildcheck.js > buildcheck.gypi && node-gyp rebuild',
+      '.../node_modules/sharp install: Done',
+      '.../node_modules/cpu-features install: stand: native builds are skipped (no node-gyp on the stand): rebuild',
+      '.../node_modules/cpu-features install: Failed',
+      '.../.pnpm/ssh2@1.17.0/node_modules/ssh2 install: Failed to build optional crypto binding',
+      '.../.pnpm/ssh2@1.17.0/node_modules/ssh2 install: Done',
+      '.../node_modules/@prisma/client postinstall: Done',
+    ].join('\n');
+    expect(failedBuildsOfInstallLog(log)).toEqual(['cpu-features: Failed', 'ssh2: Failed to build optional crypto binding']);
+    expect(failedBuildsOfInstallLog('.../node_modules/@scope/pkg postinstall: Failed')).toEqual(['@scope/pkg: Failed']);
+  });
+
+  it('a step that ends in time gives its exit code and its output', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stand-step-'));
+    try {
+      const env = { PATH: process.env.PATH ?? '' };
+      const ok = await runStep(process.execPath, ['-e', 'console.log("built")'], { cwd: dir, env, logFile: join(dir, 'ok.log'), limitMs: 20_000 });
+      expect(ok).toMatchObject({ code: 0, timedOut: false });
+      expect(readFileSync(join(dir, 'ok.log'), 'utf8')).toBe('built\n');
+      const bad = await runStep(process.execPath, ['-e', 'process.exit(3)'], { cwd: dir, env, logFile: join(dir, 'bad.log'), limitMs: 20_000 });
+      expect(bad).toMatchObject({ code: 3, timedOut: false });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a step that hangs is stopped at its limit together with the child it started', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stand-step-'));
+    try {
+      // The parent starts a child that waits on a pipe for ever (the hang of I-328), prints its pid and waits too.
+      const script = 'const c = require("node:child_process").spawn(process.execPath, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "inherit", "inherit"] }); console.log(c.pid); setInterval(() => {}, 1000);';
+      const started = Date.now();
+      const r = await runStep(process.execPath, ['-e', script], { cwd: dir, env: { PATH: process.env.PATH ?? '' }, logFile: join(dir, 'hang.log'), limitMs: 1500, graceMs: 1000 });
+      expect(r.timedOut).toBe(true);
+      expect(r.code).not.toBe(0);
+      expect(Date.now() - started).toBeLessThan(15_000);
+      const childPid = Number(readFileSync(join(dir, 'hang.log'), 'utf8').trim());
+      expect(childPid).toBeGreaterThan(0);
+      expect(() => process.kill(childPid, 0)).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 describe('the network guard preloaded into the stand processes', () => {

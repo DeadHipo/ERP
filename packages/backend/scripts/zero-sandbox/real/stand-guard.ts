@@ -90,6 +90,8 @@ const FIXED: Readonly<Record<string, string>> = {
   S3_REGION: 'local',
   S3_BUCKET: 'royalty-stand-no-bucket',
   DATAWARE_DATABASE: 'royalty_stand_no_database',
+  // The code has a real shared-drive id as its default: the stand names one that does not exist.
+  CONTRACT_DRIVE_ID: 'royalty-stand-no-drive',
   APP_GIT_SHA: 'royalty-stand',
   APP_DB_APPLICATION_NAME: 'royalty-stand',
   HTTP_PROXY: STAND.closedUrl,
@@ -282,6 +284,7 @@ export function standRefusals(env: Readonly<Record<string, string>>, frontend: R
     IMPORTS_SKIP_CH_BOOTSTRAP: 'true',
     SYNC_WORKER_ROLE: 'api',
     S3_ENDPOINT: STAND.closedUrl,
+    CONTRACT_DRIVE_ID: FIXED.CONTRACT_DRIVE_ID ?? '',
   };
   for (const [key, value] of Object.entries(exact)) if (env[key] !== value) out.push(`${key} is not "${value}"`);
   if ((env.JWT_SECRET ?? '').length < 48) out.push('JWT_SECRET is not a generated secret of this start');
@@ -331,11 +334,68 @@ export function assertStand(env: Readonly<Record<string, string>>, frontend: Rea
 
 // ───────────────────────────── helpers of the launcher that are worth a test ─────────────────────────────
 
-/** Environment key names the zero-erp backend code reads, from the text of its source files. */
+/** Classes whose keys the stand must set (empty, off, or a closed address): missing one of them is what matters. */
+const GUARDED_CLASSES: ReadonlySet<KeyClass> = new Set(['empty', 'closed_url', 'closed_host', 'closed_port', 'flag_off']);
+
+/**
+ * Environment key names the zero-erp backend code reads, from the text of its source files.
+ *
+ * Two nets:
+ *  1. the known ways of reading: `process.env.X`, `process.env['X']`, `config.get('X')` / `getOrThrow('X')`,
+ *     `env.X`, and a call of ANY helper whose name holds «env» with the key as its first argument
+ *     (`envInt('X')`, `numEnv('X', 5)`, `this.boolEnv('X')`, the argument on the next line too);
+ *  2. whatever the way of reading: every string literal shaped like a key (`UPPER_SNAKE`) whose NAME is of a
+ *     guarded class (a secret, a token, an owner, an address, an `_ENABLED` flag). A key read through a helper
+ *     this scan does not know is still set to its safe value; a literal that is no key at all (an error code that
+ *     ends with `_TOKEN`) only adds an unused empty variable.
+ */
 export function envKeysOfSource(text: string): string[] {
   const found = new Set<string>();
-  const patterns = [/process\.env\.([A-Z][A-Z0-9_]+)/g, /process\.env\[\s*['"]([A-Z][A-Z0-9_]+)['"]\s*\]/g, /\b(?:get|getOrThrow)(?:<[^>()]*>)?\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]/g, /\benv\.([A-Z][A-Z0-9_]{3,})\b/g, /\benv[A-Za-z]*\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]/g];
+  const patterns = [
+    /process\.env\.([A-Z][A-Z0-9_]+)/g,
+    /process\.env\[\s*['"]([A-Z][A-Z0-9_]+)['"]\s*\]/g,
+    /\b(?:get|getOrThrow)(?:<[^>()]*>)?\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]/g,
+    /\benv\.([A-Z][A-Z0-9_]{3,})\b/g,
+    /[A-Za-z0-9_$]*[eE]nv[A-Za-z0-9_$]*(?:<[^>()]*>)?\(\s*['"`]([A-Z][A-Z0-9_]{2,})['"`]/g,
+  ];
   for (const pattern of patterns) for (const m of text.matchAll(pattern)) if (m[1]) found.add(m[1]);
+  for (const m of text.matchAll(/['"`]([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)['"`]/g)) if (m[1] && GUARDED_CLASSES.has(classOfKey(m[1]))) found.add(m[1]);
+  return [...found].sort();
+}
+
+/**
+ * PATH for the tools of `prepare`, without the `node-gyp-bin` folders npm and pnpm put there.
+ *
+ * `npx` (how the launcher is started) adds npm's `node-gyp-bin` to PATH and names the real node-gyp in
+ * `npm_config_node_gyp`. The launcher passes PATH on and nothing else, so the shim of that folder ran
+ * `node "" rebuild`: Node with an empty script name reads the program from stdin, and pnpm gives an install script
+ * a pipe that never closes. That was the hang of two optional native builds (I-328, found in I-335).
+ */
+export function toolPath(path: string): string {
+  return path
+    .split(':')
+    .filter((entry) => entry !== '' && !/(^|\/)node-gyp-bin\/?$/.test(entry))
+    .join(':');
+}
+
+/**
+ * What `npm_config_node_gyp` names during the offline install of the stand: a node-gyp that builds nothing and
+ * says so. An optional native build (cpu-features, the crypto binding of ssh2) fails at once and the install goes
+ * on without it; a package that cannot live without its build fails the install, and `prepare` stops.
+ */
+export const NODE_GYP_STUB_FILE = 'stand-no-node-gyp.cjs';
+export const NODE_GYP_STUB_SOURCE = `#!/usr/bin/env node
+console.error('stand: native builds are skipped (no node-gyp on the stand): ' + process.argv.slice(2).join(' '));
+process.exit(1);
+`;
+
+/** Lines of a pnpm install log that say a build script of a package failed, as `package: reason`. */
+export function failedBuildsOfInstallLog(text: string): string[] {
+  const found = new Set<string>();
+  for (const line of text.split('\n')) {
+    const m = /node_modules\/((?:@[^/\s]+\/)?[^/\s]+) (?:pre|post)?install: (Failed.*)$/.exec(line.trim());
+    if (m?.[1] && m[2]) found.add(`${m[1]}: ${m[2]}`);
+  }
   return [...found].sort();
 }
 

@@ -15,6 +15,7 @@
  * `prepare` makes a separate git worktree of zero-erp beside the repository on a detached HEAD of the branch,
  * WITHOUT any env file (git tracks four templates: they are left out of the checkout and never read), installs the
  * packages from the local pnpm store only (`--offline --frozen-lockfile`) and builds. Nothing is committed there.
+ * Every step has a time limit; no native code is built (the optional native builds are left out, I-335).
  *
  * `start` builds the environment of the two processes FROM NOTHING (`standEnvironment` of `stand-guard.ts`: only PATH
  * and HOME come from the shell), asks `standRefusals` and starts only on an empty list. The refusal is a pure
@@ -29,12 +30,13 @@
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join, resolve } from 'node:path';
 import { createPostgres, postgresConfigFromEnv } from '../../../src/shared/postgres';
 import { logCommand } from './command-log';
-import { STAND, assertStand, envKeysOfSource, foreignHostsInLog, isEnvFileName, maskedEnvironment, nonLocalConnections, nonLocalListeners, standEnvironment, standFrontendEnvironment, type StandFacts } from './stand-guard';
+import { NODE_GYP_STUB_FILE, NODE_GYP_STUB_SOURCE, STAND, assertStand, envKeysOfSource, failedBuildsOfInstallLog, foreignHostsInLog, isEnvFileName, maskedEnvironment, nonLocalConnections, nonLocalListeners, standEnvironment, standFrontendEnvironment, toolPath, type StandFacts } from './stand-guard';
+import { runStep } from './stand-tool';
 import { NET_GUARD_FILE, NET_GUARD_SOURCE } from './stand-net-guard';
 import { DEFAULT_VIEW_DATABASE, DEFAULT_WORK_DATABASE, buildTargets } from './work-copy';
 
@@ -112,12 +114,19 @@ function facts(): StandFacts {
   return { envFiles: envFilesOf(WORKTREE), worktreeHead: git(WORKTREE, 'rev-parse', 'HEAD'), branchHead: git(ZERO, 'rev-parse', BRANCH), worktreeChanges: changes.length };
 }
 
-/** A tool of the worktree with a minimal environment: the network guard is preloaded, the proxies point nowhere. */
-function tool(name: string, cwd: string, command: string, args: string[], extra: Record<string, string> = {}): void {
+/** The time limit of each step of `prepare`. A healthy install takes two or three minutes, a build under one. */
+const STEP_LIMIT_MS: Readonly<Record<string, number>> = { '1-install': 10 * 60_000, '2-build-packages': 10 * 60_000, '3-prisma-generate': 5 * 60_000, '4-build-backend': 10 * 60_000 };
+
+/**
+ * A tool of the worktree with a minimal environment: the network guard is preloaded, the proxies point nowhere,
+ * PATH is without the `node-gyp-bin` folders (`toolPath`), stdin is closed and the step has a time limit: when it
+ * passes, the step and every process it started are stopped and `prepare` stops (`stand-tool.ts`).
+ */
+async function tool(name: string, cwd: string, command: string, args: string[], extra: Record<string, string> = {}): Promise<void> {
   mkdirSync(join(STAND_DIR, 'prepare'), { recursive: true });
   writeFileSync(GUARD, NET_GUARD_SOURCE);
   const env = {
-    PATH: need('PATH'),
+    PATH: toolPath(need('PATH')),
     HOME: need('HOME'),
     NODE_OPTIONS: `--max-old-space-size=6144 --require ${GUARD}`,
     STAND_NET_GUARD_LOG: GUARD_LOG,
@@ -132,16 +141,14 @@ function tool(name: string, cwd: string, command: string, args: string[], extra:
     PRISMA_HIDE_UPDATE_MESSAGE: '1',
     ...extra,
   };
-  const started = performance.now();
-  const out = openSync(join(STAND_DIR, 'prepare', `${name}.log`), 'w');
-  const r = spawnSync(command, args, { cwd, env, stdio: ['ignore', out, out] });
-  closeSync(out);
-  const seconds = Math.round((performance.now() - started) / 1000);
-  say(`  ${name}: exit ${r.status} (${seconds} s)`);
-  if (r.status !== 0) throw new Error(`stand: "${command} ${args.join(' ')}" ended with code ${r.status} (prepare/${name}.log). STOP: nothing is downloaded to get round it.`);
+  const limitMs = STEP_LIMIT_MS[name] ?? 10 * 60_000;
+  const r = await runStep(command, args, { cwd, env, logFile: join(STAND_DIR, 'prepare', `${name}.log`), limitMs });
+  say(`  ${name}: exit ${r.code} (${r.seconds} s; limit ${limitMs / 1000} s)`);
+  if (r.timedOut) throw new Error(`stand: "${command} ${args.join(' ')}" did not end in ${limitMs / 1000} s and was stopped with every process it started (prepare/${name}.log). STOP: nothing is retried and nothing is downloaded.`);
+  if (r.code !== 0) throw new Error(`stand: "${command} ${args.join(' ')}" ended with code ${r.code} (prepare/${name}.log). STOP: nothing is downloaded to get round it.`);
 }
 
-function prepare(): void {
+async function prepare(): Promise<void> {
   mkdirSync(STAND_DIR, { recursive: true });
   if (git(ZERO, 'branch', '--show-current') !== BRANCH) throw new Error(`stand: refused, zero-erp is not on ${BRANCH}`);
   const head = git(ZERO, 'rev-parse', BRANCH);
@@ -164,10 +171,19 @@ function prepare(): void {
   if (f.worktreeHead !== f.branchHead || f.worktreeChanges !== 0) throw new Error(`stand: the worktree is not a clean checkout of the branch head (${f.worktreeChanges} changed file(s))`);
   say(`worktree: env files 0; HEAD = head of ${BRANCH}; changed files 0`);
 
-  tool('1-install', WORKTREE, 'pnpm', ['install', '--offline', '--frozen-lockfile']);
-  tool('2-build-packages', WORKTREE, 'pnpm', ['exec', 'turbo', 'build', '--filter=./packages/*']);
-  tool('3-prisma-generate', WORKTREE, 'pnpm', ['--filter', '@zero-erp/backend', 'db:generate']);
-  tool('4-build-backend', WORKTREE, 'pnpm', ['--filter', '@zero-erp/backend', 'build']);
+  // The install builds no native code: `npm_config_node_gyp` names a node-gyp that refuses at once. The two
+  // packages that ask for one are optional (cpu-features; the crypto binding of ssh2) and the stand does not use
+  // them; a package that needs its build fails the install and stops `prepare`.
+  const noGyp = join(STAND_DIR, 'prepare', NODE_GYP_STUB_FILE);
+  mkdirSync(join(STAND_DIR, 'prepare'), { recursive: true });
+  writeFileSync(noGyp, NODE_GYP_STUB_SOURCE);
+  chmodSync(noGyp, 0o755);
+  await tool('1-install', WORKTREE, 'pnpm', ['install', '--offline', '--frozen-lockfile'], { npm_config_node_gyp: noGyp });
+  const skipped = failedBuildsOfInstallLog(readFileSync(join(STAND_DIR, 'prepare', '1-install.log'), 'utf8'));
+  say(`  1-install: build scripts of packages that failed and were left out (optional packages): ${skipped.length === 0 ? 'none' : skipped.map((line) => line.split(':')[0]).join(', ')}`);
+  await tool('2-build-packages', WORKTREE, 'pnpm', ['exec', 'turbo', 'build', '--filter=./packages/*']);
+  await tool('3-prisma-generate', WORKTREE, 'pnpm', ['--filter', '@zero-erp/backend', 'db:generate']);
+  await tool('4-build-backend', WORKTREE, 'pnpm', ['--filter', '@zero-erp/backend', 'build']);
   if (!existsSync(join(WORKTREE, 'apps/backend/dist/main.js'))) throw new Error('stand: the backend build left no dist/main.js');
   const after = facts();
   if (after.envFiles.length > 0 || after.worktreeChanges !== 0) throw new Error(`stand: after the build the worktree holds ${after.envFiles.length} env file(s) and ${after.worktreeChanges} changed tracked file(s)`);
@@ -392,10 +408,11 @@ async function status(): Promise<void> {
 // ───────────────────────────── the command line ─────────────────────────────
 
 const [command, ...rest] = process.argv.slice(2);
-if (command === 'prepare') prepare();
+if (command === 'prepare') await prepare();
 else if (command === 'start') {
   // `--node <binary>`: the Node the BACKEND runs on (default: the Node of this launcher). zero-erp production runs
   // Node 22; on Node 24 the actor a guard binds through AsyncLocalStorage.enterWith does not reach the handler (I-330).
+  // The royalty routes do not depend on it since I-332; the routes of main that narrow by that actor still do.
   const at = rest.indexOf('--node');
   const node = at >= 0 ? rest.splice(at, 2)[1] : undefined;
   await start(rest[0] ?? DEFAULT_VIEW_DATABASE, DEFAULT_WORK_DATABASE, resolve(node ?? process.execPath));
