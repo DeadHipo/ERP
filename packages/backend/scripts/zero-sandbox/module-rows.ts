@@ -96,22 +96,22 @@ export async function writeParticipantLabels(): Promise<ParticipantLabelsResult>
 // ───────────────────────────── 2. the Believe lines in the format of zero-erp ─────────────────────────────
 
 /** The `CREATE TABLE` of the fact table, as zero-erp wrote it (`migrate-clickhouse-believe-v2.ts`), for the sandbox database. */
-export async function zeroFactsDdl(): Promise<string> {
+export async function zeroFactsDdl(database: string = SANDBOX_CLICKHOUSE): Promise<string> {
   const text = await readFile(join(ZERO_SCRIPTS, 'migrate-clickhouse-believe-v2.ts'), 'utf8');
   const m = /CREATE TABLE default_db\.\$\{TARGET_TABLE\}\n(\([\s\S]*?\nSETTINGS index_granularity = \d+)\n`;/.exec(text);
   if (!m?.[1]) throw new Error('module-rows: the DDL of believe_backstage was not found in migrate-clickhouse-believe-v2.ts of zero-erp');
-  return `CREATE TABLE ${SANDBOX_CLICKHOUSE}.${FACTS}\n${m[1]}`;
+  return `CREATE TABLE ${database}.${FACTS}\n${m[1]}`;
 }
 /** The `CREATE TABLE` of the publish index, as zero-erp wrote it (`migrate-clickhouse-believe-published.ts`). */
-export async function zeroPublishedDdl(): Promise<string> {
+export async function zeroPublishedDdl(database: string = SANDBOX_CLICKHOUSE): Promise<string> {
   const text = await readFile(join(ZERO_SCRIPTS, 'migrate-clickhouse-believe-published.ts'), 'utf8');
   const m = /CREATE TABLE IF NOT EXISTS \$\{TABLE\}\n(\s*\([\s\S]*?\n\s*ORDER BY \([^)]*\))\n/.exec(text);
   if (!m?.[1]) throw new Error('module-rows: the DDL of believe_backstage_published was not found in migrate-clickhouse-believe-published.ts of zero-erp');
-  return `CREATE TABLE ${SANDBOX_CLICKHOUSE}.${PUBLISHED}\n${m[1]}`;
+  return `CREATE TABLE ${database}.${PUBLISHED}\n${m[1]}`;
 }
 
 /** Column of zero-erp ← expression over a line of the ERP. Money is cast, never rounded: `CAST` fails on overflow. */
-const COLUMNS: readonly (readonly [zero: string, erp: string])[] = [
+export const COLUMNS: readonly (readonly [zero: string, erp: string])[] = [
   ['reporting_month', 'reporting_month'],
   ['label_id', 'toUUID({labelId:String})'],
   ['import_job_id', 'file_id'],

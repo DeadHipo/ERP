@@ -8,6 +8,7 @@
 zero-erp закрыты правилом §9.
 
 Журнал решений этапа: I-200…I-204.
+Этап 6 (выключатель) дописал §1.6, колонку в §2 и пометки в §2.2 и §7; журнал I-245…I-253.
 
 ## 0. Коротко
 
@@ -124,34 +125,64 @@ Nest (предложение: `apps/backend/src/royalty/royalty-flag.ts`). Пр�
 
 Код отказа — на усмотрение этапа 6. Существующий образец: `403` с `{ code: 'posting_disabled' }`.
 
+### 1.6 Выключатель как сделан (этап 6, 2026-11-25)
+
+Строки — на ветке `feature/royalty-engine-main` после этапа 6. Журнал: I-245…I-253.
+
+Помощник: `apps/backend/src/royalty/earning-runs-switch.ts` — `earningRunsSwitchedOff()` и
+`assertEarningRunsAllowed()`. Флаг читает только `royalty/royalty-flag.ts`. Отказ: `409` с
+`{ code: 'royalty_engine_owns_accruals' }`. При выключенном флаге ни одна ветка `main` не меняется.
+
+| Что закрыто | Место на ветке | Ответ при включённом флаге |
+|---|---|---|
+| W1 `start` | `earnings/earnings.service.ts:102` | 409 |
+| W2 `createCorrection` | `:139` | 409 |
+| W3 `replace` | `:184` | 409 |
+| W6 `openMonth` | `:205` | 409 |
+| W7 `attachReferenceClassification` | `:226` | 409 |
+| W4 `post` и автопроводка | `:246`, перед `assertEarningsPostingEnabled()` | 409; автопроводка пишет `autopost_failed` |
+| W5 `reconcileSettlement` | `:378` | 409 |
+| обход: приём месяца → `settleAccepted` | `:400` (`settlePosted`) | `outcome: 'failed'` с кодом, сверка не вызвана |
+| обход: приём месяца с группой начислений | `finance-book/finance-book.service.ts:130-132` | 409 до первой записи |
+| W8 `POST /finance/earnings/post` | `finance/finance.controller.ts:78` | 409 |
+| очередь `earnings-run` | `earnings/earnings.processor.ts:22-27`, после пробы топологии | лог `earning_run_skipped`, задание завершено, прогон не исполнен и не изменён |
+
+Не закрыто намеренно: все чтения; `POST /settlement/runs` и факты расчётов (R7); правила и политики начислений;
+`/earnings/soundon/*`. Маршруты, модуль, реестры очередей и снапшот контракта API не менялись.
+
 ## 2. Потребители вне пишущей стороны
+
+Колонка «С выключенными прогонами» добавлена этапом 6 (2026-11-25): поведение при `ROYALTY_ENGINE_ENABLED=true`,
+проверено чтением кода ветки с выключателем (§1.6). Потребители на наше число не переведены. Файлы потребителей
+этап 6 не менял, кроме приёма месяца (R3). «Существующие строки» в копии prod — восемь прогонов; групп, выписок,
+ревизий и расчётов 0 **[дамп]**.
 
 Что читается: `earning_runs` (R), `earning_allocations` (A), `earning_source_lines` (L), снимки сплитов (S),
 группы и проводки начислений (G), ревизии `exact_earning_revisions` (E), выписки (St).
 
-| № | Потребитель | Где | Что читает | Что делает без прогона | Каким заданием переводится |
-|---|---|---|---|---|---|
-| R1 | Проекция прогона | `earnings/earning-run-projection.ts:482` (`loadProjectionAllocations`), вызовы `earnings.service.ts:226-232`, `settlement/settlement-pending.ts:47-49`, `settlement/settlement-report.service.ts:281-292`, `finance/earnings-posting.service.ts:503` | A, L | нечего проецировать: `404 run_not_found` | позиции и книга на нашем числе |
-| R2 | Проводка в книгу | `finance/earnings-posting.service.ts:300-309`, проверка прогона `:364-365`, `:492-503` | R, A, S, G | не вызывается; группы не появляются | книга на нашем числе |
-| R3 | Приём месяца книги | `finance-book/finance-book.service.ts:95-169`; группы `:134-142`, `:175-195`; расчёты `:157-159` | G, R | принимает только ручные строки; `runIds` пуст, расчёты не зовёт | книга на нашем числе |
-| R4 | Строки книги с раскладкой по трекам | `finance/finance-tracks.service.ts:76-78`, `:214-219`, `:257`; `finance/finance-tracks.read.ts:93-94`, `:188` | G, R, A, L | у строк нет `earningRunId`; таблица треков пуста | книга на нашем числе |
-| R5 | Публикация выписок | `earnings/reconcile-settlement.service.ts:62-111`, `:113-185`; `statements/statement-projection.service.ts:79-91`, `:353`; `statements/exact-earning-revision.service.ts:42-58` | R, G, E, St | `409 month_not_posted` (`reconcile-settlement.service.ts:69`); выписок нет | выписки на нашем числе |
-| R6 | Внешний API выписок | `external-api/external-api-access.service.ts:101`, `:138`, `:171-173` | St | пустые списки | выписки на нашем числе |
-| R7 | Расчёты и гашение | `settlement/settlement.service.ts:725-742` (ревизии из принятых групп), `:1362-1383` (месяц признания из прогона); `settlement/settlement-pending.ts:159-180`, `:186-228` | E, G, R | ревизий нет: гашение из начислений не идёт; открытых пар нет | расчёты на нашем числе |
-| R8 | Отчёт «к оплате за месяц» | `settlement/settlement-report.service.ts:67`, `:163-172`, `:195`, `:281-309` | G, R, A | строки без начислений | расчёты на нашем числе |
-| R9 | Позиция, сумма к оплате, выплата | `finance/position-read.ts:121`, `finance/position-snapshot.ts:67`, `payouts/payout.service.ts:488-493`, `cutover/cutover.service.ts:437`, `cutover/amount-due.ts:28` | G, E через `pendingSettlementPairs` | открытых пар нет: проверка `settlement_pending` проходит; сумма к оплате считается без роялти | позиции и выплаты (следующее задание) |
-| R10 | Замена отчёта Believe | `imports/import-lifecycle.service.ts:283-285` (`earnings_exist`), `imports/imports.service.ts:477-480`, `believe/royalty-reports/royalty-reports-finalizer.service.ts:103`, `royalty-reports-finalizer.ts:440-444`, `royalty-reports-discovery.service.ts:90`; функции `earnings/has-earning-runs.ts:10-34` | R | месяц с живым прогоном не заменяется автоматически; нужен `allowEarningsReplace` | задание об удалении прогонов (§11.1) |
-| R11 | Замок проведённого месяца | `earnings/posted-month-lock.ts:22-44`; вызовы `splits/track-split-state.service.ts:1094-1106`, `earning-rules/earning-rules.service.ts:106,144`, `earning-rules/earning-policies.service.ts:96,139` | G, `earnings_month_openings` | групп нет: замок никогда не срабатывает | позиции: замок периода по нашей выплате |
-| R12 | Устаревание прогона | `earnings/earning-run-staleness.ts:533` (`assessEarningRunStale`), `:781`, `:801`; вызовы `earnings.service.ts:273`, `:549`, `:639`, `finance/earnings-posting.service.ts:498-499` | R, L, S и текущие сплиты | старые прогоны показывают `stale`; заменить их нельзя (W3 выключен) | не переводится: уходит вместе с прогонами |
-| R13 | Слияние участников | `participants/participant-merge.service.ts:179`, `:194`, `:808-831`, `:834-867`; список FK `participants/living-participant-fk.ts:31-33` | A, S, G | участник из непроведённого прогона не сливается: `unposted_earning_run` | задание об удалении прогонов |
-| R14 | Удаление импринта | `catalog/attribution/attribution-port.service.ts:265-269` | L | импринт со строками прогона не удаляется: `consumer_link` | задание об удалении прогонов |
-| R15 | ИИ-агент: сверка среза | `ai-agent/modules/analytics/finance-slice-check.service.ts:121-131`, `:151-153` | A, L, R | сверяет только старые прогоны | позже: модели Cube на нашем числе |
-| R16 | Модели Cube | `infra/ai/cube/model/FinanceRuns.js:31-36`, `FinanceAllocations.js:47-64`, `FinanceAppliedSplits.js:41`; права `scripts/ops/cube-erp-ro-grants.sql:31-34` | R, A, L, S | замирают на восьми прогонах; ответы агента о начислениях — старые черновики | позже: модели Cube на нашем числе |
-| R17 | Экран сверки прогона | `apps/frontend/src/features/earnings/earning-run-compare-page.tsx:41` | R (поле сверки) | показывает только старые прогоны | экраны (вне задания) |
-| R18 | Блокировка каталога | `earnings/earning-identity-lock.ts:31-48`; вызовы в `participants`, `tracks`, `releases`, `catalog`, `believe`; гейт `scripts/dev/verify-earning-identity-lock.sh` | ничего из прогона: совещательный замок | работает как раньше | не переводится |
-| R19 | Скрипты | `apps/backend/scripts/ai-finance-eval/questions.ts:57-270`, `scripts/earnings-backtest/*.ts` | R, A, L | читают старые прогоны | не переводятся |
-| R20 | Сдвиг начала версии сплита | `splits/track-split-state.service.ts:1007-1013`; функция `earnings/earning-run-staleness.ts:139-182` (`splitStartDependency`) | L, G, `earnings_month_openings` | групп нет: отказа `split_history_posted` нет; строки восьми старых прогонов читаются, новых не появляется | позиции: замок периода по нашей выплате (вместе с R11) |
-| R21 | Статус валюты прогона | `earnings/earning-run-currency.ts:36-98` (`currencyAnchorId`, `runIsFullyPosted`); вызовы `settlement/settlement-pending.ts:79`, `:107`, `settlement/settlement-report.service.ts:208`, `:312` | R, G, `earning_run_currency_closes` | закрытий валют 0 **[дамп]**; читается только вместе с R7 и R8 | вместе с R7, R8 |
+| № | Потребитель | Где | Что читает | Что делает без прогона | С выключенными прогонами (этап 6, код ветки) | Каким заданием переводится |
+|---|---|---|---|---|---|---|
+| R1 | Проекция прогона | `earnings/earning-run-projection.ts:482` (`loadProjectionAllocations`), вызовы `earnings.service.ts:226-232`, `settlement/settlement-pending.ts:47-49`, `settlement/settlement-report.service.ts:281-292`, `finance/earnings-posting.service.ts:503` | A, L | нечего проецировать: `404 run_not_found` | работает на существующих строках: `GET /earnings/runs/:id/projection` открыт (ветка: `earnings.service.ts:236`); новых раскладок нет | позиции и книга на нашем числе |
+| R2 | Проводка в книгу | `finance/earnings-posting.service.ts:300-309`, проверка прогона `:364-365`, `:492-503` | R, A, S, G | не вызывается; группы не появляются | отказ: оба входа отвечают 409 до сервиса проводки (ветка: `earnings.service.ts:246`, `finance/finance.controller.ts:78`); чтение группы `GET /finance/earnings/groups/…` работает | книга на нашем числе |
+| R3 | Приём месяца книги | `finance-book/finance-book.service.ts:95-169`; группы `:134-142`, `:175-195`; расчёты `:157-159` | G, R | принимает только ручные строки; `runIds` пуст, расчёты не зовёт | ручной месяц принимает как раньше; месяц с группой начислений прогона — отказ 409 до первой записи (ветка: `finance-book.service.ts:130-132`); расчёты не зовёт | книга на нашем числе |
+| R4 | Строки книги с раскладкой по трекам | `finance/finance-tracks.service.ts:76-78`, `:214-219`, `:257`; `finance/finance-tracks.read.ts:93-94`, `:188` | G, R, A, L | у строк нет `earningRunId`; таблица треков пуста | работает на существующих строках (только чтение); новых строк `earnings_run` нет | книга на нашем числе |
+| R5 | Публикация выписок | `earnings/reconcile-settlement.service.ts:62-111`, `:113-185`; `statements/statement-projection.service.ts:79-91`, `:353`; `statements/exact-earning-revision.service.ts:42-58` | R, G, E, St | `409 month_not_posted` (`reconcile-settlement.service.ts:69`); выписок нет | отказ: `reconcileSettlement` — 409 (ветка: `earnings.service.ts:378`); через приём месяца — код в ответе без вызова сверки (`:400`). Уже опубликованные выписки читаются | выписки на нашем числе |
+| R6 | Внешний API выписок | `external-api/external-api-access.service.ts:101`, `:138`, `:171-173` | St | пустые списки | работает на существующих строках; новых выписок нет | выписки на нашем числе |
+| R7 | Расчёты и гашение | `settlement/settlement.service.ts:725-742` (ревизии из принятых групп), `:1362-1383` (месяц признания из прогона); `settlement/settlement-pending.ts:159-180`, `:186-228` | E, G, R | ревизий нет: гашение из начислений не идёт; открытых пар нет | работает на существующих строках: `POST /settlement/runs` и факты выключателем не закрыты (их флаг — `SETTLEMENT_POSTING_ENABLED`); новых ревизий нет — их пишет только проводка (`finance/earnings-posting.service.ts:780`) | расчёты на нашем числе |
+| R8 | Отчёт «к оплате за месяц» | `settlement/settlement-report.service.ts:67`, `:163-172`, `:195`, `:281-309` | G, R, A | строки без начислений | работает на существующих строках (только чтение) | расчёты на нашем числе |
+| R9 | Позиция, сумма к оплате, выплата | `finance/position-read.ts:121`, `finance/position-snapshot.ts:67`, `payouts/payout.service.ts:488-493`, `cutover/cutover.service.ts:437`, `cutover/amount-due.ts:28` | G, E через `pendingSettlementPairs` | открытых пар нет: проверка `settlement_pending` проходит; сумма к оплате считается без роялти | работает на существующих строках; новых групп и ревизий нет, роялти в сумму к оплате не добавляется | позиции и выплаты (следующее задание) |
+| R10 | Замена отчёта Believe | `imports/import-lifecycle.service.ts:283-285` (`earnings_exist`), `imports/imports.service.ts:477-480`, `believe/royalty-reports/royalty-reports-finalizer.service.ts:103`, `royalty-reports-finalizer.ts:440-444`, `royalty-reports-discovery.service.ts:90`; функции `earnings/has-earning-runs.ts:10-34` | R | месяц с живым прогоном не заменяется автоматически; нужен `allowEarningsReplace` | работает как раньше: месяц с живым прогоном отвечает `earnings_exist`; снять блок заменой прогона нельзя (W3 — 409) | задание об удалении прогонов (§11.1) |
+| R11 | Замок проведённого месяца | `earnings/posted-month-lock.ts:22-44`; вызовы `splits/track-split-state.service.ts:1094-1106`, `earning-rules/earning-rules.service.ts:106,144`, `earning-rules/earning-policies.service.ts:96,139` | G, `earnings_month_openings` | групп нет: замок никогда не срабатывает | работает на существующих группах; «открыть» месяц нельзя (W6 — 409): месяц с группой остаётся под замком | позиции: замок периода по нашей выплате |
+| R12 | Устаревание прогона | `earnings/earning-run-staleness.ts:533` (`assessEarningRunStale`), `:781`, `:801`; вызовы `earnings.service.ts:273`, `:549`, `:639`, `finance/earnings-posting.service.ts:498-499` | R, L, S и текущие сплиты | старые прогоны показывают `stale`; заменить их нельзя (W3 выключен) | работает на существующих строках: старые прогоны показывают `stale`; замена — 409 | не переводится: уходит вместе с прогонами |
+| R13 | Слияние участников | `participants/participant-merge.service.ts:179`, `:194`, `:808-831`, `:834-867`; список FK `participants/living-participant-fk.ts:31-33` | A, S, G | участник из непроведённого прогона не сливается: `unposted_earning_run` | работает как раньше: отказ `unposted_earning_run` для участников восьми прогонов | задание об удалении прогонов |
+| R14 | Удаление импринта | `catalog/attribution/attribution-port.service.ts:265-269` | L | импринт со строками прогона не удаляется: `consumer_link` | работает как раньше: отказ `consumer_link` для импринта со строками прогона | задание об удалении прогонов |
+| R15 | ИИ-агент: сверка среза | `ai-agent/modules/analytics/finance-slice-check.service.ts:121-131`, `:151-153` | A, L, R | сверяет только старые прогоны | работает на существующих строках | позже: модели Cube на нашем числе |
+| R16 | Модели Cube | `infra/ai/cube/model/FinanceRuns.js:31-36`, `FinanceAllocations.js:47-64`, `FinanceAppliedSplits.js:41`; права `scripts/ops/cube-erp-ro-grants.sql:31-34` | R, A, L, S | замирают на восьми прогонах; ответы агента о начислениях — старые черновики | работают на существующих строках; новых нет | позже: модели Cube на нашем числе |
+| R17 | Экран сверки прогона | `apps/frontend/src/features/earnings/earning-run-compare-page.tsx:41` | R (поле сверки) | показывает только старые прогоны | показывает существующие прогоны; приложить сверку нельзя (W7 — 409) | экраны (вне задания) |
+| R18 | Блокировка каталога | `earnings/earning-identity-lock.ts:31-48`; вызовы в `participants`, `tracks`, `releases`, `catalog`, `believe`; гейт `scripts/dev/verify-earning-identity-lock.sh` | ничего из прогона: совещательный замок | работает как раньше | работает как раньше: от выключателя не зависит | не переводится |
+| R19 | Скрипты | `apps/backend/scripts/ai-finance-eval/questions.ts:57-270`, `scripts/earnings-backtest/*.ts` | R, A, L | читают старые прогоны | читают существующие строки; `EarningsRunExecutor` скрипты не зовут (поиск) | не переводятся |
+| R20 | Сдвиг начала версии сплита | `splits/track-split-state.service.ts:1007-1013`; функция `earnings/earning-run-staleness.ts:139-182` (`splitStartDependency`) | L, G, `earnings_month_openings` | групп нет: отказа `split_history_posted` нет; строки восьми старых прогонов читаются, новых не появляется | работает на существующих строках и группах; новых строк нет | позиции: замок периода по нашей выплате (вместе с R11) |
+| R21 | Статус валюты прогона | `earnings/earning-run-currency.ts:36-98` (`currencyAnchorId`, `runIsFullyPosted`); вызовы `settlement/settlement-pending.ts:79`, `:107`, `settlement/settlement-report.service.ts:208`, `:312` | R, G, `earning_run_currency_closes` | закрытий валют 0 **[дамп]**; читается только вместе с R7 и R8 | работает на существующих строках; закрытия валют не пишутся (их пишет `postCorrection`, он за отказом `post`) | вместе с R7, R8 |
 
 Чистые библиотеки без чтения базы (в таблицу не входят, от выключателя не зависят) **[код: поиск проверяющего]**:
 `packages/shared/src/artist-earnings/*` (типы и расчёт пакета проводки), `packages/shared/src/schemas/earning-run.schema.ts`,
@@ -185,6 +216,9 @@ Nest (предложение: `apps/backend/src/royalty/royalty-flag.ts`). Пр�
   не стоит в раскладках и составах прогонов (пересчёт проверяющего на `parity_2026_11_25`). Всего в восьми прогонах
   записано 2 062 участника: любое будущее слияние, где проигравший — один из них, получит отказ.
 - Оба следствия снимает только удаление строк прогонов. Это отдельное задание (§11.1).
+- **После этапа 6** оба следствия остаются как есть: выключатель данных не трогает. Добавляется третье: прогон,
+  который стоял в очереди в момент включения флага, остаётся в своём статусе и считается живым (I-248). В копии prod
+  таких нет.
 
 ## 3. Как `main` читает строки Believe
 
@@ -592,6 +626,8 @@ reporting_month, sales_month, label_name` (`ERP packages/backend/migrations/clic
 - Обход выключателя, оставленный намеренно: приём месяца книги с принятыми группами зовёт `settleAccepted` →
   `reconcile` (выписки и расчёты) мимо `reconcileSettlement` (`earnings.service.ts:372-389`). Групп 0 **[дамп]**, а
   новые при включённом флаге не появляются (W4, W8 закрыты). Если на настоящем prod группы есть, этот путь работает.
+  **Этап 6:** путь закрыт. `settlePosted` при включённом флаге сверку не зовёт, а месяц с группой начислений прогона
+  не принимается (§1.6, I-249).
 
 ## 8. Проверка (независимый проверяющий, 2026-11-25)
 

@@ -23,6 +23,13 @@
  * repository (ids and amounts per pseudonym). stdout holds counters and totals only.
  *
  *   NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/three-way.ts [--out <dir>] [--no-sensitivity]
+ *
+ * `--variant-reference <dir>` (option «Г», stage 4) is another run: side O with the option `participations = erp_sidecar`
+ * (the participations of the ERP whose pseudonyms have a pair, beside their splits), written per label and month and
+ * per pseudonym in the columns of `label_months.csv` and `pseudonyms.csv`, with the rows of the sidecar. The default
+ * side O of the same process (no participations) is written in the same columns to `<dir>/default/` (stage 7: the
+ * reference of the option `participations = none`). It stops there: the ladders are not run and nothing is written to
+ * `--out`. Without the flag the script is unchanged.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -200,6 +207,8 @@ const erpExport = resolve(takeValue(argv, '--erp-export') ?? join(REAL_DIR, 'erp
 const zeroExport = resolve(takeValue(argv, '--zero-export') ?? join(REAL_DIR, 'zero_export.csv'));
 const kitSummary = resolve(takeValue(argv, '--kit-summary') ?? join(REAL_DIR, 'compare', 'summary.json'));
 const withSensitivity = !takeFlag(argv, '--no-sensitivity');
+const variantReferenceArg = takeValue(argv, '--variant-reference');
+const variantReference = variantReferenceArg === undefined ? null : resolve(variantReferenceArg);
 if (argv.length > 0) throw new Error(`Unknown arguments: ${argv.join(' ')}`);
 
 const started = performance.now();
@@ -356,6 +365,81 @@ try {
 
   const O = await runCore((l) => base(l, options));
   console.log(`\nO: our core on their splits: ${O.units} units, statuses ${JSON.stringify(Object.fromEntries(O.statuses))} (${elapsed()})`);
+
+  // ───────── `--variant-reference`: side O with the participations of the ERP beside their splits, and nothing else ─────────
+  if (variantReference !== null) {
+    const variantOptions: MainOptions = { ...options, participations: 'erp_sidecar' };
+    const V = await runCore((l) => base(l, variantOptions));
+    const totalsV = totalsOf(V.cells);
+    const earnedV = earnedOf(V.cells);
+    /** Side O of one run per label and month, and per pseudonym: the columns of `label_months.csv` and `pseudonyms.csv`. */
+    const sideRows = (totals: Map<string, Totals>, earned: Map<string, { all: bigint; b: bigint }>) => {
+      let sideGaps = 0;
+      const monthsOfSide: (string | number | bigint)[][] = [['label', 'month', 'side', 'A', 'B (to pseudonyms)', 'C (waiting)', 'ours', 'A of the report lines', 'A − (B + C + ours)', 'C by reason']];
+      for (const [lm, t] of [...totals].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        const [label, month] = lm.split('|') as [string, string];
+        const reportNet = unitFacts.get(label)?.netByMonth.get(month) ?? 0n;
+        if (reportNet !== t.A || t.A !== t.B + t.C + t.ours) sideGaps++;
+        monthsOfSide.push([label, month, 'O', picoToString(t.A), picoToString(t.B), picoToString(t.C), picoToString(t.ours), picoToString(reportNet), picoToString(t.A - t.B - t.C - t.ours), JSON.stringify(Object.fromEntries([...t.reasons].map(([k, v]) => [k, picoToString(v)])))]);
+      }
+      const pseudonymsOfSide: (string | number | bigint)[][] = [['pseudonym (ERP id, or z:<participant> without a pair)', 'participant of zero-erp', 'paired', 'label', 'month', 'O our core on their splits', 'O confirmed (B)']];
+      for (const [key, e] of [...earned].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        const [artist, label, month] = key.split('|') as [string, string, string];
+        pseudonymsOfSide.push([artist, artist.startsWith('z:') ? artist.slice(2) : (pairs.zeroOfNick.get(pairs.erpCanon(artist)) ?? ''), isPaired(artist) ? 1 : 0, label, month, picoToString(e.all), picoToString(e.b)]);
+      }
+      return { gaps: sideGaps, months: monthsOfSide, pseudonyms: pseudonymsOfSide };
+    };
+    const variantSide = sideRows(totalsV, earnedV);
+    // the default O of the same process (no participations), in the same columns: the reference of `participations = none`
+    const defaultSide = sideRows(totalsOf(O.cells), earnedOf(O.cells));
+    const gaps = variantSide.gaps + defaultSide.gaps;
+    const vMonths = variantSide.months;
+    const vPseudonyms = variantSide.pseudonyms;
+    const sidecarIds = new Set(sidecar.map((p) => p.id));
+    const vParticipations: (string | number)[][] = [['participation of the ERP', 'in the sidecar', 'ISRC', 'pseudonym of the ERP', 'participant of zero-erp', 'source pseudonym of the ERP', 'source participant of zero-erp', 'funded from', 'base', 'percent', 'valid from', 'valid to']];
+    for (const p of erpInput.participations)
+      vParticipations.push([p.id, sidecarIds.has(p.id) ? 1 : 0, p.isrc, p.artistId, pairs.zeroOfNick.get(pairs.erpCanon(p.artistId)) ?? '', p.fromArtistId ?? '', p.fromArtistId === null ? '' : (pairs.zeroOfNick.get(pairs.erpCanon(p.fromArtistId)) ?? ''), p.fundedFrom, p.base, p.percent, p.validFrom, p.validTo ?? '']);
+    const d = stepDelta('s', 'participations = erp_sidecar', O.cells, V.cells);
+    const gv = noTotals();
+    for (const x of totalsV.values()) {
+      gv.A += x.A; gv.B += x.B; gv.C += x.C; gv.ours += x.ours;
+      for (const [k, v] of x.reasons) gv.reasons.set(k, (gv.reasons.get(k) ?? 0n) + v);
+    }
+    await mkdir(variantReference, { recursive: true });
+    await writeFile(join(variantReference, 'label_months.csv'), csv(vMonths));
+    await writeFile(join(variantReference, 'pseudonyms.csv'), csv(vPseudonyms));
+    await mkdir(join(variantReference, 'default'), { recursive: true });
+    await writeFile(join(variantReference, 'default', 'label_months.csv'), csv(defaultSide.months));
+    await writeFile(join(variantReference, 'default', 'pseudonyms.csv'), csv(defaultSide.pseudonyms));
+    await writeFile(join(variantReference, 'participations.csv'), csv(vParticipations));
+    await writeFile(
+      join(variantReference, 'summary.json'),
+      JSON.stringify(
+        {
+          options: variantOptions,
+          control: controlDifferences,
+          pairs: pairs.counts,
+          participationsOfErp: erpInput.participations.length,
+          sidecar: sidecar.length,
+          labelMonths: totalsV.size,
+          reconcileGaps: gaps,
+          units: V.units,
+          statuses: Object.fromEntries(V.statuses),
+          O: { A: picoToString(gv.A), B: picoToString(gv.B), C: picoToString(gv.C), ours: picoToString(gv.ours), C_by: Object.fromEntries([...gv.reasons].map(([k, v]) => [k, picoToString(v)])) },
+          againstDefault: { moved: usd(d.moved), dB: usd(sumOf(d, 'B')), dC: usd(sumOf(d, 'C')), dOurs: usd(sumOf(d, 'ours')), pseudonyms: artistsOf(d).size, tracks: d.tracks.size },
+          pseudonymRows: earnedV.size,
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+    console.log(`\nvariant reference: O with participations = erp_sidecar (${sidecar.length} of ${erpInput.participations.length} participations): ${V.units} units, ${totalsV.size} label-months, ${earnedV.size} pseudonym × label × month (${elapsed()})`);
+    console.log(`  A ${picoToString(gv.A)}  B ${picoToString(gv.B)}  C ${picoToString(gv.C)}  ours ${picoToString(gv.ours)}; label-months whose A differs from the report lines or from B + C + ours: ${gaps}`);
+    console.log(`  against the default O: money that lies elsewhere ${usd(d.moved)}; Δ B ${usd(sumOf(d, 'B'))}  Δ C ${usd(sumOf(d, 'C'))}  Δ ours ${usd(sumOf(d, 'ours'))}; pseudonyms ${artistsOf(d).size}, tracks ${d.tracks.size}`);
+    console.log(`files in ${variantReference}; the ladders were not run`);
+    await stack.close();
+    process.exit(gaps > 0 ? 1 : 0);
+  }
 
   // ───────── the three totals, and the reconciliation of each side ─────────
   const covered = new Set(their.runs.map((r) => `${labelIdOf(r.labelId)}|${r.month}`));

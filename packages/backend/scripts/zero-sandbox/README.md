@@ -56,6 +56,86 @@ npx tsx packages/backend/scripts/zero-sandbox/distort.ts <имя> [--seed <те�
 Файл потерь: `data/mvp-load/integration-zero/2026-11-24/losses.csv` (вне репозитория), колонки
 `сущность;id;поле;было;стало;причина`.
 
+## Вариант Г, этап 3: читатель ветки zero-erp на рабочей копии
+
+Папка `real/`. Задание: `docs/идеи/интеграция_в_zero/spec_вариант_Г.md`. Журнал I-220…I-229.
+
+```bash
+# строки Believe в формате zero-erp: локальный ClickHouse, база parity_work_* (пишет только в неё, ~30 секунд)
+npx tsx packages/backend/scripts/zero-sandbox/real/fill-clickhouse.ts [--work parity_work_2026_11_25] [--out <dir>]
+
+# числа драйвера ветки zero-erp (apps/backend/scripts/royalty-acceptance/dump.ts) против эталона three-way, сторона O
+npx tsx packages/backend/scripts/zero-sandbox/real/compare-reader.ts [--module <dir>] [--reference <dir>] [--out <dir>]
+  [--ids module|reference] [--write-id-map <file>]
+```
+
+- `real/work-copy.ts` — сторожа рабочей копии: PostgreSQL `127.0.0.1:5432/parity_work_*`, локальный ClickHouse
+  `parity_work_*`. Отказ проверяет только `tests/zero-real-guard.test.ts`.
+- `compare-reader.ts` базу не открывает: читает файлы. Сравнивает целые пико; код выхода 1 при разнице на цент и больше.
+- Файлы с id и суммами по никам лежат вне репозитория: `data/mvp-load/integration-zero/2026-11-25-g/stage3/`.
+
+## Вариант Г, этап 4: таблица участий
+
+Журнал I-230…I-234. Таблицу `royalty_participations` создаёт миграция ветки zero-erp
+(`apps/backend/prisma/migrations/20261125170000_royalty_participations`); к рабочей копии она применяется через `psql`.
+
+```bash
+# участия ERP → royalty_participations рабочей копии; пробный запуск по умолчанию, --apply пишет; повторный запуск ничего не меняет
+npx tsx packages/backend/scripts/zero-sandbox/real/load-participations.ts [--work parity_work_2026_11_25] [--apply] [--out <dir>]
+
+# эталон варианта «с участиями»: сторона O с participations = erp_sidecar по лейбло-месяцам и никам; лестницы не идут
+NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/three-way.ts --variant-reference <dir>
+
+# сравнение драйвера ветки (умолчание: участия из таблицы) с этим эталоном
+npx tsx packages/backend/scripts/zero-sandbox/real/compare-reader.ts --module <dump> --reference <dir> --out <dir>
+```
+
+- `real/participations-plan.ts` — план загрузки чистыми функциями: какие строки держать в таблице, исход каждого
+  участия (`loaded`, `unpaired_pseudonym`, `unpaired_source_pseudonym`, `isrc_not_track`,
+  `other_participant_not_in_copy`, `other_value`), разница с таблицей, сторож целей `loaderTargets`.
+- Лейбл строки — каждый сопоставленный лейбл zero-erp, у которого ISRC участия — трек. Участник — пара ника из
+  `pairs.ts`. Загрузчик владеет только строками `source_system = 'erp'`.
+- Пишет только в `parity_work_*` на `127.0.0.1:5432`. Отказ сторожа проверяет только `tests/zero-real-guard.test.ts`.
+- В stdout только счётчики. Файл по участиям с id обеих сторон — `participations_load.csv` в `--out`, вне репозитория.
+
+## Вариант Г, этап 7: приёмка на рабочей копии
+
+Журнал I-255…I-259. Итог: `docs/идеи/интеграция_в_zero/результат/g_acceptance.md`.
+
+```bash
+# приёмка с нуля, одной командой (~4,5 минуты; с --sensitivity и --module-check ~10 минут). Код выхода 1 при отказе
+NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/accept-g.ts
+  [--work parity_work_2026_11_25] [--out <dir>] [--log <commands.log>] [--zero <репозиторий zero-erp>] [--dump <файл>]
+  [--keep-work] [--sensitivity] [--module-check] [--allow-dirty]
+
+# только пересборка рабочей копии из дампа prod (40 секунд)
+npx tsx packages/backend/scripts/zero-sandbox/real/build-work.ts [--work parity_work_2026_11_25] [--dump <файл>] [--out <dir>] [--log <commands.log>]
+```
+
+Шаги `accept-g.ts`: 1) `build-work.ts`; 2) миграции, которые ветка zero-erp добавила к `main`, через `psql`;
+3) `load-participations.ts --apply`; 4) проверка строк локального ClickHouse по счётчикам и точным суммам
+(`fill-clickhouse.ts` только если строк нет или они не те); 5) драйвер ветки `dump.ts`: умолчания и
+`participations=none`, каждый ещё и с `--id-map`; 6) эталон `three-way.ts --variant-reference` и сравнение;
+7) `engine-sync.ts --check` и `compare.ts --engine`; 8) сходимость по лейбло-месяцам; 9) `route-check.ts` ветки
+(маршруты на уровне сервиса, флаг только в его процессе).
+
+- `real/build-work.ts` — удаляет и создаёт только `parity_work_*` на `127.0.0.1:5432` (`buildTargets` в
+  `work-copy.ts`), `parity_2026_11_25` только читает. Дамп: `--dump`, `ZERO_PROD_DUMP` или
+  `~/Downloads/zero_erp_2026-11-25.dump`; нет файла или не тот sha256 — выход 1 до любой записи. Данные 48 таблиц
+  (`EXCLUDED_TABLE_DATA_*`) не грузятся. `pg_restore` идёт в контейнере `royalty-erp-postgres-1`; до удаления базы
+  скрипт сверяет, что сервер контейнера и сервер `127.0.0.1:5432` — один (`real/container.ts`).
+- `real/accept-compare.ts` — сравнение чистыми функциями, в целых пико. Лейбло-месяц: A, B, C, «наше», C по причинам.
+  Ник × лейбл × месяц: `earned` и `waiting` по отдельности. «До цента» — разница меньше 0,005 USD; ключ с деньгами
+  на одной стороне — различие. В id эталона (`--id-map`) требуется равенство на каждом знаке.
+- `--sensitivity` — после успешной приёмки меняет один процент одной строки сплита, ждёт различий в шагах 5–6,
+  пересобирает копию и ждёт прежних файлов байт в байт.
+- `--keep-work` — не пересобирать копию; `--module-check` — ещё и `module-check.ts` ветки (все ники и очереди, 4,5 минуты);
+  `--allow-dirty` — принять незакоммиченные правки в zero-erp (попадает в `summary.json`).
+- `real/command-log.ts` — строка в `commands.log` на каждую команду с базой, пароли скрыты.
+- `three-way.ts --variant-reference <dir>` теперь пишет и сторону O по умолчанию: `<dir>/default/`.
+- Отказы сторожей и сравнение проверяет только `tests/zero-real-guard.test.ts` (23 теста).
+- `summary.json`, логи и файлы с id и суммами по никам — вне репозитория: `data/mvp-load/integration-zero/2026-11-25-g/accept/`.
+
 ## Защита
 
 - Хост только `127.0.0.1` или `localhost`, порт только `5432`, база только `zero_sandbox`: иначе отказ
