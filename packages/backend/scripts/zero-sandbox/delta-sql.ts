@@ -1,7 +1,9 @@
 /**
  * Stage 4.4 of the zero-erp integration (docs/идеи/интеграция_в_zero): `schema_delta.sql` from `schema_delta.prisma`.
  *
- * 1. Reads the zero-erp schema (read only) and `результат/schema_delta.prisma`.
+ * 1. Reads the zero-erp schema of the freeze (`git show <freeze commit>:apps/backend/prisma/schema.prisma`: since phase 2
+ *    the working tree of zero-erp already holds the delta, so the base is taken from git, read only) and
+ *    `результат/schema_delta.prisma`.
  * 2. Writes two files into a scratch directory outside both repositories' tracked files
  *    (`data/mvp-load/integration-zero/2026-11-24/work/schema/`): `base.prisma` (the zero-erp schema as is) and
  *    `schema.prisma` (the same with the delta applied).
@@ -10,15 +12,19 @@
  *    schema), then `--from-schema-datamodel base.prisma --to-schema-datamodel schema.prisma` (the delta SQL).
  * 4. Refuses a result with a DROP or a destructive ALTER and writes `результат/schema_delta.sql`.
  *
- *   npx tsx packages/backend/scripts/zero-sandbox/delta-sql.ts [--zero <zero-erp dir>] [--check]
+ *   npx tsx packages/backend/scripts/zero-sandbox/delta-sql.ts [--zero <zero-erp dir>] [--check] [--write-zero] [--migration <name>]
  *
- * `--check` writes nothing into the repository: it fails when the generated SQL differs from the committed file.
+ * `--check` writes nothing into the repository: it fails when the generated SQL differs from the committed file. It
+ * also looks at the working tree of zero-erp (phase 2, §14.3.2, I-160): a `schema.prisma` that is not the freeze must be
+ * exactly the assembled schema, and a migration folder `*_royalty_engine` must hold exactly the statements of the delta.
+ * `--write-zero` writes the assembled schema into `<zero-erp>/apps/backend/prisma/schema.prisma`; with
+ * `--migration <timestamp>_royalty_engine` also the migration file (a header + the generated statements).
  * The binary runs with the scratch directory as its working directory (no `.env` of zero-erp is read) and with
  * DATABASE_URL pointing at 127.0.0.1 / zero_sandbox in its environment.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -32,6 +38,11 @@ export const DELTA_SQL_PATH = DEFAULT_DELTA_SQL_PATH;
 const WORK_DIR = join(REPO_ROOT, 'data', 'mvp-load', 'integration-zero', '2026-11-24', 'work', 'schema');
 /** The only URL the Prisma binary ever sees: the local sandbox. `migrate diff` between two datamodels opens no connection. */
 const SANDBOX_URL = 'postgresql://erp@127.0.0.1:5432/zero_sandbox';
+/** zero-erp `dev` of the freeze (`результат/freeze.md`): the schema the delta is written against. */
+export const FREEZE_ZERO_COMMIT = '82bf24955d65b6bc21f54db9fb50bcfb30c9f2e5';
+const ZERO_SCHEMA = join('apps', 'backend', 'prisma', 'schema.prisma');
+/** The migration folders of zero-erp that carry the delta (phase 2). */
+const MIGRATION_SUFFIX = '_royalty_engine';
 
 interface Block {
   kind: 'model' | 'enum';
@@ -46,6 +57,8 @@ interface Block {
 export function parseDelta(text: string): Block[] {
   const blocks: Block[] = [];
   let doc: string[] = [];
+  // a `// ── Domain: … ──` line opens a domain section of zero-erp (`domain-boundaries.mdc`): it goes with the first new block below it
+  let section: string | undefined;
   let current: Block | undefined;
   for (const line of text.split('\n')) {
     if (current) {
@@ -57,10 +70,16 @@ export function parseDelta(text: string): Block[] {
     }
     const open = /^(model|enum)\s+(\w+)\s*\{$/.exec(line);
     if (open) {
-      current = { kind: open[1] as Block['kind'], name: open[2] as string, extend: doc.some((d) => d.trim() === '/// @extend'), head: doc.filter((d) => d.trim() !== '/// @extend'), body: [] };
+      const extend = doc.some((d) => d.trim() === '/// @extend');
+      const head = doc.filter((d) => d.trim() !== '/// @extend');
+      current = { kind: open[1] as Block['kind'], name: open[2] as string, extend, head: !extend && section ? [section, '', ...head] : head, body: [] };
+      if (!extend) section = undefined;
       doc = [];
     } else if (line.startsWith('///')) doc.push(line);
-    else doc = [];
+    else {
+      doc = [];
+      if (line.startsWith('// ── ')) section = line;
+    }
   }
   if (current) throw new Error(`delta-sql: the block ${current.name} is not closed`);
   return blocks;
@@ -119,12 +138,15 @@ export function applyDelta(base: string, delta: string): { schema: string; repor
       }
     }
     // new fields go before the first `@@` attribute of the model, new attributes before its closing brace
+    // (before the model's `@@map`, which closes a model of zero-erp, when it has one)
     const close = lines.findIndex((l, i) => i > start && l === '}');
-    lines.splice(close, 0, ...attributes);
+    const map = lines.findIndex((l, i) => i > start && i < close && l.trim().startsWith('@@map('));
+    lines.splice(map >= 0 ? map : close, 0, ...attributes);
     const firstAttribute = lines.findIndex((l, i) => i > start && i <= close && l.trim().startsWith('@@'));
     const insertAt = firstAttribute >= 0 ? firstAttribute : close;
     if (added.length > 0) lines.splice(insertAt, 0, '  // ── schema delta (royalty engine) ──', ...added, '');
   }
+  if (lines[lines.length - 1] === '') lines.pop(); // the base ends with a newline: one blank line before the new section
   return { schema: [...lines, ...appended, ''].join('\n'), report };
 }
 
@@ -156,9 +178,39 @@ async function prismaDiff(prisma: string, args: string[]): Promise<string> {
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
-export async function generateDeltaSql(zeroDir: string): Promise<{ sql: string; body: string; report: string[]; baseDdlSha256: string }> {
+/** The zero-erp schema of the freeze, from git (the working tree may already hold the delta). */
+export async function freezeSchema(zeroDir: string): Promise<string> {
+  const { stdout } = await run('git', ['-C', zeroDir, 'show', `${FREEZE_ZERO_COMMIT}:${ZERO_SCHEMA}`], { maxBuffer: 64 * 1024 * 1024 });
+  return stdout;
+}
+
+/** The statements of a SQL script without comments and blank lines: what a database executes. */
+export const statementsOf = (sql: string) => sql.split('\n').filter((l) => !l.startsWith('--') && l.trim() !== '').join('\n');
+
+const migrationHeader = (deltaSha: string) =>
+  [
+    '-- Royalty engine: the schema delta of the earnings module (inputs of @zero-erp/royalty-engine).',
+    '-- Statements GENERATED, not written by hand:',
+    '--   prisma migrate diff --from-schema-datamodel <schema.prisma at dev 82bf2495> --to-schema-datamodel prisma/schema.prisma --script',
+    `--   (ERP repository: packages/backend/scripts/zero-sandbox/delta-sql.ts --write-zero; schema_delta.prisma sha256 ${deltaSha})`,
+    '--',
+    '-- Additive: 6 enums, 15 tables with their indexes and foreign keys, 2 nullable columns (splits.document_id,',
+    '-- split_participants.document_id), their 2 indexes and 2 foreign keys, and ONE widening:',
+    '--   split_participants.share_percent DECIMAL(5,2) -> DECIMAL(9,6).',
+    '-- No DROP, no RENAME, no SET NOT NULL, no data statement. Every stored value fits the wider type.',
+    '--',
+    '-- Deploy class (apps/backend/src/deploy/migration-class.ts): `reject`, because of the type change of',
+    '-- share_percent (a change of the scale rewrites split_participants under ACCESS EXCLUSIVE). This file therefore',
+    '-- goes the stop-the-world path, started by a person (docs/production-deploy.md). Without that statement the',
+    '-- rest is `expand_rollback_safe`: the two indexes on existing tables are written plainly, as the classifier',
+    '-- demands (it builds them CONCURRENTLY itself and adds the two foreign keys NOT VALID + VALIDATE).',
+    '',
+    '',
+  ].join('\n');
+
+export async function generateDeltaSql(zeroDir: string): Promise<{ sql: string; body: string; report: string[]; baseDdlSha256: string; schema: string; base: string; deltaSha256: string }> {
   const backend = join(zeroDir, 'apps', 'backend');
-  const base = await readFile(join(backend, 'prisma', 'schema.prisma'), 'utf8');
+  const base = await freezeSchema(zeroDir);
   const delta = await readFile(DELTA_PRISMA_PATH, 'utf8');
   const { schema, report } = applyDelta(base, delta);
   await mkdir(WORK_DIR, { recursive: true });
@@ -181,7 +233,7 @@ export async function generateDeltaSql(zeroDir: string): Promise<{ sql: string; 
     '-- (split_participants.share_percent DECIMAL(5,2) → DECIMAL(9,6)). No DROP, no RENAME, no SET NOT NULL.',
     '',
   ].join('\n');
-  return { sql: header + body, body, report, baseDdlSha256 };
+  return { sql: header + body, body, report, baseDdlSha256, schema, base, deltaSha256: sha256(delta) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -189,8 +241,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const zi = argv.indexOf('--zero');
   const zeroDir = resolve(zi >= 0 ? (argv[zi + 1] ?? '') : join(REPO_ROOT, '..', 'zero-erp'));
   const check = argv.includes('--check');
-  const { sql, body, report, baseDdlSha256 } = await generateDeltaSql(zeroDir);
-  console.log(`base schema: ${join(zeroDir, 'apps', 'backend', 'prisma', 'schema.prisma')} (DDL sha256 ${baseDdlSha256} = the freeze)`);
+  const writeZero = argv.includes('--write-zero');
+  const mi = argv.indexOf('--migration');
+  const migrationName = mi >= 0 ? (argv[mi + 1] ?? '') : undefined;
+  if (check && writeZero) throw new Error('delta-sql: --check and --write-zero exclude each other');
+  if (migrationName !== undefined && !(writeZero && new RegExp(`^\\d{14}${MIGRATION_SUFFIX}$`).test(migrationName)))
+    throw new Error(`delta-sql: --migration needs --write-zero and a name <14 digits>${MIGRATION_SUFFIX}`);
+  const { sql, body, report, baseDdlSha256, schema, base, deltaSha256 } = await generateDeltaSql(zeroDir);
+  const zeroSchemaPath = join(zeroDir, ZERO_SCHEMA);
+  const migrationsDir = join(zeroDir, 'apps', 'backend', 'prisma', 'migrations');
+  console.log(`base schema: git ${FREEZE_ZERO_COMMIT.slice(0, 8)}:${ZERO_SCHEMA} of ${zeroDir} (DDL sha256 ${baseDdlSha256} = the freeze)`);
   console.log(`assembled:   ${join(WORK_DIR, 'schema.prisma')}`);
   for (const r of report) console.log(`  ${r}`);
   const count = (re: RegExp) => (body.match(re) ?? []).length;
@@ -203,6 +263,29 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const committed = await readFile(DELTA_SQL_PATH, 'utf8');
     if (committed !== sql) throw new Error(`delta-sql --check: ${DELTA_SQL_PATH} differs from the generated SQL`);
     console.log(`check: ${DELTA_SQL_PATH} equals the generated SQL`);
+    // phase 2: what the working tree of zero-erp holds must be this delta, nothing else
+    const working = await readFile(zeroSchemaPath, 'utf8');
+    if (working === base) console.log(`check: ${zeroSchemaPath} is the freeze (the delta is not in zero-erp)`);
+    else if (working !== schema) throw new Error(`delta-sql --check: ${zeroSchemaPath} is neither the freeze nor the freeze + schema_delta.prisma (rerun with --write-zero)`);
+    else console.log(`check: ${zeroSchemaPath} equals the freeze + schema_delta.prisma`);
+    const folders = (await readdir(migrationsDir)).filter((n) => n.endsWith(MIGRATION_SUFFIX));
+    if (working === schema && folders.length !== 1) throw new Error(`delta-sql --check: zero-erp holds the delta in its schema and ${folders.length} migrations *${MIGRATION_SUFFIX} (one expected)`);
+    for (const folder of folders) {
+      const file = join(migrationsDir, folder, 'migration.sql');
+      if (statementsOf(await readFile(file, 'utf8')) !== statementsOf(body)) throw new Error(`delta-sql --check: the statements of ${file} differ from the generated SQL`);
+      console.log(`check: the statements of ${file} equal the generated SQL`);
+    }
+  } else if (writeZero) {
+    await writeFile(DELTA_SQL_PATH, sql);
+    console.log(`written: ${DELTA_SQL_PATH}`);
+    await writeFile(zeroSchemaPath, schema);
+    console.log(`written: ${zeroSchemaPath}`);
+    if (migrationName !== undefined) {
+      const dir = join(migrationsDir, migrationName);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'migration.sql'), migrationHeader(deltaSha256) + body);
+      console.log(`written: ${join(dir, 'migration.sql')}`);
+    }
   } else {
     await writeFile(DELTA_SQL_PATH, sql);
     console.log(`written: ${DELTA_SQL_PATH}`);

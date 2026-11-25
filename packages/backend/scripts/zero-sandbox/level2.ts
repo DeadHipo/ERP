@@ -7,7 +7,10 @@
  *   3. `compare.ts --level 2`: the ERP, the control, the adapter over the delta (must be 0 differences) and the
  *      minimality run (every group of the delta left out in turn).
  *
- *   npx tsx packages/backend/scripts/zero-sandbox/level2.ts [--no-check] [--no-minimality] [--org <id>] [--out <dir>]
+ *   npx tsx packages/backend/scripts/zero-sandbox/level2.ts [--no-check] [--no-minimality] [--zero-migration] [--org <id>] [--out <dir>]
+ *
+ * `--zero-migration` (phase 2, I-160): step 2 builds the sandbox from the frozen DDL + the migration file of the
+ * zero-erp repository (`transfer.ts --zero-migration`), so level 2 is measured on exactly the migrated schema.
  *
  * The exit code is the first failing step's; `compare.ts` fails when level 2 is not 0.
  */
@@ -41,6 +44,7 @@ const take = (name: string) => {
 };
 const noCheck = take('--no-check');
 const noMinimality = take('--no-minimality');
+const zeroMigration = take('--zero-migration');
 const org: string[] = [];
 const oi = argv.indexOf('--org');
 if (oi >= 0) org.push(...argv.splice(oi, 2));
@@ -54,6 +58,6 @@ let code = 0;
 if (noCheck) console.log('delta-sql --check skipped (--no-check)');
 else if (!existsSync(zero)) console.log(`delta-sql --check skipped: no zero-erp Prisma at ${zero}`);
 else code = await step('delta-sql.ts', ['--check']);
-if (code === 0) code = await step('transfer.ts', ['--delta', ...org]);
+if (code === 0) code = await step('transfer.ts', [zeroMigration ? '--zero-migration' : '--delta', ...org]);
 if (code === 0) code = await step('compare.ts', ['--level', '2', ...org, ...out, ...(noMinimality ? ['--no-minimality'] : [])]);
 process.exitCode = code;

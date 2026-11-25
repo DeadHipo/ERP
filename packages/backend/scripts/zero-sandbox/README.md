@@ -9,8 +9,8 @@
 - Стек ERP запущен (PostgreSQL и ClickHouse из `.env`). `docker compose` не запускать: он пересоздаёт общий postgres.
 - DDL zero-erp вне репозитория: `data/mvp-load/integration-zero/2026-11-24/zero_ddl.sql`
   (sha256 из `результат/freeze.md`; другой файл скрипт не примет).
-- Репозиторий zero-erp нужен только `delta-sql.ts` (чтение схемы и запуск его Prisma `migrate diff`); остальным
-  скриптам он не нужен.
+- Репозиторий zero-erp нужен `delta-sql.ts` (схема заморозки из его git и запуск его Prisma `migrate diff`) и режиму
+  `--zero-migration` (чтение файла миграции); остальным скриптам он не нужен.
 
 ## Команды (из корня ERP)
 
@@ -183,3 +183,116 @@ npx tsx packages/backend/scripts/zero-sandbox/distort.ts <имя> [--seed <те�
   `tsc` с настройками бэкенда по этим файлам и `eslint` по их копии в `packages/backend/scripts/zero-sandbox/`.
 - После `level3.ts` песочница собрана с добавкой (состояние уровня 2). С `--no-restore` — без добавки или
   с последним искажением: пересобрать `transfer.ts --delta`.
+
+## Пакет ядра в zero-erp (фаза 2, §14.3.1)
+
+Пакет `packages/royalty-engine` репозитория zero-erp — копия ядра ERP без хранилища. Три скрипта здесь его обслуживают.
+База zero-erp ни одному из них не нужна.
+
+```bash
+# копия файлов ядра в пакет и его MANIFEST.json; --check ничего не пишет и сверяет пакет с текущим ERP
+npx tsx packages/backend/scripts/zero-sandbox/engine-sync.ts [--zero <папка zero-erp>] [--check]
+
+# записанные случаи: тесты ERP golden, scope, position, catalog с обёртками над функциями фасада (нужен стек ERP;
+# тесты сами создают и удаляют свои базы erp_t_* / believe_t_*); пишет <zero-erp>/packages/royalty-engine/tests/recorded/*.json.gz
+npx tsx packages/backend/scripts/zero-sandbox/dump-engine.ts [--zero <папка zero-erp>] [--out <dir>]
+
+# контроль пакета на живых данных: строки ERP через собранный пакет против calculate() и балансов ERP (около минуты);
+# читает только PostgreSQL и ClickHouse ERP, песочницу не открывает; код выхода 1, если расхождений не 0
+NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/compare.ts --engine ../zero-erp/packages/royalty-engine
+```
+
+- `engine-sync.ts`: список файлов и режимов вверху файла. `verbatim` и `imports` скрипт пишет сам; `adapted` пишутся
+  в пакете руками, скрипт только записывает их хэши и хэши источников ERP (I-150). Порядок после правки ядра ERP:
+  `engine-sync.ts`, правка `adapted`-файлов, если `--check` назвал их источник, снова `engine-sync.ts`, тесты пакета.
+- `dump-engine.ts` + `dump-engine.vitest.config.ts` + `dump-engine.setup.ts` + `dump-engine.recorder.ts`: обычный
+  прогон тестов ERP, к которому добавлен файл настройки с `vi.mock`. Обёртка возвращает значение оригинала и
+  записывает вход и ответ; ожиданий, написанных руками, нет (I-152). Записывать только с зелёного прогона.
+  Собирать пакет перед записью не нужно; после записи — `pnpm --filter @zero-erp/royalty-engine test`.
+- `engine-control.ts`: загрузка собранного пакета (`dist`, CommonJS, своя копия decimal.js) и его оценка в форме
+  `core.ts`. `core.ts` делит оценку на расчёт и `outcomeOf` — превращение в текст, одно для ERP, `core.ts` и пакета
+  (I-153). Итог контроля: `data/mvp-load/integration-zero/2026-11-24/phase2/engine-control/summary.json`.
+
+## Добавка схемы в zero-erp (фаза 2, §14.3.2)
+
+Добавка внесена в `apps/backend/prisma/schema.prisma` zero-erp, миграция лежит файлом
+`apps/backend/prisma/migrations/20261125120000_royalty_engine/migration.sql`. Prisma её никуда не применяет.
+
+```bash
+# собрать схему zero-erp из заморозки (git 82bf2495) + schema_delta.prisma и записать её, schema_delta.sql и файл миграции
+npx tsx packages/backend/scripts/zero-sandbox/delta-sql.ts --write-zero [--migration <14 цифр>_royalty_engine]
+
+# сверка без записи: schema_delta.sql, schema.prisma zero-erp и операторы файла миграции равны свежей генерации
+npx tsx packages/backend/scripts/zero-sandbox/delta-sql.ts --check
+
+# песочница = DDL заморозки + файл миграции zero-erp (вместо schema_delta.sql)
+npx tsx packages/backend/scripts/zero-sandbox/build.ts --zero-migration [<migration.sql>]
+npx tsx packages/backend/scripts/zero-sandbox/transfer.ts --zero-migration
+npx tsx packages/backend/scripts/zero-sandbox/level2.ts --zero-migration [--no-minimality]
+```
+
+- Базовую схему `delta-sql.ts` берёт из git zero-erp (`git show 82bf2495…:apps/backend/prisma/schema.prisma`), а не из
+  рабочего дерева: в рабочем дереве уже стоит добавка (I-160). Проверка sha256 DDL заморозки осталась.
+- Правка добавки: изменить `schema_delta.prisma`, затем `delta-sql.ts --write-zero --migration <имя папки>` — файл
+  миграции переписывается, пока он не применён ни к одной общей базе. После первого применения к общей базе файл
+  миграции не трогать: новая правка — новая добавка и новый файл.
+- Комментарии `schema_delta.prisma` попадают в zero-erp: в них нет сумм, долей денег и имён (I-162).
+- Класс файла миграции по классификатору выката zero-erp (`apps/backend/src/deploy/migration-class.ts`) — `reject`
+  из-за расширения `share_percent`; без него файл — `expand_rollback_safe` (I-161).
+- `psql` и `pg_dump` на машине нет: `docker exec -i royalty-erp-postgres-1 psql -U erp -d zero_sandbox …` (это сервер
+  `127.0.0.1:5432`). `docker compose` не запускать.
+
+## Фаза 2: пакет паритета в zero-erp (§14.3.4, I-175…I-179)
+
+Главная копия пакета — `docs/идеи/интеграция_в_zero/результат/parity_kit/`. В zero-erp, в
+`apps/backend/scripts/earnings-parity/`, лежат копии `export.sql`, `compare.ts`, `keys.ts` байт в байт, манифест
+и скрипт запуска выгрузки (`run-export.ts`, `runner.ts`, `guard.ts`). `export_erp.ts` остаётся здесь.
+
+```bash
+# после правки пакета: три файла в zero-erp и MANIFEST.json (версия, sha256) в обе папки
+npx tsx packages/backend/scripts/zero-sandbox/parity-sync.ts [--zero <папка zero-erp>]
+
+# сверка без записи: файлы двух папок, оба манифеста и версия в export.sql, compare.ts, export_erp.ts
+npx tsx packages/backend/scripts/zero-sandbox/parity-sync.ts --check
+```
+
+- Правка формата выгрузки = новая `kit_version` в `export.sql`, `compare.ts`, `export_erp.ts`, затем `parity-sync.ts`.
+- Скрипт zero-erp подключается только к `127.0.0.1` / `localhost`, порт `5432`, база `zero_sandbox`, `zero_test_*`
+  или `parity_*`; выключателя нет (I-177). Запуск на песочнице, из корня zero-erp (`psql` на машине нет — из контейнера):
+
+  ```bash
+  DATABASE_URL='postgresql://erp:<пароль>@127.0.0.1:5432/zero_sandbox' PARITY_SALT='<соль>' \
+    pnpm --filter @zero-erp/backend exec tsx scripts/earnings-parity/run-export.ts \
+    --out <файл вне репозиториев> --psql "docker exec -i royalty-erp-postgres-1 psql"
+  ```
+
+- `level3.ts` по-прежнему исполняет `export.sql` главной копии своим способом; на одной базе два способа дают
+  один и тот же файл, кроме строки `exported_at` (I-178).
+
+## Фаза 2: приёмка модуля zero-erp (§14.3.5, I-180…I-185)
+
+Уровень 2 через настоящий код zero-erp: модуль `earnings` над `zero_sandbox` против `calculate()` ERP, байт в байт.
+
+```bash
+# песочница с миграцией zero-erp и строками модуля: participant_labels + строки Believe в ClickHouse zero_sandbox (~30 с)
+npx tsx packages/backend/scripts/zero-sandbox/transfer.ts --zero-migration --module
+
+# приёмка (~2 мин): код выхода 1 при любом расхождении
+NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/accept-module.ts [--org <id>] [--out <папка>] [--zero <корень zero-erp>]
+```
+
+- `module-rows.ts` — два шага `--module`: `participant_labels` одним `INSERT … SELECT` по песочнице (I-180) и таблицы
+  `believe_backstage`, `believe_backstage_published` в ClickHouse `zero_sandbox` с DDL из скриптов zero-erp,
+  наполненные `INSERT … SELECT` из `believe.rows` (I-181). Это единственная запись в ClickHouse; `believe` только
+  читается. Вход адаптера (уровни 1–3) не меняется.
+- `accept-module.ts` — сторона ERP (как шаг 1 `compare.ts`), дамп `erp/*.ndjson`, запуск драйвера zero-erp
+  (`apps/backend/scripts/earnings-acceptance/dump-engine.ts`) дочерним процессом, сравнение дампов по ключу и по
+  sha256. Формат дампа — I-182; он написан в двух репозиториях независимо.
+- Драйверу нужны собранные пакеты zero-erp (`packages/royalty-engine/dist`, `packages/shared/dist`) и
+  сгенерированный клиент Prisma (`db:generate` после правки `*.prisma`).
+- Драйвер подключается только к `127.0.0.1:5432/zero_sandbox` (или `zero_test_*`) и к ClickHouse
+  `http://127.0.0.1:8123`, база `zero_sandbox`; обе сессии только на чтение; выключателя нет (I-183).
+- Проверка чувствительности руками: изменить значение в `zero_sandbox` (`docker exec -i royalty-erp-postgres-1 psql
+  -U erp -d zero_sandbox`), запустить приёмку с `--out <другая папка>`, пересобрать песочницу. Сплит ISRC под двумя
+  лейблами меняют в обеих копиях, иначе модуль откажет во входе (D-169).
+- Результат и числа — `результат/sandbox.md`, раздел «Приёмка фазы 2».

@@ -6,7 +6,7 @@
  * a loss, is one line of `losses.csv` (outside the repository): сущность;id;поле;было;стало;причина.
  *
  *   npx tsx packages/backend/scripts/zero-sandbox/transfer.ts [--org <id>] [--ddl <ddl.sql>] [--out <dir>]
- *                                                              [--delta] [--delta-sql <file>]…
+ *                                                              [--delta | --zero-migration] [--delta-sql <file>]… [--module]
  *
  * Reads: ERP PostgreSQL (SELECT only, REPEATABLE READ READ ONLY) and ERP ClickHouse (which ISRC is in which file).
  * Writes: `zero_sandbox` only. Legal names are never read: a Performer is the stub `owner:<id>`. Free text (the note
@@ -18,7 +18,8 @@
  * the mapping table first. `--delta` (step 4.4) builds the sandbox with the schema delta (`результат/schema_delta.sql`)
  * and also runs `DELTA_STEPS`, the transfer into the fields and tables of the delta (`DELTA_MAPPING`). The as-is part
  * is written the same in both modes; with the delta the loss lines it closes are left out and the file is
- * `losses_delta.csv`.
+ * `losses_delta.csv`. `--zero-migration` (phase 2, I-160) is `--delta` with the schema built from the migration file of
+ * the zero-erp repository instead of `schema_delta.sql`: the transfer and the loss file are the same.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -27,7 +28,8 @@ import pg from 'pg';
 import { clickHouseConfigFromEnv, createClickHouse } from '../../src/shared/clickhouse';
 import { createPostgres } from '../../src/shared/postgres';
 import { clickHouseDatabaseNames, connectOrg, takeOrgArgument } from '../../src/connect-sources';
-import { assertSandbox, buildSandbox, DEFAULT_DELTA_SQL_PATH, sandboxConfig, SANDBOX_DATABASE } from './build';
+import { assertSandbox, buildSandbox, DEFAULT_DELTA_SQL_PATH, sandboxConfig, SANDBOX_DATABASE, zeroMigrationPath } from './build';
+import { fillBelieveLines, writeParticipantLabels } from './module-rows';
 
 // ───────────────────────────── the mapping table ─────────────────────────────
 
@@ -1158,16 +1160,22 @@ function takeValues(argv: string[], name: string): string[] {
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..', '..');
 const org = takeOrgArgument();
 const argv = process.argv.slice(2);
-const delta = takeFlag(argv, '--delta');
+const zeroMigration = takeFlag(argv, '--zero-migration');
+const delta = takeFlag(argv, '--delta') || zeroMigration;
+const withModule = takeFlag(argv, '--module');
+if (withModule && !delta) throw new Error('--module needs the schema delta: add --delta or --zero-migration');
 const deltaPaths = takeValues(argv, '--delta-sql');
 const ddlPath = takeValues(argv, '--ddl')[0];
 const outDir = resolve(takeValues(argv, '--out')[0] ?? join(REPO_ROOT, 'data', 'mvp-load', 'integration-zero', '2026-11-24'));
 if (argv.length > 0) throw new Error(`Unknown arguments: ${argv.join(' ')}`);
 
 const started = performance.now();
-// --delta: the schema delta of the result folder first, then any extra file of --delta-sql
-const built = await buildSandbox({ ...(ddlPath ? { ddlPath } : {}), deltaPaths: [...(delta ? [DEFAULT_DELTA_SQL_PATH] : []), ...deltaPaths] });
+// --delta: the schema delta of the result folder first (--zero-migration: the migration file of zero-erp in its
+// place), then any extra file of --delta-sql
+const deltaSql = zeroMigration ? await zeroMigrationPath() : DEFAULT_DELTA_SQL_PATH;
+const built = await buildSandbox({ ...(ddlPath ? { ddlPath } : {}), deltaPaths: [...(delta ? [deltaSql] : []), ...deltaPaths] });
 console.log(`${SANDBOX_DATABASE} rebuilt: ${built.tables} tables, ddl sha256 ${built.ddlSha256}`);
+for (const f of built.deltaFiles) console.log(`  on top of the DDL: ${f}`);
 
 const stack = await connectOrg({ dataDir: join(REPO_ROOT, 'data'), ...(org ? { org } : {}) });
 let ctx: Context;
@@ -1179,6 +1187,9 @@ try {
   await stack.close();
 }
 const counts = await write(ctx);
+// phase 2: the rows of the module of zero-erp, written from the sandbox itself and from the ERP lines inside ClickHouse
+const moduleRows = withModule ? { links: await writeParticipantLabels(), lines: await fillBelieveLines(() => undefined) } : undefined;
+if (moduleRows) counts.set('participant_labels', moduleRows.links.rows);
 
 await mkdir(outDir, { recursive: true });
 const lossesPath = join(outDir, delta ? 'losses_delta.csv' : 'losses.csv');
@@ -1189,6 +1200,13 @@ console.log('\nrows per table of zero_sandbox');
 for (const [t, n] of counts) console.log(`  ${pad(t, 32)} ${n}`);
 console.log('\nnotes of the transfer');
 for (const [k, n] of [...ctx.notes].sort(([a], [b]) => byText(a, b))) console.log(`  ${pad(k, 58)} ${n}`);
+if (moduleRows) {
+  console.log('\nrows of the module earnings (--module)');
+  console.log(`  ${pad('participant_labels', 58)} ${moduleRows.links.rows}`);
+  for (const x of moduleRows.links.bySource) console.log(`    ${pad(x.what, 56)} ${x.pairs}`);
+  console.log(`  ${pad('ClickHouse zero_sandbox.believe_backstage: lines', 58)} ${moduleRows.lines.lines}`);
+  console.log(`  ${pad('ClickHouse zero_sandbox.believe_backstage_published', 58)} ${moduleRows.lines.jobs}`);
+}
 const total = ctx.losses.lines.length;
 const share = (n: number) => (total === 0 ? '0.0' : ((n * 100) / total).toFixed(1));
 console.log(`\nloss lines per reason (${total} in ${lossesPath})`);

@@ -223,11 +223,12 @@ GROUP BY facts.import_job_id, facts.isrc, facts.upc, facts.reporting_month, fact
   нет. Ни одна сумма не проходит `roundMoney` и `Number` (I-060).
 - Юридических имён в ответах нет. Строки очереди и раскладки несут только id. Единственное имя — `pseudonym`
   в `ArtistMoney`: это имя участника из самой zero-erp. Экран потом соединит id с карточками своими запросами.
-- Каждый ответ несёт `meta`:
-  `{ calculatedAt: string; engineVersion: string; labelId: string; units: number; readReport: { counters: Record<string, number> } }`.
-- Отказ адаптера (I-072) — ответ 409:
-  `{ code: 'earnings_input_refused', violations: [{ rule: string; count: number; sampleIds: string[] }] }`,
-  `sampleIds` — не больше 20 id записей.
+- Каждый ответ несёт `meta`: `{ calculatedAt: string; engineVersion: string; labelId: string; units: number }`.
+  Отчёт чтения (счётчики строк и проверок) считает всю компанию, поэтому в ответ под лейблом не входит: он пишется
+  в лог сервера (I-195).
+- Отказ адаптера (I-072) — ответ 409: `{ code: 'earnings_input_refused', violations: [{ rule: string; code: string }] }`.
+  Число нарушений и id записей (не больше 20 на проверку) — только в логе сервера: нарушение может стоять в книге
+  другого лейбла (I-195).
 - Чужая или неизвестная запись — 404, не 403 (`multitenancy-new-modules.mdc:26`).
 
 ### 3.2 Баланс ника

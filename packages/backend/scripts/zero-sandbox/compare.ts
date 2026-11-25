@@ -22,6 +22,12 @@
  *
  *   NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/compare.ts --level 2 [--org <id>] [--out <dir>] [--no-minimality]
  *
+ * THE ENGINE PACKAGE (phase 2, `--engine <folder of packages/royalty-engine>`): steps 1 and 2, then the same control
+ * with the built package of zero-erp in the place of `core.ts` (`engine-control.ts`): the rows of the ERP through the
+ * package against the ERP, 0 differences or the exit code is 1. The sandbox is not read.
+ *
+ *   NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/compare.ts --engine ../zero-erp/packages/royalty-engine
+ *
  * Reads: the ERP PostgreSQL and ClickHouse (SELECT only) and `zero_sandbox`. Writes: files in `--out` (default
  * `data/mvp-load/integration-zero/2026-11-24/level1` or `level2`, outside the repository: ids and amounts per
  * pseudonym). The counters go to stdout; they hold no id and no amount of a person.
@@ -37,6 +43,7 @@ import { pubV2Source } from '../../src/facade/publishing-source';
 import { DELTA_GROUPS, printAdapterReport, readSandboxInput, refusals, type DeltaGroup } from './adapter';
 import { CAUSES, COVERED } from './causes';
 import { evaluate, rememberUnits, runtimeOver, type Flat, type Outcome, type Runtime } from './core';
+import { engineOutcome, loadEngine } from './engine-control';
 import { readErpInput } from './erp-input';
 import type { CoreInput } from './input';
 
@@ -271,11 +278,14 @@ const org = takeOrgArgument();
 const argv = process.argv.slice(2);
 const level = takeValue(argv, '--level') ?? '1';
 if (level !== '1' && level !== '2') throw new Error('--level is 1 or 2');
-const outDir = resolve(takeValue(argv, '--out') ?? join(REPO_ROOT, 'data', 'mvp-load', 'integration-zero', '2026-11-24', `level${level}`));
+const takeOut = takeValue(argv, '--out');
+const outDir = resolve(takeOut ?? join(REPO_ROOT, 'data', 'mvp-load', 'integration-zero', '2026-11-24', `level${level}`));
 const withCauses = !takeFlag(argv, '--no-causes');
 const withMinimality = !takeFlag(argv, '--no-minimality');
 /** `--groups a,b`: the minimality run of these groups only (a quick look; the full run names every group). */
 const onlyGroups = takeValue(argv, '--groups')?.split(',');
+/** `--engine <folder>`: the control of the built engine package of zero-erp (phase 2), then stop. */
+const enginePath = takeValue(argv, '--engine');
 if (argv.length > 0) throw new Error(`Unknown arguments: ${argv.join(' ')}`);
 
 const started = performance.now();
@@ -313,125 +323,166 @@ try {
     throw new Error('compare: the control run differs from the ERP: the core over rows is not the ERP, level 1 would measure nothing');
   }
 
-  // 3. the input of the adapter: zero_sandbox as is (level 1) or with the schema delta (level 2)
-  const adapter = await readSandboxInput(stack.orgId);
-  console.log('');
-  printAdapterReport(adapter);
-  if (refusals(adapter.checks).length > 0) throw new Error('compare: the adapter refuses the data (see the checks above)');
-  const allGroups = Object.keys(DELTA_GROUPS) as DeltaGroup[];
-  if (level === '1' && adapter.delta.present.length > 0) throw new Error('compare: level 1 needs the sandbox as is: rebuild it with transfer.ts (without --delta)');
-  if (level === '2' && adapter.delta.present.length !== allGroups.length)
-    throw new Error(`compare: level 2 needs the sandbox with the whole schema delta (transfer.ts --delta); missing: ${allGroups.filter((g) => !adapter.delta.present.includes(g)).join(', ')}`);
-  const level1 = await run(adapter.input);
-  const d1 = delta(erp, level1);
-  printDelta(level === '1' ? `LEVEL 1: zero_sandbox as is against the ERP (${elapsed()})` : `LEVEL 2: zero_sandbox with the schema delta against the ERP (${elapsed()})`, d1, A);
-  if (level === '2') console.log(`\nLEVEL 2: ${differs(d1)} differences byte for byte (recon rows + units + publishing keys + ad records + pseudonyms + owners)`);
-  printPatterns(d1);
-  const t1 = reconTotals(level1);
-  console.log(`  sandbox: A ${usd(t1.A)} = B ${usd(t1.B)} + C ${usd(t1.C)} + ours ${usd(t1.ours)}`);
-  console.log(`  C by reason, ERP                 ${JSON.stringify(reasonTotals(erp))}`);
-  console.log(`  C by reason, sandbox             ${JSON.stringify(reasonTotals(level1))}`);
-  console.log(`  gate of the pseudonyms, ERP      ${JSON.stringify(gateCounts(erp, 'artists'))}`);
-  console.log(`  gate of the pseudonyms, sandbox  ${JSON.stringify(gateCounts(level1, 'artists'))}`);
-  console.log(`  gate of the owners, ERP          ${JSON.stringify(gateCounts(erp, 'owners'))}`);
-  console.log(`  gate of the owners, sandbox      ${JSON.stringify(gateCounts(level1, 'owners'))}`);
-
-  await mkdir(outDir, { recursive: true });
-  const summary = {
-    erp: { units: erp.totals.units, reconRows: erp.recon.size, pseudonyms: erp.artists.size, owners: erp.owners.size, masterA: A.toFixed(), publishingA: erp.totals.publishingA.toFixed(), totals: Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.toFixed()])) },
-    control: differs(control),
-    level: Number(level),
-    differences: differs(d1),
-    delta: adapter.delta,
-    level1: {
-      totals: Object.fromEntries(Object.entries(t1).map(([k, v]) => [k, v.toFixed()])),
-      reconRows: d1.reconRows, units: d1.units, isrcs: d1.isrcs.size, unitsMoved: d1.unitsMoved.toFixed(), publishingKeys: d1.publishingKeys, ads: d1.ads,
-      pseudonyms: d1.artists, pseudonymGates: d1.artistGates, owners: d1.owners, ownerGates: d1.ownerGates,
-      pseudonymAbs: Object.fromEntries(Object.entries(d1.artistAbs).map(([k, v]) => [k, v.toFixed()])), ownerAbs: Object.fromEntries(Object.entries(d1.ownerAbs).map(([k, v]) => [k, v.toFixed()])),
-      cByReason: { erp: reasonTotals(erp), sandbox: reasonTotals(level1) },
-      gates: { erpPseudonyms: gateCounts(erp, 'artists'), sandboxPseudonyms: gateCounts(level1, 'artists'), erpOwners: gateCounts(erp, 'owners'), sandboxOwners: gateCounts(level1, 'owners') },
-    },
-    adapter: { counts: adapter.counts, checks: adapter.checks },
-  };
-  await writeFile(join(outDir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
-  const fieldRows = (d: FieldDiff[]) => d.map((x) => [x.key, x.field, x.a, x.b]);
-  await writeFile(join(outDir, 'adapter_checks.csv'), csv([['rule', 'outcome', 'violations', 'what'], ...adapter.checks.map((c) => [c.rule, c.outcome, c.violations, c.what])]));
-  await writeFile(join(outDir, 'recon_diff.csv'), csv([['source|account|month', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.recon)]));
-  await writeFile(join(outDir, 'pseudonyms_diff.csv'), csv([['artistId', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.artists)]));
-  await writeFile(join(outDir, 'owners_diff.csv'), csv([['ownerId', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.owners)]));
-  await writeFile(join(outDir, 'publishing_diff.csv'), csv([['reportMonth|label|owner|pseudonym|category|reason', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.publishing)]));
-  await writeFile(join(outDir, 'ads_diff.csv'), csv([['adId', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.ads)]));
-  await writeFile(join(outDir, 'isrc_diff.csv'), csv([['isrc', 'units that differ', 'money moved'], ...[...d1.isrcs].sort(([, x], [, y]) => y.moved.cmp(x.moved)).map(([isrc, v]) => [isrc, v.units, v.moved.toFixed()])]));
-
-  // 4 (level 2). the minimality run: every group of the delta left out in turn, against the ERP
-  if (level === '2' && withMinimality) {
-    const head = ['group', 'delta field or table', 'differences', 'recon rows', 'units', 'ISRCs', 'money of units moved', 'share of A, %', 'B', 'C', 'ours', 'publishing A', 'publishing keys', 'ad records',
-      'pseudonyms', 'Σ|Δ position|', 'pseudonym gates', 'owners', 'Σ|Δ payable|', 'Σ|Δ payableShown|', 'owner gates'];
-    const table: (string | number)[][] = [head];
-    const artistLines: (string | number)[][] = [['group', 'artistId', 'ownerId', ...ARTIST_MONEY.map((k) => `Δ ${k}`), 'gate ERP', 'gate without the group']];
-    console.log('\nminimality: one group of the delta left out per run, against the ERP (0 differences = the group is not needed)');
-    let unjustified = 0;
-    const groups = onlyGroups ? allGroups.filter((g) => onlyGroups.includes(g)) : allGroups;
-    for (const g of groups) {
-      const without = await readSandboxInput(stack.orgId, { without: new Set([g]) });
-      const d = delta(erp, await run(without.input));
-      if (differs(d) === 0) unjustified++;
-      table.push([g, DELTA_GROUPS[g].what, differs(d), d.reconRows, d.units, d.isrcs.size, usd(d.unitsMoved), pct(d.unitsMoved, A), usd(d.totals.B), usd(d.totals.C), usd(d.totals.ours), usd(d.publishingA), d.publishingKeys, d.ads,
-        d.artists, usd(d.artistAbs['total.position'] as Decimal), d.artistGates, d.owners, usd(d.ownerAbs['total.payable'] as Decimal), usd(d.ownerAbs['total.payableShown'] as Decimal), d.ownerGates]);
-      for (const r of d.artistRows) artistLines.push([g, r.id, r.ownerId, ...ARTIST_MONEY.map((k) => (r.change[k] as Decimal).toFixed()), r.gateBefore, r.gateAfter]);
-      console.log(
-        `  ${g.padEnd(28)} differences ${String(differs(d)).padStart(7)}  recon ${String(d.reconRows).padStart(2)}  units ${String(d.units).padStart(7)} moved ${usd(d.unitsMoved).padStart(14)}  pubA ${usd(d.publishingA).padStart(14)}  ads ${String(d.ads).padStart(4)}  pseudonyms ${String(d.artists).padStart(5)} Σ|Δpos| ${usd(d.artistAbs['total.position'] as Decimal).padStart(14)}  owners ${String(d.owners).padStart(5)} Σ|Δshown| ${usd(d.ownerAbs['total.payableShown'] as Decimal).padStart(14)}  gates ${d.artistGates}/${d.ownerGates}  (${elapsed()})`,
-      );
+  // 2 (phase 2). the control of the engine package: the same rows through the built package instead of core.ts
+  if (enginePath !== undefined) {
+    const { engine, info } = loadEngine(enginePath);
+    console.log(`\nengine package ${resolve(enginePath)}: version ${info.version}, ${info.files} files of the ERP at ${info.erpCommit}`);
+    // the units and the files in force, as calculate() of the ERP read them (the same read, remembered)
+    const snapshot = await sources.snapshot();
+    const packaged = delta(erp, engineOutcome(engine, erpInput, snapshot.units, snapshot.files, thresholdCents));
+    const n = differs(packaged);
+    printDelta(`ENGINE CONTROL: ERP rows through the package against the ERP services (${elapsed()})`, packaged, A);
+    printPatterns(packaged);
+    console.log(
+      `\nENGINE CONTROL: ${n} differences byte for byte over ${packaged.unitsTotal} units, ${packaged.reconTotal} reconciliation rows, ${packaged.artistsTotal} pseudonyms, ${packaged.ownersTotal} owners ` +
+        `(units ${packaged.units}, recon rows ${packaged.reconRows}, publishing keys ${packaged.publishingKeys}, ad records ${packaged.ads}, pseudonyms ${packaged.artists}, owners ${packaged.owners})`,
+    );
+    const engineDir = takeOut ? outDir : join(REPO_ROOT, 'data', 'mvp-load', 'integration-zero', '2026-11-24', 'phase2', 'engine-control');
+    await mkdir(engineDir, { recursive: true });
+    await writeFile(
+      join(engineDir, 'summary.json'),
+      JSON.stringify(
+        {
+          engine: info,
+          erp: { units: erp.totals.units, reconRows: erp.recon.size, pseudonyms: erp.artists.size, owners: erp.owners.size, masterA: A.toFixed(), publishingA: erp.totals.publishingA.toFixed() },
+          controlOfCore: differs(control),
+          differences: n,
+          byKind: { units: packaged.units, reconRows: packaged.reconRows, publishingKeys: packaged.publishingKeys, adRecords: packaged.ads, pseudonyms: packaged.artists, owners: packaged.owners },
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+    if (n > 0) {
+      await writeFile(join(engineDir, 'pseudonyms_diff.csv'), csv([['artistId', 'field', 'erp', 'engine'], ...packaged.diffs.artists.map((x) => [x.key, x.field, x.a, x.b])]));
+      await writeFile(join(engineDir, 'owners_diff.csv'), csv([['ownerId', 'field', 'erp', 'engine'], ...packaged.diffs.owners.map((x) => [x.key, x.field, x.a, x.b])]));
+      await writeFile(join(engineDir, 'recon_diff.csv'), csv([['source|account|month', 'field', 'erp', 'engine'], ...packaged.diffs.recon.map((x) => [x.key, x.field, x.a, x.b])]));
     }
-    console.log(`\nminimality: ${groups.length - unjustified} of ${groups.length} groups bring a difference back when left out; ${unjustified} bring nothing back`);
-    await writeFile(join(outDir, onlyGroups ? 'minimality_part.csv' : 'minimality.csv'), csv(table));
-    if (!onlyGroups) await writeFile(join(outDir, 'minimality_pseudonyms.csv'), csv(artistLines));
-  }
+    console.log(`files in ${engineDir}`);
+    console.log(`done in ${elapsed()}`);
+    process.exitCode = n > 0 ? 1 : 0;
+  } else {
 
-  // 4 (level 1). the causes: one thing put back per step, the core after each
-  if (level === '1' && withCauses) {
-    const head = ['cause', 'ref', 'what', 'units', 'ISRCs', 'money of units moved', 'share of A, %', 'B after − before', 'C after − before', 'ours after − before', 'publishing A added',
-      'pseudonyms', 'Σ|Δ position|', 'Σ|Δ earned|', 'Σ|Δ waiting|', 'Σ|Δ paid|', 'Σ|Δ recouped|', 'pseudonym gates changed', 'owners', 'Σ|Δ payable|', 'Σ|Δ payableShown|', 'owner gates changed', 'ad records'];
-    const table: (string | number)[][] = [head];
-    const artistLines: (string | number)[][] = [['cause', 'artistId', 'ownerId', ...ARTIST_MONEY.map((k) => `Δ ${k}`), 'gate before', 'gate after']];
-    const ownerLines: (string | number)[][] = [['cause', 'ownerId', ...OWNER_MONEY.map((k) => `Δ ${k}`), 'gate before', 'gate after']];
-    const causesOfArtist = new Map<string, string[]>();
-    let cur = adapter.input;
-    let prev = level1;
-    console.log('\ncauses: one thing of the ERP put back per step (units / pseudonyms / owners that change at the step)');
-    for (const cause of CAUSES) {
-      cur = cause.apply(cur, erpInput);
-      const next = await run(cur);
-      const d = delta(prev, next);
-      table.push([cause.id, cause.ref, cause.title, d.units, d.isrcs.size, usd(d.unitsMoved), pct(d.unitsMoved, A), usd(d.totals.B), usd(d.totals.C), usd(d.totals.ours), usd(d.publishingA),
-        d.artists, usd(d.artistAbs['total.position'] as Decimal), usd(d.artistAbs['total.earned'] as Decimal), usd(d.artistAbs['total.waiting'] as Decimal), usd(d.artistAbs['total.paid'] as Decimal),
-        usd(d.artistAbs['total.recouped'] as Decimal), d.artistGates, d.owners, usd(d.ownerAbs['total.payable'] as Decimal), usd(d.ownerAbs['total.payableShown'] as Decimal), d.ownerGates, d.ads]);
-      for (const r of d.artistRows) {
-        artistLines.push([cause.id, r.id, r.ownerId, ...ARTIST_MONEY.map((k) => (r.change[k] as Decimal).toFixed()), r.gateBefore, r.gateAfter]);
-        causesOfArtist.set(r.id, [...(causesOfArtist.get(r.id) ?? []), cause.id]);
+    // 3. the input of the adapter: zero_sandbox as is (level 1) or with the schema delta (level 2)
+    const adapter = await readSandboxInput(stack.orgId);
+    console.log('');
+    printAdapterReport(adapter);
+    if (refusals(adapter.checks).length > 0) throw new Error('compare: the adapter refuses the data (see the checks above)');
+    const allGroups = Object.keys(DELTA_GROUPS) as DeltaGroup[];
+    if (level === '1' && adapter.delta.present.length > 0) throw new Error('compare: level 1 needs the sandbox as is: rebuild it with transfer.ts (without --delta)');
+    if (level === '2' && adapter.delta.present.length !== allGroups.length)
+      throw new Error(`compare: level 2 needs the sandbox with the whole schema delta (transfer.ts --delta); missing: ${allGroups.filter((g) => !adapter.delta.present.includes(g)).join(', ')}`);
+    const level1 = await run(adapter.input);
+    const d1 = delta(erp, level1);
+    printDelta(level === '1' ? `LEVEL 1: zero_sandbox as is against the ERP (${elapsed()})` : `LEVEL 2: zero_sandbox with the schema delta against the ERP (${elapsed()})`, d1, A);
+    if (level === '2') console.log(`\nLEVEL 2: ${differs(d1)} differences byte for byte (recon rows + units + publishing keys + ad records + pseudonyms + owners)`);
+    printPatterns(d1);
+    const t1 = reconTotals(level1);
+    console.log(`  sandbox: A ${usd(t1.A)} = B ${usd(t1.B)} + C ${usd(t1.C)} + ours ${usd(t1.ours)}`);
+    console.log(`  C by reason, ERP                 ${JSON.stringify(reasonTotals(erp))}`);
+    console.log(`  C by reason, sandbox             ${JSON.stringify(reasonTotals(level1))}`);
+    console.log(`  gate of the pseudonyms, ERP      ${JSON.stringify(gateCounts(erp, 'artists'))}`);
+    console.log(`  gate of the pseudonyms, sandbox  ${JSON.stringify(gateCounts(level1, 'artists'))}`);
+    console.log(`  gate of the owners, ERP          ${JSON.stringify(gateCounts(erp, 'owners'))}`);
+    console.log(`  gate of the owners, sandbox      ${JSON.stringify(gateCounts(level1, 'owners'))}`);
+
+    await mkdir(outDir, { recursive: true });
+    const summary = {
+      erp: { units: erp.totals.units, reconRows: erp.recon.size, pseudonyms: erp.artists.size, owners: erp.owners.size, masterA: A.toFixed(), publishingA: erp.totals.publishingA.toFixed(), totals: Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.toFixed()])) },
+      control: differs(control),
+      level: Number(level),
+      differences: differs(d1),
+      delta: adapter.delta,
+      level1: {
+        totals: Object.fromEntries(Object.entries(t1).map(([k, v]) => [k, v.toFixed()])),
+        reconRows: d1.reconRows, units: d1.units, isrcs: d1.isrcs.size, unitsMoved: d1.unitsMoved.toFixed(), publishingKeys: d1.publishingKeys, ads: d1.ads,
+        pseudonyms: d1.artists, pseudonymGates: d1.artistGates, owners: d1.owners, ownerGates: d1.ownerGates,
+        pseudonymAbs: Object.fromEntries(Object.entries(d1.artistAbs).map(([k, v]) => [k, v.toFixed()])), ownerAbs: Object.fromEntries(Object.entries(d1.ownerAbs).map(([k, v]) => [k, v.toFixed()])),
+        cByReason: { erp: reasonTotals(erp), sandbox: reasonTotals(level1) },
+        gates: { erpPseudonyms: gateCounts(erp, 'artists'), sandboxPseudonyms: gateCounts(level1, 'artists'), erpOwners: gateCounts(erp, 'owners'), sandboxOwners: gateCounts(level1, 'owners') },
+      },
+      adapter: { counts: adapter.counts, checks: adapter.checks },
+    };
+    await writeFile(join(outDir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
+    const fieldRows = (d: FieldDiff[]) => d.map((x) => [x.key, x.field, x.a, x.b]);
+    await writeFile(join(outDir, 'adapter_checks.csv'), csv([['rule', 'outcome', 'violations', 'what'], ...adapter.checks.map((c) => [c.rule, c.outcome, c.violations, c.what])]));
+    await writeFile(join(outDir, 'recon_diff.csv'), csv([['source|account|month', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.recon)]));
+    await writeFile(join(outDir, 'pseudonyms_diff.csv'), csv([['artistId', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.artists)]));
+    await writeFile(join(outDir, 'owners_diff.csv'), csv([['ownerId', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.owners)]));
+    await writeFile(join(outDir, 'publishing_diff.csv'), csv([['reportMonth|label|owner|pseudonym|category|reason', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.publishing)]));
+    await writeFile(join(outDir, 'ads_diff.csv'), csv([['adId', 'field', 'erp', 'sandbox'], ...fieldRows(d1.diffs.ads)]));
+    await writeFile(join(outDir, 'isrc_diff.csv'), csv([['isrc', 'units that differ', 'money moved'], ...[...d1.isrcs].sort(([, x], [, y]) => y.moved.cmp(x.moved)).map(([isrc, v]) => [isrc, v.units, v.moved.toFixed()])]));
+
+    // 4 (level 2). the minimality run: every group of the delta left out in turn, against the ERP
+    if (level === '2' && withMinimality) {
+      const head = ['group', 'delta field or table', 'differences', 'recon rows', 'units', 'ISRCs', 'money of units moved', 'share of A, %', 'B', 'C', 'ours', 'publishing A', 'publishing keys', 'ad records',
+        'pseudonyms', 'Σ|Δ position|', 'pseudonym gates', 'owners', 'Σ|Δ payable|', 'Σ|Δ payableShown|', 'owner gates'];
+      const table: (string | number)[][] = [head];
+      const artistLines: (string | number)[][] = [['group', 'artistId', 'ownerId', ...ARTIST_MONEY.map((k) => `Δ ${k}`), 'gate ERP', 'gate without the group']];
+      console.log('\nminimality: one group of the delta left out per run, against the ERP (0 differences = the group is not needed)');
+      let unjustified = 0;
+      const groups = onlyGroups ? allGroups.filter((g) => onlyGroups.includes(g)) : allGroups;
+      for (const g of groups) {
+        const without = await readSandboxInput(stack.orgId, { without: new Set([g]) });
+        const d = delta(erp, await run(without.input));
+        if (differs(d) === 0) unjustified++;
+        table.push([g, DELTA_GROUPS[g].what, differs(d), d.reconRows, d.units, d.isrcs.size, usd(d.unitsMoved), pct(d.unitsMoved, A), usd(d.totals.B), usd(d.totals.C), usd(d.totals.ours), usd(d.publishingA), d.publishingKeys, d.ads,
+          d.artists, usd(d.artistAbs['total.position'] as Decimal), d.artistGates, d.owners, usd(d.ownerAbs['total.payable'] as Decimal), usd(d.ownerAbs['total.payableShown'] as Decimal), d.ownerGates]);
+        for (const r of d.artistRows) artistLines.push([g, r.id, r.ownerId, ...ARTIST_MONEY.map((k) => (r.change[k] as Decimal).toFixed()), r.gateBefore, r.gateAfter]);
+        console.log(
+          `  ${g.padEnd(28)} differences ${String(differs(d)).padStart(7)}  recon ${String(d.reconRows).padStart(2)}  units ${String(d.units).padStart(7)} moved ${usd(d.unitsMoved).padStart(14)}  pubA ${usd(d.publishingA).padStart(14)}  ads ${String(d.ads).padStart(4)}  pseudonyms ${String(d.artists).padStart(5)} Σ|Δpos| ${usd(d.artistAbs['total.position'] as Decimal).padStart(14)}  owners ${String(d.owners).padStart(5)} Σ|Δshown| ${usd(d.ownerAbs['total.payableShown'] as Decimal).padStart(14)}  gates ${d.artistGates}/${d.ownerGates}  (${elapsed()})`,
+        );
       }
-      for (const r of d.ownerRows) ownerLines.push([cause.id, r.id, ...OWNER_MONEY.map((k) => (r.change[k] as Decimal).toFixed()), r.gateBefore, r.gateAfter]);
-      console.log(
-        `  ${cause.id.padEnd(20)} units ${String(d.units).padStart(7)} moved ${usd(d.unitsMoved).padStart(14)} (${pct(d.unitsMoved, A).padStart(7)} % of A)  pseudonyms ${String(d.artists).padStart(5)} Σ|Δpos| ${usd(d.artistAbs['total.position'] as Decimal).padStart(14)}  owners ${String(d.owners).padStart(5)} Σ|Δshown| ${usd(d.ownerAbs['total.payableShown'] as Decimal).padStart(14)}  gates ${d.artistGates}/${d.ownerGates}  pubA ${usd(d.publishingA)}  ads ${d.ads}  (${elapsed()})`,
-      );
-      prev = next;
+      console.log(`\nminimality: ${groups.length - unjustified} of ${groups.length} groups bring a difference back when left out; ${unjustified} bring nothing back`);
+      await writeFile(join(outDir, onlyGroups ? 'minimality_part.csv' : 'minimality.csv'), csv(table));
+      if (!onlyGroups) await writeFile(join(outDir, 'minimality_pseudonyms.csv'), csv(artistLines));
     }
-    // after the last step the input is the ERP input, field by field: what still differs has no cause
-    const left = COVERED.filter((k) => cur[k] !== erpInput[k]);
-    if (left.length > 0) throw new Error(`compare: the steps do not cover the input: ${left.join(', ')}`);
-    const rest = delta(erp, prev);
-    console.log(`\nafter the last step against the ERP: ${differs(rest)} differences (0 = every level 1 difference has a cause)`);
-    const noCause = [...keysOf(d1.diffs.artists)].filter((id) => !causesOfArtist.has(id)).length;
-    console.log(`pseudonyms that differ at level 1 and change at no step: ${noCause}`);
-    await writeFile(join(outDir, 'by_cause.csv'), csv(table));
-    await writeFile(join(outDir, 'pseudonyms_by_cause.csv'), csv(artistLines));
-    await writeFile(join(outDir, 'owners_by_cause.csv'), csv(ownerLines));
-    await writeFile(join(outDir, 'pseudonym_causes.csv'), csv([['artistId', 'causes'], ...[...causesOfArtist].map(([id, list]) => [id, list.join(' ')])]));
+
+    // 4 (level 1). the causes: one thing put back per step, the core after each
+    if (level === '1' && withCauses) {
+      const head = ['cause', 'ref', 'what', 'units', 'ISRCs', 'money of units moved', 'share of A, %', 'B after − before', 'C after − before', 'ours after − before', 'publishing A added',
+        'pseudonyms', 'Σ|Δ position|', 'Σ|Δ earned|', 'Σ|Δ waiting|', 'Σ|Δ paid|', 'Σ|Δ recouped|', 'pseudonym gates changed', 'owners', 'Σ|Δ payable|', 'Σ|Δ payableShown|', 'owner gates changed', 'ad records'];
+      const table: (string | number)[][] = [head];
+      const artistLines: (string | number)[][] = [['cause', 'artistId', 'ownerId', ...ARTIST_MONEY.map((k) => `Δ ${k}`), 'gate before', 'gate after']];
+      const ownerLines: (string | number)[][] = [['cause', 'ownerId', ...OWNER_MONEY.map((k) => `Δ ${k}`), 'gate before', 'gate after']];
+      const causesOfArtist = new Map<string, string[]>();
+      let cur = adapter.input;
+      let prev = level1;
+      console.log('\ncauses: one thing of the ERP put back per step (units / pseudonyms / owners that change at the step)');
+      for (const cause of CAUSES) {
+        cur = cause.apply(cur, erpInput);
+        const next = await run(cur);
+        const d = delta(prev, next);
+        table.push([cause.id, cause.ref, cause.title, d.units, d.isrcs.size, usd(d.unitsMoved), pct(d.unitsMoved, A), usd(d.totals.B), usd(d.totals.C), usd(d.totals.ours), usd(d.publishingA),
+          d.artists, usd(d.artistAbs['total.position'] as Decimal), usd(d.artistAbs['total.earned'] as Decimal), usd(d.artistAbs['total.waiting'] as Decimal), usd(d.artistAbs['total.paid'] as Decimal),
+          usd(d.artistAbs['total.recouped'] as Decimal), d.artistGates, d.owners, usd(d.ownerAbs['total.payable'] as Decimal), usd(d.ownerAbs['total.payableShown'] as Decimal), d.ownerGates, d.ads]);
+        for (const r of d.artistRows) {
+          artistLines.push([cause.id, r.id, r.ownerId, ...ARTIST_MONEY.map((k) => (r.change[k] as Decimal).toFixed()), r.gateBefore, r.gateAfter]);
+          causesOfArtist.set(r.id, [...(causesOfArtist.get(r.id) ?? []), cause.id]);
+        }
+        for (const r of d.ownerRows) ownerLines.push([cause.id, r.id, ...OWNER_MONEY.map((k) => (r.change[k] as Decimal).toFixed()), r.gateBefore, r.gateAfter]);
+        console.log(
+          `  ${cause.id.padEnd(20)} units ${String(d.units).padStart(7)} moved ${usd(d.unitsMoved).padStart(14)} (${pct(d.unitsMoved, A).padStart(7)} % of A)  pseudonyms ${String(d.artists).padStart(5)} Σ|Δpos| ${usd(d.artistAbs['total.position'] as Decimal).padStart(14)}  owners ${String(d.owners).padStart(5)} Σ|Δshown| ${usd(d.ownerAbs['total.payableShown'] as Decimal).padStart(14)}  gates ${d.artistGates}/${d.ownerGates}  pubA ${usd(d.publishingA)}  ads ${d.ads}  (${elapsed()})`,
+        );
+        prev = next;
+      }
+      // after the last step the input is the ERP input, field by field: what still differs has no cause
+      const left = COVERED.filter((k) => cur[k] !== erpInput[k]);
+      if (left.length > 0) throw new Error(`compare: the steps do not cover the input: ${left.join(', ')}`);
+      const rest = delta(erp, prev);
+      console.log(`\nafter the last step against the ERP: ${differs(rest)} differences (0 = every level 1 difference has a cause)`);
+      const noCause = [...keysOf(d1.diffs.artists)].filter((id) => !causesOfArtist.has(id)).length;
+      console.log(`pseudonyms that differ at level 1 and change at no step: ${noCause}`);
+      await writeFile(join(outDir, 'by_cause.csv'), csv(table));
+      await writeFile(join(outDir, 'pseudonyms_by_cause.csv'), csv(artistLines));
+      await writeFile(join(outDir, 'owners_by_cause.csv'), csv(ownerLines));
+      await writeFile(join(outDir, 'pseudonym_causes.csv'), csv([['artistId', 'causes'], ...[...causesOfArtist].map(([id, list]) => [id, list.join(' ')])]));
+    }
+    console.log(`\nfiles in ${outDir}`);
+    console.log(`done in ${elapsed()}`);
+    // level 2 is a gate: anything but 0 differences fails the run
+    if (level === '2' && differs(d1) > 0) process.exitCode = 1;
   }
-  console.log(`\nfiles in ${outDir}`);
-  console.log(`done in ${elapsed()}`);
-  // level 2 is a gate: anything but 0 differences fails the run
-  if (level === '2' && differs(d1) > 0) process.exitCode = 1;
 } finally {
   await stack.close();
 }

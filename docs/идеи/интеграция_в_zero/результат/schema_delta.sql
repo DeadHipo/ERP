@@ -1,7 +1,7 @@
 -- GENERATED, do not edit: packages/backend/scripts/zero-sandbox/delta-sql.ts
 --   prisma migrate diff --from-schema-datamodel <zero-erp schema.prisma> --to-schema-datamodel <the same + schema_delta.prisma> --script
 --   base: zero-erp schema whose DDL has sha256 4dd513bb4fb8eaeecc29d521622ae0a601920c7d9c62fa5957796bc3c1a7a1ce (the freeze); Prisma 6.19.2
---   delta: schema_delta.prisma sha256 3bb0f5ed6888a521d9077f2c7b6a0fb7d7bb119c2ab01d1d3bb9c0f3b9a68046
+--   delta: schema_delta.prisma sha256 6850c2fe5f1be8ab17bc1269f02084f21be0a71418f94cfaf045a4b6a4174b01
 -- Additive: CREATE TYPE / CREATE TABLE / CREATE INDEX / ADD COLUMN (nullable) / ADD CONSTRAINT and one widening
 -- (split_participants.share_percent DECIMAL(5,2) → DECIMAL(9,6)). No DROP, no RENAME, no SET NOT NULL.
 -- CreateEnum

@@ -25,7 +25,7 @@ import type { PubV2Service } from '../../src/modules/pubv2';
 import type { SettlementsService } from '../../src/modules/settlements';
 import type { AuditService } from '../../src/modules/audit';
 import { calculate, reconcile, type Calculation, type Modules } from '../../src/facade/calculation';
-import { artistBalance, artistUnitIndex, ownerBalance, ownerIndex, type OwnerBalance } from '../../src/facade/balance';
+import { artistBalance, artistUnitIndex, ownerBalance, ownerIndex, type ArtistMoney, type OwnerBalance } from '../../src/facade/balance';
 import { admissionIndex, admissionOf, contractThresholds } from '../../src/facade/admission';
 import { payoutGate, type PayoutGate } from '../../src/facade/payout-gate';
 import { createFacadeContext } from '../../src/facade/context';
@@ -352,7 +352,7 @@ export interface Outcome {
 }
 
 const dec = (d: Decimal) => d.toFixed();
-const gateText = (g: PayoutGate) => ({ 'gate.allowed': String(g.allowed), 'gate.reason': g.reason ?? '', 'gate.amountCents': String(g.amountCents) });
+export const gateText = (g: PayoutGate) => ({ 'gate.allowed': String(g.allowed), 'gate.reason': g.reason ?? '', 'gate.amountCents': String(g.amountCents) });
 
 /**
  * The fields that name an element of an array, by the name of the array (I-130). An array is compared element by
@@ -376,8 +376,9 @@ const ARRAY_KEYS: Record<string, readonly string[]> = {
   publishing: ['period', 'workTitle', 'category', 'reason'],
 };
 
+// `Decimal.isDecimal`, not `instanceof`: the engine package of zero-erp has its own copy of decimal.js (`--engine`).
 const leafText = (value: unknown): string | undefined =>
-  value instanceof Decimal ? dec(value) : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : undefined;
+  Decimal.isDecimal(value) ? dec(value) : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint' ? String(value) : undefined;
 
 /**
  * Every Decimal, string, number and boolean leaf of a value as `path → text`. An object is walked by field name. An
@@ -385,7 +386,7 @@ const leafText = (value: unknown): string | undefined =>
  * its own key). Elements with one key are told apart by their whole content, sorted, as `key#2`, `key#3`: the order
  * of the array never decides. `null` and `undefined` give no path.
  */
-function flatten(value: unknown, prefix: string, into: Flat, name = ''): void {
+export function flatten(value: unknown, prefix: string, into: Flat, name = ''): void {
   if (value === null || value === undefined) return;
   const leaf = leafText(value);
   if (leaf !== undefined) into[prefix] = leaf;
@@ -416,7 +417,7 @@ function flatten(value: unknown, prefix: string, into: Flat, name = ''): void {
 }
 
 /** The result of one unit as text: equal texts = equal results, byte for byte; the allocations in a fixed order. */
-function unitSignature(u: Calculation['units'][number]): string {
+export function unitSignature(u: Calculation['units'][number]): string {
   const rows = u.allocations
     .map((a) => [a.artistId, a.ownerId ?? '', a.layer, a.kind, a.ruleId, a.documentId ?? '', dec(a.percent), dec(a.amount), a.category, a.reason ?? '', a.assumption ?? ''])
     .sort((x, y) => (x.join('|') < y.join('|') ? -1 : x.join('|') > y.join('|') ? 1 : 0));
@@ -449,9 +450,59 @@ export async function evaluate(rt: Runtime, opts: EvaluateOptions): Promise<Outc
   }));
   const calc = await calculate(m, docIds);
 
+  // aggregates.ts:232–262: one ownerBalance per living owner, its admission, its gate
+  const index = ownerIndex(calc);
+  const opsOf = new Map<string, typeof ops>();
+  for (const o of ops) if (o.ownerId) opsOf.set(o.ownerId, [...(opsOf.get(o.ownerId) ?? []), o]);
+  const canon = (a: string) => calc.artistIndex.get(a)?.id ?? a;
+  const admissionFor = (ownerId: string) =>
+    admissionOf(admission.byOwner.get(ownerId), { active: admission.active, thresholdCents: admission.thresholdOf(ownerId), labelId: undefined, operations: opsOf.get(ownerId) ?? [], canon });
+  const owners = new Map<string, { balance: OwnerBalance; gate: PayoutGate }>();
+  for (const o of list) {
+    const b = ownerBalance(calc, o.id, opsOf.get(o.id) ?? [], {}, index.get(o.id) ?? { units: [], publishing: [] });
+    owners.set(o.id, { balance: b, gate: gateOf(b, undefined, admissionFor(o.id)) });
+  }
+
+  // artist-view.ts:112–124 and context.ts:316–349: the money and the gate of every living pseudonym
+  const unitsOf = artistUnitIndex(calc);
+  const artists = new Map<string, { money: ArtistMoney; gate: PayoutGate }>();
+  for (const [id, e] of calc.artistIndex) {
+    if (id !== e.id) continue;
+    const money = artistBalance(calc, e.id, e.ownerId ? (opsOf.get(e.ownerId) ?? []) : [], {}, {
+      units: unitsOf.get(e.id) ?? [],
+      owner: e.ownerId ? (index.get(e.ownerId) ?? { units: [], publishing: [] }) : undefined,
+    });
+    const adm = e.ownerId ? admissionFor(e.ownerId) : undefined;
+    const heldHere = adm?.heldArtistIds?.includes(e.id) ?? false;
+    const gate = payoutGate({
+      confirmed: money.ownerGate.confirmed,
+      confirmedAny: money.ownerGate.confirmedAny,
+      blocking: money.ownerGate.blockingPayouts,
+      payableCents: floorToCents(money.total.position),
+      thresholdCents: opts.thresholdCents,
+      ...(adm ? { admission: heldHere ? { ...adm, held: true } : adm } : {}),
+    });
+    artists.set(e.id, { money, gate });
+  }
+  return outcomeOf({ calc, reconciliation: reconcile(calc), owners, artists });
+}
+
+/** A calculation with every balance and gate over it: what an evaluation computes, before it is made text. */
+export interface Evaluated {
+  calc: Pick<Calculation, 'units' | 'publishing' | 'ads' | 'artistIndex'>;
+  reconciliation: ReturnType<typeof reconcile>;
+  owners: Map<string, { balance: OwnerBalance; gate: PayoutGate }>;
+  artists: Map<string, { money: ArtistMoney; gate: PayoutGate }>;
+}
+
+/**
+ * The outcome of an evaluation as flat records of exact strings. One function for the evaluation of this file and for
+ * the one the engine package of zero-erp computes (`compare.ts --engine`): both are made text the same way.
+ */
+export function outcomeOf({ calc, reconciliation, owners, artists }: Evaluated): Outcome {
   const out: Outcome = { recon: new Map(), unitKeys: [], unitSigs: [], publishing: new Map(), artists: new Map(), owners: new Map(), ads: new Map(), totals: { units: calc.units.length, A: new Decimal(0), publishingA: new Decimal(0) } };
 
-  for (const r of reconcile(calc)) {
+  for (const r of reconciliation) {
     const flat: Flat = {};
     flatten({ A: r.A_received, B: r.B_notOurs, C: r.C_waiting, ours: r.ourShare, oursNoSplit: r.ourShareNoSplit, discrepancy: r.discrepancy, C_by: r.C_breakdown, oursByLabel: r.ourShareByLabel, book: r.byLabel }, '', flat);
     out.recon.set(`${r.source}|${r.account}|${r.month}`, flat);
@@ -475,51 +526,25 @@ export async function evaluate(rt: Runtime, opts: EvaluateOptions): Promise<Outc
     out.ads.set(a.adId, flat);
   }
 
-  // aggregates.ts:232–262: one ownerBalance per living owner, its admission, its gate
-  const index = ownerIndex(calc);
-  const opsOf = new Map<string, typeof ops>();
-  for (const o of ops) if (o.ownerId) opsOf.set(o.ownerId, [...(opsOf.get(o.ownerId) ?? []), o]);
-  const canon = (a: string) => calc.artistIndex.get(a)?.id ?? a;
-  const admissionFor = (ownerId: string) =>
-    admissionOf(admission.byOwner.get(ownerId), { active: admission.active, thresholdCents: admission.thresholdOf(ownerId), labelId: undefined, operations: opsOf.get(ownerId) ?? [], canon });
-  const balances = new Map<string, OwnerBalance>();
-  for (const o of list) {
-    const b = ownerBalance(calc, o.id, opsOf.get(o.id) ?? [], {}, index.get(o.id) ?? { units: [], publishing: [] });
-    balances.set(o.id, b);
+
+  for (const [id, { balance, gate }] of owners) {
     // the whole balance, every list in full: the artist rows with their tracks, the publishing lines, the advance
     // positions, the advertising charges, the pending operations, the blocking payouts, the months (I-130)
     const flat: Flat = {};
-    flatten(b, '', flat);
-    Object.assign(flat, gateText(gateOf(b, undefined, admissionFor(o.id))));
-    out.owners.set(o.id, flat);
+    flatten(balance, '', flat);
+    Object.assign(flat, gateText(gate));
+    out.owners.set(id, flat);
   }
-
-  // artist-view.ts:112–124 and context.ts:316–349: the money and the gate of every living pseudonym
-  const unitsOf = artistUnitIndex(calc);
-  for (const [id, e] of calc.artistIndex) {
-    if (id !== e.id) continue;
-    const money = artistBalance(calc, e.id, e.ownerId ? (opsOf.get(e.ownerId) ?? []) : [], {}, {
-      units: unitsOf.get(e.id) ?? [],
-      owner: e.ownerId ? (index.get(e.ownerId) ?? { units: [], publishing: [] }) : undefined,
-    });
-    const adm = e.ownerId ? admissionFor(e.ownerId) : undefined;
-    const heldHere = adm?.heldArtistIds?.includes(e.id) ?? false;
-    const gate = payoutGate({
-      confirmed: money.ownerGate.confirmed,
-      confirmedAny: money.ownerGate.confirmedAny,
-      blocking: money.ownerGate.blockingPayouts,
-      payableCents: floorToCents(money.total.position),
-      thresholdCents: opts.thresholdCents,
-      ...(adm ? { admission: heldHere ? { ...adm, held: true } : adm } : {}),
-    });
+  for (const [id, { money, gate }] of artists) {
     // the whole money of the pseudonym, every list in full (I-130)
     const flat: Flat = {};
     flatten(money, '', flat);
     // the row of the owner's balance: the position by area and book (D-181)
-    const row = e.ownerId ? balances.get(e.ownerId)?.artists.find((a) => a.artistId === e.id) : undefined;
+    const ownerId = calc.artistIndex.get(id)?.ownerId;
+    const row = ownerId ? owners.get(ownerId)?.balance.artists.find((a) => a.artistId === id) : undefined;
     if (row) for (const [name, book] of Object.entries(row.byLabel)) flatten({ forgiven: book.forgiven, positionByArea: book.positionByArea }, `row.${name}`, flat);
     Object.assign(flat, gateText(gate));
-    out.artists.set(e.id, flat);
+    out.artists.set(id, flat);
   }
   return out;
 }

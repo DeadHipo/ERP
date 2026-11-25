@@ -1,0 +1,34 @@
+{
+  "kit": "earnings-parity (level 3 of the zero-erp integration)",
+  "kitVersion": "4",
+  "master": {
+    "repository": "ERP",
+    "path": "docs/идеи/интеграция_в_zero/результат/parity_kit",
+    "commit": "6afcf3cb26998ba7bae1f1be5801f0b721f98b87"
+  },
+  "copy": {
+    "repository": "zero-erp",
+    "path": "apps/backend/scripts/earnings-parity"
+  },
+  "note": "Written by the ERP script packages/backend/scripts/zero-sandbox/parity-sync.ts; never edited by hand. `files` are byte for byte the same in both repositories; `erpOnly` stays in the ERP.",
+  "files": [
+    {
+      "path": "export.sql",
+      "sha256": "1e421e37e9a63468be2125132dfd88298796b5d941fa6a747d8241b4541473a3"
+    },
+    {
+      "path": "compare.ts",
+      "sha256": "3c5d1069cca1de0e1738176949ed8bfa81ad866fcc6e35bf6018c0b927634dc4"
+    },
+    {
+      "path": "keys.ts",
+      "sha256": "d5b27c640d372f2057c566fc3e5743c83bcca181f98c4c4a76bb96034532c50b"
+    }
+  ],
+  "erpOnly": [
+    {
+      "path": "export_erp.ts",
+      "sha256": "a2662512efa764865c0a9d4c0432e10d7efaeac55b319489b3988cc50291e415"
+    }
+  ]
+}

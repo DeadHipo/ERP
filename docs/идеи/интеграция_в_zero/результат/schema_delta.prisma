@@ -17,6 +17,9 @@
 // top-level table: `labelId` where the row belongs to a book, `companyId` where the ERP keeps it per organization;
 // children reach the tenant through their parent), I-118 (a pseudonym is a scalar column without a Prisma relation to
 // `Participant`; the only unique key without `labelId` on a model with `labelId` is `LabelAlias`, an ALLOWLIST entry).
+//
+// Since phase 2 (§14.3.2, I-160) this text is copied into `schema.prisma` of zero-erp by `delta-sql.ts --write-zero`:
+// the comments carry counts of rows and units, but no money amount, no share of the money and no name (I-162).
 
 // ── Existing models: optional fields, one widening, back-relations ────
 
@@ -75,7 +78,7 @@ model Performer {
 
 /// The label string of a report line → the own label (the label of record of a unit).
 /// cause 3 «алиасы строки лейбла» (I-031, I-084, D-125, D-229): without it every unit is `label_unmapped`
-/// (748 497 units, 52.308 % of the master A lies elsewhere). 37 rows in the live ERP.
+/// (748 497 units: more than half of the master money lies elsewhere). 37 rows in the live ERP.
 model LabelAlias {
   id        String   @id @default(uuid())
   // the unique key is per organization: one normalized string names one own label of the company (D-125)
@@ -109,7 +112,7 @@ enum EarningsDocumentKind {
 }
 
 /// The registry of documents the money reads: the status of a document decides B or C.
-/// cause 4 «документы версий и строк сплитов» (I-025, D-016, D-026, D-172): 394 000 units, 44.965 % of the master A;
+/// cause 4 «документы версий и строк сплитов» (I-025, D-016, D-026, D-172): 394 000 units;
 /// cause 7 «договор владельца» (I-032 audit, I-074, D-017, D-169): 13 owners lose the confirmation;
 /// cause 11 «операции: migration и документы» (I-051, D-048): the documents of the operations (426 are referenced).
 /// 1 439 rows in the live ERP. `ParticipantContract` stays the contract directory of zero-erp.
@@ -156,7 +159,7 @@ enum EarningsFundedFrom {
 }
 
 /// A participation: a pseudonym's percent of an ISRC that is not a split row (D-126).
-/// cause 5 «участия» (I-024, D-126): 13 860 units, 183 751.77 moved, 80 pseudonyms. 357 rows on 304 ISRCs.
+/// cause 5 «участия» (I-024, D-126): 13 860 units, 80 pseudonyms. 357 rows on 304 ISRCs.
 /// The key is the ISRC inside the company, as in the ERP (I-024), not a Track of one label.
 model EarningsParticipation {
   id                String                    @id @default(uuid())
@@ -319,7 +322,7 @@ enum PublishingFileStatus {
 }
 
 /// A publisher statement (B17) loaded under a label; a newer file of the same quarter supersedes it (D-182, D-234).
-/// cause 8 «паблишинг v2» (I-048, D-182): the whole publishing A, 2 681 410.20, is absent without these tables.
+/// cause 8 «паблишинг v2» (I-048, D-182): the whole publishing money is absent without these tables.
 model PublishingStatementFile {
   id        String               @id @default(uuid())
   // the book of every accrual of the file (D-169)
@@ -426,7 +429,7 @@ model PublishingTerm {
 }
 
 /// A version of the split of one song (D-287): while in force it takes the place of the rights-holder's link. No row = the whole song is the label's.
-/// cause 9 «сплиты песен» (I-049, D-287): 241 pseudonyms, Σ|Δ position| 813 314.68. 901 versions of 862 songs.
+/// cause 9 «сплиты песен» (I-049, D-287): 241 pseudonyms. 901 versions of 862 songs.
 model PublishingSongSplit {
   id        String         @id @default(uuid())
   songId    String         @map("song_id")
