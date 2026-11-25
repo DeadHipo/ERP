@@ -1,0 +1,461 @@
+// Schema delta for zero-erp: what the royalty engine of the ERP needs on top of `apps/backend/prisma/schema.prisma`
+// (zero-erp `dev` 82bf249) to give the result of the ERP byte for byte (level 2 of `sandbox.md`).
+//
+// Additive only: new tables, new OPTIONAL columns, one widening (`SplitParticipant.sharePercent`). Nothing is dropped,
+// renamed or made NOT NULL. Every table and field names the level 1 cause it closes (the numbered causes of
+// `sandbox.md` «Уровень 1 → По причинам») and the journal entry (I-NNN) or the ERP decision (D-NNN) behind it.
+//
+// This file is not a schema by itself. `packages/backend/scripts/zero-sandbox/delta-sql.ts` (ERP repository) applies it
+// to a copy of the zero-erp schema and asks the zero-erp Prisma for the SQL (`schema_delta.sql` is generated, never
+// written by hand):
+//   - a block marked `/// @extend` is merged into the existing model of the same name: a field the model already has is
+//     replaced (the widening), every other line is added before the model's first `@@` attribute;
+//   - every other block (enum, model) is appended as the new domain section below.
+//
+// Rules of zero-erp followed here: `prisma.mdc` (id / createdAt / updatedAt, `@@map` snake_case plural, explicit
+// `onDelete`, both sides of a relation, Decimal for money and percents), `multitenancy*.mdc` (a tenant column on every
+// top-level table: `labelId` where the row belongs to a book, `companyId` where the ERP keeps it per organization;
+// children reach the tenant through their parent), I-118 (a pseudonym is a scalar column without a Prisma relation to
+// `Participant`; the only unique key without `labelId` on a model with `labelId` is `LabelAlias`, an ALLOWLIST entry).
+
+// ── Existing models: optional fields, one widening, back-relations ────
+
+/// @extend
+model SplitParticipant {
+  // cause 1 «точность процента строки» (I-020, D-028): 25 rows of 9 versions need more than two decimals; the ERP
+  // keeps numeric(9,6). The widening: Decimal(5,2) → Decimal(9,6); every stored value fits.
+  sharePercent       Decimal            @map("share_percent") @db.Decimal(9, 6)
+  // cause 4 «документы версий и строк сплитов» (I-025, D-026): the document of this row when it has its own
+  // (534 rows, 318 of them differ from the document of the version). NULL = the document of the version.
+  documentId         String?            @map("document_id")
+  document           EarningsDocument?  @relation("SplitParticipantDocument", fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([documentId])
+}
+
+/// @extend
+model Split {
+  // cause 4 «документы версий и строк сплитов» (I-025, D-026, D-172): the document that confirms the version
+  // (13 657 versions). NULL = no document, the money of the rows waits in C `split_unconfirmed`.
+  // `sourceContractId` cannot carry it: the document is often not a contract of one participant (appendix, buyout,
+  // assumption, label_decision).
+  documentId         String?            @map("document_id")
+  document           EarningsDocument?  @relation("SplitDocument", fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([documentId])
+}
+
+/// @extend
+model Company {
+  labelAliases           LabelAlias[]
+  earningsDocuments      EarningsDocument[]
+  earningsParticipations EarningsParticipation[]
+  publishingSongwriters  PublishingSongwriter[]
+}
+
+/// @extend
+model Label {
+  labelAliases             LabelAlias[]
+  earningsOperations       EarningsOperation[]
+  earningsAdExpenses       EarningsAdExpense[]
+  earningsHolds            EarningsHold[]
+  publishingStatementFiles PublishingStatementFile[]
+}
+
+/// @extend
+model Performer {
+  earningsContractDocuments EarningsDocument[]
+  earningsPayees            EarningsPayee[]
+  earningsHolds             EarningsHold[]
+  publishingSongwriterLinks PublishingSongwriterLink[]
+  publishingTerms           PublishingTerm[]
+}
+
+// ── Domain: Earnings (inputs of the royalty engine) ──────────────────
+
+/// The label string of a report line → the own label (the label of record of a unit).
+/// cause 3 «алиасы строки лейбла» (I-031, I-084, D-125, D-229): without it every unit is `label_unmapped`
+/// (748 497 units, 52.308 % of the master A lies elsewhere). 37 rows in the live ERP.
+model LabelAlias {
+  id        String   @id @default(uuid())
+  // the unique key is per organization: one normalized string names one own label of the company (D-125)
+  companyId String   @map("company_id")
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  labelId   String   @map("label_id")
+  label     Label    @relation(fields: [labelId], references: [id], onDelete: Cascade)
+  // NFKC + lower case + single spaces, as `normalizeLabelString` of the ERP
+  aliasNorm String   @map("alias_norm")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // I-118: the one unique key without `labelId`; goes to ALLOWLIST_UNIQUES of verify-multi-label.sh with its test
+  @@unique([companyId, aliasNorm])
+  @@index([labelId])
+  @@map("label_aliases")
+}
+
+/// The ten document kinds of the ERP (`packages/shared/src/document-kinds.ts`, D-172).
+enum EarningsDocumentKind {
+  contract
+  appendix
+  buyout
+  advance_basis
+  adjustment_basis
+  payment_proof
+  return_proof
+  other
+  assumption
+  label_decision
+}
+
+/// The registry of documents the money reads: the status of a document decides B or C.
+/// cause 4 «документы версий и строк сплитов» (I-025, D-016, D-026, D-172): 394 000 units, 44.965 % of the master A;
+/// cause 7 «договор владельца» (I-032 audit, I-074, D-017, D-169): 13 owners lose the confirmation;
+/// cause 11 «операции: migration и документы» (I-051, D-048): the documents of the operations (426 are referenced).
+/// 1 439 rows in the live ERP. `ParticipantContract` stays the contract directory of zero-erp.
+/// A document is valid under any label of its company (every contract of the live ERP is; D-169).
+model EarningsDocument {
+  id               String               @id @default(uuid())
+  companyId        String               @map("company_id")
+  company          Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // cause 4 (D-172): `assumption` is never approved (C `assumption`), `label_decision` confirms like a contract
+  kind             EarningsDocumentKind
+  // cause 4 (D-016, data rule 1): approved = has a file and (needs no approval or is approved)
+  hasFile          Boolean              @default(false) @map("has_file")
+  requiresApproval Boolean              @default(true) @map("requires_approval")
+  approvedAt       DateTime?            @map("approved_at")
+  // cause 7 (I-032 audit, D-017): the owner this document is the contract of. A contract of the ERP belongs to the
+  // owner, not to a pseudonym: 22 contracts have no pseudonym and cannot be a ParticipantContract. NULL = not a contract.
+  performerId      String?              @map("performer_id")
+  performer        Performer?           @relation(fields: [performerId], references: [id], onDelete: Restrict)
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+
+  splits            Split[]                 @relation("SplitDocument")
+  splitParticipants SplitParticipant[]      @relation("SplitParticipantDocument")
+  participations    EarningsParticipation[]
+  operations        EarningsOperation[]     @relation("EarningsOperationDocument")
+  paymentProofOf    EarningsOperation[]     @relation("EarningsOperationPaymentProof")
+  publishingTerms   PublishingTerm[]
+
+  @@index([companyId])
+  @@index([performerId])
+  @@map("earnings_documents")
+}
+
+enum EarningsParticipationBase {
+  net
+  bucket
+}
+
+enum EarningsFundedFrom {
+  top
+  artist_pool
+  artist_share
+  label_share
+}
+
+/// A participation: a pseudonym's percent of an ISRC that is not a split row (D-126).
+/// cause 5 «участия» (I-024, D-126): 13 860 units, 183 751.77 moved, 80 pseudonyms. 357 rows on 304 ISRCs.
+/// The key is the ISRC inside the company, as in the ERP (I-024), not a Track of one label.
+model EarningsParticipation {
+  id                String                    @id @default(uuid())
+  companyId         String                    @map("company_id")
+  company           Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  isrc              String
+  // I-118: a scalar, no relation to Participant; the adapter follows `mergedIntoId` and refuses an unknown id
+  participantId     String                    @map("participant_id")
+  // 15 rows need more than two decimals
+  percent           Decimal                   @db.Decimal(9, 6)
+  // what the percent is taken of and which bucket pays it (the carve layers)
+  base              EarningsParticipationBase
+  fundedFrom        EarningsFundedFrom        @map("funded_from")
+  // the pseudonym whose share pays (33 rows of `artist_share`); a scalar as above
+  fromParticipantId String?                   @map("from_participant_id")
+  // first day of a month (M52); `validTo` is exclusive (D-025)
+  validFrom         DateTime                  @map("valid_from") @db.Date
+  validTo           DateTime?                 @map("valid_to") @db.Date
+  // D-026: without an approved document the money waits in C
+  documentId        String?                   @map("document_id")
+  document          EarningsDocument?         @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  createdAt         DateTime                  @default(now()) @map("created_at")
+  updatedAt         DateTime                  @updatedAt @map("updated_at")
+
+  @@index([companyId, isrc])
+  @@index([participantId])
+  @@index([documentId])
+  @@map("earnings_participations")
+}
+
+/// The nine kinds of an operation of the ERP (`packages/shared/src/operation-kinds.ts`, D-173).
+enum EarningsOperationKind {
+  payout
+  advance
+  deduction
+  credit
+  return
+  buyout
+  forgiveness
+  writeoff
+  adjustment
+}
+
+enum EarningsArea {
+  master
+  publishing
+}
+
+/// An operation of the ERP: the only truth of payouts, advances, deductions, credits and buyouts (I-040, I-116).
+/// `FinancialEntry` cannot carry it and is never summed with the calculation (I-042, D-012).
+/// causes 11, 12, 13 (I-040, I-041, I-051, D-048, D-173): 346 + 226 + 9 pseudonyms. 3 591 rows in the live ERP.
+model EarningsOperation {
+  id             String                @id @default(uuid())
+  // the book of the operation (D-168)
+  labelId        String                @map("label_id")
+  label          Label                 @relation(fields: [labelId], references: [id], onDelete: Restrict)
+  // I-118: a scalar, no relation to Participant. The owner is the Performer of the pseudonym's primary link (I-026).
+  participantId  String                @map("participant_id")
+  // cause 12 «вид не читается» (I-040, D-047, D-173): direction × category × sourceType of an entry cannot tell
+  // deduction, buyout, write-off, credit and return apart (828 entries)
+  kind           EarningsOperationKind
+  // whole cents with the sign of the ERP (an adjustment is signed, I-041)
+  amountCents    BigInt                @map("amount_cents")
+  occurredOn     DateTime              @map("occurred_on") @db.Date
+  // cause 13 «область, охват» (D-173): 729 credits of the publishing area; an entry carries an area only for a payout
+  area           EarningsArea          @default(master)
+  // cause 13 (I-043, D-227): the income an advance or deduction is recouped from, `{ "kind": "any" | "publishing" | … }`
+  // (243 rows, 16 of them publishing); NULL for the other kinds
+  scope          Json?
+  // cause 11 (I-042, D-048): counted without documents (2 990 rows); the other 601 depend on their document
+  migration      Boolean               @default(false)
+  // cause 11 (I-051, D-048): the basis document; its status decides whether the operation counts (995 rows)
+  documentId     String?               @map("document_id")
+  document       EarningsDocument?     @relation("EarningsOperationDocument", fields: [documentId], references: [id], onDelete: Restrict)
+  // cause 11 (I-051): the proof of a payment (167 rows); without an approved one the payout blocks new payouts
+  paymentProofId String?               @map("payment_proof_id")
+  paymentProof   EarningsDocument?     @relation("EarningsOperationPaymentProof", fields: [paymentProofId], references: [id], onDelete: Restrict)
+  // cause 12 (data rule 13): a switched-off operation does not count (17 deductions); `counted` of an entry is not it
+  deactivatedAt  DateTime?             @map("deactivated_at")
+  // the order of the operations of one day (the ERP reads newest first)
+  createdAt      DateTime              @default(now()) @map("created_at")
+  updatedAt      DateTime              @updatedAt @map("updated_at")
+
+  @@index([labelId, occurredOn(sort: Desc)])
+  @@index([participantId])
+  @@index([documentId])
+  @@index([paymentProofId])
+  @@map("earnings_operations")
+}
+
+/// An advertising expense of the ERP: an expense of an ISRC and a month, not an entry of a participant's ledger.
+/// cause 10 «реклама: ISRC, процент, область» (I-044, D-155, D-156): 2 653 of 2 686 records differ (the ISRC and the
+/// book of its income), no money moves on the live data.
+model EarningsAdExpense {
+  id                String   @id @default(uuid())
+  // the payer: the book the expense charges (D-169)
+  labelId           String   @map("label_id")
+  label             Label    @relation(fields: [labelId], references: [id], onDelete: Restrict)
+  // I-118: a scalar. NULL = the split of the ISRC bears the expense (D-155); every live record names a pseudonym.
+  participantId     String?  @map("participant_id")
+  // cause 10: the split of the month and the book of the income are found by the ISRC (2 653 records)
+  isrc              String?
+  // first day of the month
+  month             DateTime @db.Date
+  amountCents       BigInt   @map("amount_cents")
+  // cause 10 (D-156): the part the artist recovers, 0..100; `recoupable` of an entry is a boolean
+  recoveryPercent   Decimal  @map("recovery_percent") @db.Decimal(9, 6)
+  // cause 10 (D-231): the sublabel that bears the unrecovered part, shown in the result (3 records). The register of
+  // sublabels is outside the core (I-033): an id without a relation.
+  bearerSublabelRef String?  @map("bearer_sublabel_ref")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@index([labelId, month])
+  @@index([participantId])
+  @@index([isrc])
+  @@map("earnings_ad_expenses")
+}
+
+/// The payee of an owner: the gate opens `no_payee` / `needs_answer` once the company has one row (D-176).
+/// cause 14 «получатели „предложен“» (I-046, I-076, D-176): 154 of 162 payees of the ERP are proposals, which cannot
+/// be an active ParticipantPaymentMethod (it reads as confirmed requisites); the gate counts them all the same. The
+/// gate of 78 pseudonyms and 72 owners differs. One row per owner, not per pseudonym and label; a row is an active payee.
+model EarningsPayee {
+  id            String    @id @default(uuid())
+  // the owner (I-026); the company is the Performer's
+  performerId   String    @map("performer_id")
+  performer     Performer @relation(fields: [performerId], references: [id], onDelete: Restrict)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([performerId])
+  @@map("earnings_payees")
+}
+
+/// An active hold on the payouts of an owner (D-176).
+/// cause 15 «холды» (I-045, D-176): the gate of 22 pseudonyms and 17 owners. 69 rows in the live ERP.
+model EarningsHold {
+  id            String    @id @default(uuid())
+  // the book of the hold: the tenant column (every live hold has one)
+  labelId       String    @map("label_id")
+  label         Label     @relation(fields: [labelId], references: [id], onDelete: Restrict)
+  performerId   String    @map("performer_id")
+  performer     Performer @relation(fields: [performerId], references: [id], onDelete: Restrict)
+  // cause 15: a hold that only informs (15 disputes) does not close the payout
+  blocks        Boolean
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([labelId])
+  @@index([performerId])
+  @@map("earnings_holds")
+}
+
+// ── Domain: Earnings / Publishing (report summaries and the operator's decisions) ──
+
+enum PublishingFileStatus {
+  loaded
+  superseded
+}
+
+/// A publisher statement (B17) loaded under a label; a newer file of the same quarter supersedes it (D-182, D-234).
+/// cause 8 «паблишинг v2» (I-048, D-182): the whole publishing A, 2 681 410.20, is absent without these tables.
+model PublishingStatementFile {
+  id        String               @id @default(uuid())
+  // the book of every accrual of the file (D-169)
+  labelId   String               @map("label_id")
+  label     Label                @relation(fields: [labelId], references: [id], onDelete: Restrict)
+  // cause 8: only `loaded` files are read (1 of 7 is superseded)
+  status    PublishingFileStatus @default(loaded)
+  createdAt DateTime             @default(now()) @map("created_at")
+  updatedAt DateTime             @updatedAt @map("updated_at")
+
+  accruals PublishingAccrual[]
+
+  @@index([labelId, status])
+  @@map("publishing_statement_files")
+}
+
+/// The rights-holder of a summary row (D-186). cause 8 (I-048). 34 rows.
+model PublishingSongwriter {
+  id        String   @id @default(uuid())
+  companyId String   @map("company_id")
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // as the statement prints it; may be a legal name (the sandbox holds a stub)
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  songs PublishingSong[]
+  link  PublishingSongwriterLink?
+
+  @@index([companyId])
+  @@map("publishing_songwriters")
+}
+
+/// A song of a statement: a title under its rights-holder. cause 8 (I-048). 1 169 rows.
+model PublishingSong {
+  id           String               @id @default(uuid())
+  songwriterId String               @map("songwriter_id")
+  songwriter   PublishingSongwriter @relation(fields: [songwriterId], references: [id], onDelete: Restrict)
+  title        String
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+
+  accruals PublishingAccrual[]
+  splits   PublishingSongSplit[]
+
+  @@index([songwriterId])
+  @@map("publishing_songs")
+}
+
+/// One accrual of a statement: a song, a quarter, pico-USD. cause 8 (I-048): 4 321 rows, 3 432 are not whole cents,
+/// 8 are negative, so `FinancialEntry.amount Decimal(14,2)` cannot hold them.
+model PublishingAccrual {
+  id          String                  @id @default(uuid())
+  fileId      String                  @map("file_id")
+  file        PublishingStatementFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  songId      String                  @map("song_id")
+  song        PublishingSong          @relation(fields: [songId], references: [id], onDelete: Restrict)
+  // the quarter of the statement, `YYYY-Qn`; the report date is its last month
+  period      String
+  // whole pico-USD (10⁻¹² USD), signed; the layout divides it in whole pico (D-287)
+  payablePico BigInt                  @map("payable_pico")
+  createdAt   DateTime                @default(now()) @map("created_at")
+  updatedAt   DateTime                @updatedAt @map("updated_at")
+
+  @@index([fileId])
+  @@index([songId, period])
+  @@map("publishing_accruals")
+}
+
+/// The operator's decision «this rights-holder is this owner» (D-183, D-186). cause 8 (I-049): without a link the
+/// money waits as `writer_unmapped`. 33 rows.
+model PublishingSongwriterLink {
+  id           String               @id @default(uuid())
+  songwriterId String               @unique @map("songwriter_id")
+  songwriter   PublishingSongwriter @relation(fields: [songwriterId], references: [id], onDelete: Cascade)
+  performerId  String               @map("performer_id")
+  performer    Performer            @relation(fields: [performerId], references: [id], onDelete: Restrict)
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+
+  @@index([performerId])
+  @@map("publishing_songwriter_links")
+}
+
+/// The author percent of an owner for a period (D-185, D-188). cause 8 (I-048, I-049): without an approved term the
+/// money waits as `publishing_terms_unconfirmed`. 99 live rows; a row is a term that counts (D-188).
+model PublishingTerm {
+  id          String            @id @default(uuid())
+  performerId String            @map("performer_id")
+  performer   Performer         @relation(fields: [performerId], references: [id], onDelete: Restrict)
+  percent     Decimal           @db.Decimal(9, 6)
+  // first day of a month; `validTo` is exclusive
+  validFrom   DateTime          @map("valid_from") @db.Date
+  validTo     DateTime?         @map("valid_to") @db.Date
+  // the document of the term: its status decides B or C (all 101 have one)
+  documentId  String?           @map("document_id")
+  document    EarningsDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  @@index([performerId, validFrom])
+  @@index([documentId])
+  @@map("publishing_terms")
+}
+
+/// A version of the split of one song (D-287): while in force it takes the place of the rights-holder's link. No row = the whole song is the label's.
+/// cause 9 «сплиты песен» (I-049, D-287): 241 pseudonyms, Σ|Δ position| 813 314.68. 901 versions of 862 songs.
+model PublishingSongSplit {
+  id        String         @id @default(uuid())
+  songId    String         @map("song_id")
+  song      PublishingSong @relation(fields: [songId], references: [id], onDelete: Restrict)
+  // first day of a month; `validTo` is exclusive
+  validFrom DateTime       @map("valid_from") @db.Date
+  validTo   DateTime?      @map("valid_to") @db.Date
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  rows PublishingSongSplitRow[]
+
+  @@index([songId, validFrom])
+  @@map("publishing_song_splits")
+}
+
+/// A row of a song split: a pseudonym and its share of the song in percent. cause 9 (I-049, D-287). 1 135 rows,
+/// 45 of them need more than two decimals.
+model PublishingSongSplitRow {
+  id            String              @id @default(uuid())
+  splitId       String              @map("split_id")
+  split         PublishingSongSplit @relation(fields: [splitId], references: [id], onDelete: Cascade)
+  // I-118: a scalar, no relation to Participant
+  participantId String              @map("participant_id")
+  share         Decimal             @db.Decimal(9, 6)
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  @@index([splitId])
+  @@index([participantId])
+  @@map("publishing_song_split_rows")
+}
