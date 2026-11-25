@@ -1,10 +1,10 @@
 {
   "kit": "earnings-parity (level 3 of the zero-erp integration)",
-  "kitVersion": "4",
+  "kitVersion": "5",
   "master": {
     "repository": "ERP",
     "path": "docs/идеи/интеграция_в_zero/результат/parity_kit",
-    "commit": "6afcf3cb26998ba7bae1f1be5801f0b721f98b87"
+    "commit": "6afcf3cb26998ba7bae1f1be5801f0b721f98b87+dirty"
   },
   "copy": {
     "repository": "zero-erp",
@@ -14,11 +14,11 @@
   "files": [
     {
       "path": "export.sql",
-      "sha256": "1e421e37e9a63468be2125132dfd88298796b5d941fa6a747d8241b4541473a3"
+      "sha256": "d2550d4f559f1264878e3fdf32278fda08288c2e7380dc0105d0340162d6cc58"
     },
     {
       "path": "compare.ts",
-      "sha256": "3c5d1069cca1de0e1738176949ed8bfa81ad866fcc6e35bf6018c0b927634dc4"
+      "sha256": "9a05c8c4ae8adf3abee81a8c704a1587c2e3c2162110129804663f0d12f1fea2"
     },
     {
       "path": "keys.ts",
@@ -28,7 +28,7 @@
   "erpOnly": [
     {
       "path": "export_erp.ts",
-      "sha256": "a2662512efa764865c0a9d4c0432e10d7efaeac55b319489b3988cc50291e415"
+      "sha256": "359ba2c0b7b52cefc29ad2c092d47309a0a04dbfe82b65f2ea4583f1b0894112"
     }
   ]
 }

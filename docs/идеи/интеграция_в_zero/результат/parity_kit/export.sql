@@ -2,6 +2,9 @@
 --
 -- Read only: one transaction REPEATABLE READ READ ONLY, SELECT only, rolled back at the end.
 -- PostgreSQL 16 compatible: sha256(bytea) (11+), COPY (query) TO STDOUT, psql \if (10+). No extension, no libxml.
+-- One file for every schema of zero-erp met so far (branch dev 82bf249 and branch main fc70a980): a column that one
+-- of them does not have is read from the row as JSON (`to_jsonb(row) ->> 'column'` is NULL when the column does not
+-- exist), and the section `schema` says which of these columns the database has.
 -- Rights: SELECT on the fourteen tables named in `table_counts` below, nothing else (the other tables are not read:
 -- their row numbers are the estimates of the catalog `pg_class`, which every role may read).
 -- What leaves the database by default: ids, ISRC, UPC, dates, percents, statuses, counts and SALTED HASHES of the
@@ -58,7 +61,7 @@ BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 \echo '#section meta'
 COPY (
   SELECT * FROM (VALUES
-    ('kit_version', '4'),
+    ('kit_version', '5'),
     ('side', 'zero'),
     ('server_version', current_setting('server_version')),
     ('company', :'company'),
@@ -99,6 +102,32 @@ COPY (
        AND c.relname NOT IN ('financial_entries', 'import_jobs', 'labels', 'participant_aliases', 'participant_contracts', 'participant_payment_methods', 'participant_performers', 'participants', 'performers', 'release_tracks', 'releases', 'split_participants', 'splits', 'tracks')
   ) AS t
   ORDER BY table_name
+) TO STDOUT WITH (FORMAT csv, HEADER true);
+
+-- The columns of the fourteen tables, by name only (the catalog `pg_attribute`, which every role may read; no row of
+-- a table). `read` says what this file does with a column: `optional` it is read when the schema has it (`present`
+-- says whether it does; the compare skips a field whose column is absent), `` it is read plainly or not at all.
+\echo '#section schema'
+COPY (
+  SELECT coalesce(o.table_name, x.table_name) AS table_name,
+         coalesce(o.column_name, x.column_name) AS column_name,
+         CASE WHEN o.table_name IS NULL THEN '' ELSE 'optional' END AS read,
+         (x.table_name IS NOT NULL)::text AS present
+    FROM (VALUES
+           ('participant_contracts', 'pandadoc_status'),
+           ('participant_contracts', 'kind'),
+           ('participant_contracts', 'contract_type'),
+           ('participant_contracts', 'parent_contract_id')
+         ) AS o(table_name, column_name)
+    FULL JOIN (
+      SELECT c.relname::text AS table_name, a.attname::text AS column_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attribute a ON a.attrelid = c.oid
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+         AND c.relname IN ('financial_entries', 'import_jobs', 'labels', 'participant_aliases', 'participant_contracts', 'participant_payment_methods', 'participant_performers', 'participants', 'performers', 'release_tracks', 'releases', 'split_participants', 'splits', 'tracks')
+    ) AS x ON x.table_name = o.table_name AND x.column_name = o.column_name
+   ORDER BY 1, 2
 ) TO STDOUT WITH (FORMAT csv, HEADER true);
 
 -- The name of a label leaves only as two salted hashes: of the trimmed name and of its lower-case form.
@@ -253,27 +282,33 @@ COPY (
 -- write themselves (zero-erp `contract-blanks.ts`, ERP `document-kinds.ts`); anything else leaves as `<text>`.
 -- `contract_type` is typed by a person: only the fact that it is set leaves.
 -- The agreement number and the provider's document id are not exported.
+-- `pandadoc_status`, `kind`, `contract_type` and `parent_contract_id` do not exist in every schema (branch main has
+-- dropped them): they are read from the row as JSON (`j`), which never leaves the database; a column that is absent
+-- gives an empty cell and a line `present = false` in the section `schema`.
 \echo '#section contracts'
 COPY (
   SELECT :id_ c.id :_id AS contract_id,
          :id_ c.participant_id :_id AS participant_id,
          :id_ c.label_id :_id AS label_id,
-         c.pandadoc_status::text AS pandadoc_status,
+         CASE WHEN x.j ->> 'pandadoc_status' ~ '^[a-z_]{1,32}$' THEN x.j ->> 'pandadoc_status'
+              WHEN x.j ->> 'pandadoc_status' IS NULL THEN ''
+              ELSE '<text>' END AS pandadoc_status,
          coalesce(c.contract_status::text, '') AS contract_status,
-         CASE WHEN c.kind IS NULL THEN ''
-              WHEN c.kind IN ('recording_distribution', 'nda', 'contract', 'appendix', 'buyout', 'advance_basis', 'adjustment_basis',
-                              'payment_proof', 'return_proof', 'other', 'assumption', 'label_decision') THEN c.kind
+         CASE WHEN x.j ->> 'kind' IS NULL THEN ''
+              WHEN x.j ->> 'kind' IN ('recording_distribution', 'nda', 'contract', 'appendix', 'buyout', 'advance_basis', 'adjustment_basis',
+                              'payment_proof', 'return_proof', 'other', 'assumption', 'label_decision') THEN x.j ->> 'kind'
               ELSE '<text>' END AS kind,
-         (c.contract_type IS NOT NULL AND btrim(c.contract_type) <> '')::text AS has_contract_type,
+         CASE WHEN x.j ? 'contract_type' THEN (x.j ->> 'contract_type' IS NOT NULL AND btrim(x.j ->> 'contract_type') <> '')::text ELSE '' END AS has_contract_type,
          coalesce(to_char(c.signed_at, 'YYYY-MM-DD'), '') AS signed_on,
          coalesce(to_char(c.expires_at, 'YYYY-MM-DD'), '') AS expires_on,
          coalesce(to_char(c.contract_date, 'YYYY-MM-DD'), '') AS contract_date,
          (c.cancelled_at IS NOT NULL)::text AS cancelled,
          (c.archived_at IS NOT NULL)::text AS archived,
-         (c.parent_contract_id IS NOT NULL)::text AS has_parent,
+         CASE WHEN x.j ? 'parent_contract_id' THEN (x.j ->> 'parent_contract_id' IS NOT NULL)::text ELSE '' END AS has_parent,
          (c.supersedes_contract_id IS NOT NULL)::text AS supersedes
     FROM participant_contracts c
     JOIN labels l ON l.id = c.label_id
+   CROSS JOIN LATERAL (SELECT to_jsonb(c) AS j) x
    WHERE :'company' = '' OR l."companyId" = :'company'
    ORDER BY c.participant_id, c.label_id, c.id
 ) TO STDOUT WITH (FORMAT csv, HEADER true);

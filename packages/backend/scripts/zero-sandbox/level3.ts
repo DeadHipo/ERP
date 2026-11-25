@@ -43,6 +43,7 @@ assertSandboxCommand(PG_DUMP);
 const ALLOWED_COLUMNS: Record<string, string[]> = {
   meta: ['key', 'value'],
   table_counts: ['table_name', 'rows', 'counted'],
+  schema: ['table_name', 'column_name', 'read', 'present'],
   labels: ['label_id', 'company_id', 'name_hash', 'name_hash_lower'],
   participants: ['participant_id', 'type', 'merged_into_id', 'payment_delegate_id', 'performer_ids', 'primary_performer_ids'],
   performers: ['performer_id', 'name_hash', 'name_hash_full'],
@@ -228,8 +229,8 @@ async function checkExport(file: string): Promise<{ cells: number; strings: numb
       if (row.join(',') !== allowed.join(',')) throw new Error(`export.sql, section ${section}: the columns are ${row.join(',')}, the kit allows ${allowed.join(',')}`);
       continue;
     }
-    // table names are not data; the values of `meta` are the kit's own
-    if (section === 'table_counts' || section === 'meta') continue;
+    // table and column names are not data; the values of `meta` are the kit's own
+    if (section === 'table_counts' || section === 'meta' || section === 'schema') continue;
     for (const [i, value] of row.entries()) {
       cells++;
       if (value.length >= 3 && personal.has(value.toLowerCase())) leaks.set(`${section}.${header[i] ?? i}`, (leaks.get(`${section}.${header[i] ?? i}`) ?? 0) + 1);

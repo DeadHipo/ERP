@@ -226,7 +226,7 @@ try {
 
     sections.push(
       csvSection('meta', ['key', 'value'], [
-        ['kit_version', '4'],
+        ['kit_version', '5'],
         ['side', 'erp'],
         ['company', stack.orgId],
         ['entries', 'on'],

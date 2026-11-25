@@ -76,6 +76,7 @@ const CLASSES: Record<string, ClassInfo> = {
   release_extra: { kind: 'info', ru: 'релиз zero-erp, которого ERP не знает' },
   release_duplicate: { kind: 'info', ru: 'несколько релизов с одним лейблом и UPC' },
   release_date_differs: { kind: 'data', ru: 'дата релиза отличается' },
+  release_type_not_known: { kind: 'info', ru: 'счётчик: релизы, тип которых ERP не знает («unknown»): тип не сравнивался' },
   release_not_in_registry: { kind: 'info', ru: 'релиз ERP знает только по паре ISRC + UPC: тип, дата и возмещаемость не сравнивались' },
   pair_missing: { kind: 'data', ru: 'пары ISRC + UPC нет в zero-erp', money: true, level1: '17' },
   pair_extra: { kind: 'info', ru: 'пара ISRC + UPC, которой ERP не знает' },
@@ -88,6 +89,8 @@ const CLASSES: Record<string, ClassInfo> = {
   split_end_date_differs: { kind: 'data', ru: 'дата конца версии отличается', money: true },
   split_end_date_within_month: { kind: 'data', ru: 'дата конца версии отличается внутри одного месяца (M52)' },
   split_status_differs: { kind: 'data', ru: 'статус версии отличается', money: true },
+  split_open_start_differs: { kind: 'info', ru: 'обе версии действуют «с начала»: стороны пишут это разными датами (ERP 2000-01-01, zero-erp 1970-01-01)' },
+  split_empty_period: { kind: 'info', ru: 'версия zero-erp с пустым периодом (конец не позже начала): в расчёте её нет' },
   split_time_not_midnight: { kind: 'info', ru: 'версия начинается не в полночь UTC' },
   split_authority_differs: { kind: 'info', ru: 'версию ведёт не оператор (authority)' },
   split_origin_differs: { kind: 'info', ru: 'происхождение версии не «user»' },
@@ -135,10 +138,12 @@ const CLASSES: Record<string, ClassInfo> = {
   payment_method_missing: { kind: 'data', ru: 'способа оплаты нет в zero-erp', level1: '14' },
   payment_method_extra: { kind: 'info', ru: 'способ оплаты zero-erp, которого ERP не знает' },
   file_missing: { kind: 'data', ru: 'файла отчёта ERP нет в zero-erp', money: true, level1: '17' },
+  file_hash_differs: { kind: 'data', ru: 'отчёт с тем же лейблом, месяцем и числом строк есть, sha256 другой: стороны хэшировали разные байты или файл другой' },
   file_extra: { kind: 'data', ru: 'в zero-erp загружен файл отчёта, которого нет в ERP' },
   file_label_differs: { kind: 'data', ru: 'файл отчёта загружен под другим лейблом', money: true, level1: '17' },
   file_loaded_twice: { kind: 'data', ru: 'один файл отчёта загружен в zero-erp больше раз, чем в ERP', money: true },
   column_not_compared: { kind: 'info', ru: 'колонка выгрузки, которую сравнение не знает' },
+  schema_column_absent: { kind: 'info', ru: 'колонки нет в схеме этой базы zero-erp: поле не выгружено и не сравнивалось' },
   no_place_in_schema: { kind: 'schema', ru: 'в схеме zero-erp нет места (таблицы или поля)' },
 };
 /** A field difference without a name of its own: `<section>_<field>_differs`, a disagreement about data. */
@@ -223,6 +228,12 @@ const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const get = (r: Row, f: string): string => r[f] ?? '';
 const day = (t: string) => t.slice(0, 10);
 const month = (t: string) => t.slice(0, 7);
+/**
+ * «Since ever»: the ERP writes the start of an open history as 2000-01-01, zero-erp as 1970-01-01. A start on or before
+ * this day is that day: no report is older, so the money is the same.
+ */
+const OPEN_START = '2000-01-01';
+const startOf = (t: string) => (t !== '' && day(t) <= OPEN_START ? `${OPEN_START}T00:00:00` : t);
 const isTrue = (t: string) => t === 'true' || t === 't';
 const bool = (t: string) => (t === '' ? '' : String(isTrue(t)));
 const normIsrc = (t: string) => t.replace(/[-\s]/g, '').toUpperCase();
@@ -294,7 +305,7 @@ const Z = (s: string) => zero.get(s) ?? [];
 const metaOf = (x: Export) => new Map((x.get('meta') ?? []).map((r) => [get(r, 'key'), get(r, 'value')]));
 if (metaOf(erp).get('side') !== 'erp' || metaOf(zero).get('side') !== 'zero') throw new Error('--erp must be the file of export_erp.ts and --zero the file of export.sql');
 if (metaOf(erp).get('salt_check') !== metaOf(zero).get('salt_check')) throw new Error('the two exports were made with different salts: the hashes cannot be compared');
-const KIT_VERSION = '4';
+const KIT_VERSION = '5';
 if (metaOf(erp).get('kit_version') !== KIT_VERSION || metaOf(zero).get('kit_version') !== KIT_VERSION) throw new Error(`both exports must be made by kit version ${KIT_VERSION}: run export.sql and export_erp.ts of this folder again`);
 /** export.sql without `-v entries=on` (the default, I-132): the ledger did not leave the zero-erp side. */
 const entriesOff = metaOf(zero).get('entries') !== 'on';
@@ -345,10 +356,20 @@ function fields(section: string, where: Where, e: Row, z: Row, names: Record<str
 for (const [section, rows] of zero) {
   const known = COLUMNS[section];
   const [first] = rows;
-  if (section === 'meta' || section === 'table_counts' || section === 'end' || !first) continue;
+  if (section === 'meta' || section === 'table_counts' || section === 'schema' || section === 'end' || !first) continue;
   for (const column of Object.keys(first)) if (!known || !(column in known)) diff('column_not_compared', section, { key: `${section}.${column}` });
   for (const column of Object.keys(known ?? {})) if (!(column in first)) throw new Error(`--zero: the section ${section} has no column ${column}: the file was not made by export.sql of this kit`);
 }
+
+/**
+ * The zero-erp schema is not one: a column `export.sql` reads as `optional` may be absent from the database it ran on
+ * (the section `schema`). Its cell is then empty for every row: the field is not compared, and one line says so.
+ */
+const absentColumns = new Set(Z('schema').filter((r) => get(r, 'read') === 'optional' && !isTrue(get(r, 'present'))).map((r) => `${get(r, 'table_name')}.${get(r, 'column_name')}`));
+for (const column of [...absentColumns].sort(byText)) diff('schema_column_absent', 'schema', { key: column });
+/** The export column of `contracts` → the column of `participant_contracts` it is made of, when that one is optional. */
+const CONTRACT_SOURCE: Record<string, string> = { pandadoc_status: 'pandadoc_status', kind: 'kind', has_contract_type: 'contract_type', has_parent: 'parent_contract_id' };
+const contractFieldAbsent = (field: string) => absentColumns.has(`participant_contracts.${CONTRACT_SOURCE[field] ?? ''}`);
 
 // ───────────────────────────── labels ─────────────────────────────
 
@@ -441,12 +462,12 @@ const zHolds = new Map<string, Set<string>>();
 for (const [isrc, list] of eSplitsOfIsrc)
   for (const s of list)
     for (const r of eSplitRows.get(get(s, 'split_id')) ?? [])
-      if (get(r, 'participant_id') !== '') add(eHolds, eCanon(get(r, 'participant_id')), `s|${isrc}|${day(get(s, 'effective_from'))}|${scaled(get(r, 'share_percent'), 6)}`);
+      if (get(r, 'participant_id') !== '') add(eHolds, eCanon(get(r, 'participant_id')), `s|${isrc}|${day(startOf(get(s, 'effective_from')))}|${scaled(get(r, 'share_percent'), 6)}`);
 for (const [key, list] of zSplitsOfTrack) {
   const isrc = key.slice(key.indexOf('|') + 1);
   for (const s of list)
     for (const r of zSplitRows.get(get(s, 'split_id')) ?? [])
-      if (get(r, 'participant_id') !== '') add(zHolds, zCanon(get(r, 'participant_id')), `s|${isrc}|${day(get(s, 'effective_from'))}|${scaled(get(r, 'share_percent'), 6)}`);
+      if (get(r, 'participant_id') !== '') add(zHolds, zCanon(get(r, 'participant_id')), `s|${isrc}|${day(startOf(get(s, 'effective_from')))}|${scaled(get(r, 'share_percent'), 6)}`);
 }
 const entryItem = (r: Row, label: string) => `e|${label}|${get(r, 'occurred_on')}|${get(r, 'direction')}|${get(r, 'category')}|${scaled(get(r, 'amount'), 2)}`;
 for (const r of E('entries')) add(eHolds, eCanon(get(r, 'participant_id')), entryItem(r, get(r, 'label_id')));
@@ -828,7 +849,9 @@ for (const [key, t] of expected) {
     continue;
   }
   if (found.length > 1) diff('track_duplicate', 'tracks', { label, isrc }, 'tracks', '1', String(found.length));
-  for (const z of found) fields('track', { label, isrc }, t, z, { split_expectation: 'track_split_expectation_differs', split_expectation_source: null, recoupable: null });
+  for (const z of found) fields('track', { label, isrc }, t, z, { split_expectation: 'track_split_expectation_differs', recoupable: null });
+  // who set the expectation: the ERP has no such fact unless it names a source
+  if (get(t, 'split_expectation_source') !== '') for (const z of found) fields('track', { label, isrc }, t, z, { split_expectation_source: null });
   for (const z of found) fields('track', { label, isrc }, t, z, { isrc_canonical: 'track_isrc_format_differs' }, ['isrc_canonical']);
 }
 const extraTracks = [...zTracks.keys()].filter((k) => !expected.has(k));
@@ -836,7 +859,7 @@ const extraTracks = [...zTracks.keys()].filter((k) => !expected.has(k));
 // ───────────────────────────── split versions ─────────────────────────────
 
 interface RowView { percent: bigint; role: string; payee: string; count: number; rawPercent: string }
-interface Version { row: Row; from: string; to: string; rows: Map<string, RowView>; signature: string; inForce: boolean }
+interface Version { row: Row; /** the start, «since ever» as one day (`startOf`) */ from: string; /** the start as exported */ rawFrom: string; to: string; rows: Map<string, RowView>; signature: string; inForce: boolean }
 const LABEL_ROW = 'LABEL';
 function view(split: Row, rows: Row[], participant: (id: string) => string, inForce: boolean): Version {
   const out = new Map<string, RowView>();
@@ -850,21 +873,23 @@ function view(split: Row, rows: Row[], participant: (id: string) => string, inFo
     } else out.set(key, { percent, role: get(r, 'role'), payee: get(r, 'payee_participant_id'), count: 1, rawPercent: get(r, 'share_percent') });
   }
   const signature = [...out].map(([k, v]) => `${k}:${v.percent}`).sort(byText).join(',');
-  return { row: split, from: get(split, 'effective_from'), to: get(split, 'effective_to'), rows: out, signature, inForce };
+  return { row: split, from: startOf(get(split, 'effective_from')), rawFrom: get(split, 'effective_from'), to: get(split, 'effective_to'), rows: out, signature, inForce };
 }
 const IN_FORCE = new Set(['current', 'superseded']);
+/** A version whose end is not after its start covers no day (a version replaced at once): it is not history on either side. */
+const emptyPeriod = (s: Row) => get(s, 'effective_to') !== '' && get(s, 'effective_to') <= get(s, 'effective_from');
 const eVersionsCache = new Map<string, Version[]>();
 function eVersions(isrc: string): Version[] {
   let list = eVersionsCache.get(isrc);
   if (!list) {
-    list = (eSplitsOfIsrc.get(isrc) ?? []).map((s) => view(s, eSplitRows.get(get(s, 'split_id')) ?? [], eCanon, true)).sort((a, b) => byText(a.from, b.from));
+    list = (eSplitsOfIsrc.get(isrc) ?? []).filter((s) => !emptyPeriod(s)).map((s) => view(s, eSplitRows.get(get(s, 'split_id')) ?? [], eCanon, true)).sort((a, b) => byText(a.from, b.from));
     eVersionsCache.set(isrc, list);
   }
   return list;
 }
 const zVersions = (key: string): Version[] =>
   (zSplitsOfTrack.get(key) ?? [])
-    .map((s) => view(s, zSplitRows.get(get(s, 'split_id')) ?? [], zp, IN_FORCE.has(get(s, 'status'))))
+    .map((s) => view(s, zSplitRows.get(get(s, 'split_id')) ?? [], zp, IN_FORCE.has(get(s, 'status')) && !emptyPeriod(s)))
     .sort((a, b) => byText(a.from, b.from) || byText(get(a.row, 'split_id'), get(b.row, 'split_id')));
 const historySignature = (list: Version[]) => list.filter((v) => v.inForce).map((v) => `${day(v.from)}>${day(v.to)}[${v.signature}]`).join(';');
 
@@ -945,9 +970,10 @@ const zContractById = new Map(Z('contracts').map((c) => [get(c, 'contract_id'), 
 
 function compareVersion(where: { label: string; isrc: string }, e: Version, z: Version): void {
   const at = { ...where, key: day(e.from), ref: get(e.row, 'split_id') };
-  if (day(e.from) !== day(z.from)) diff(month(e.from) === month(z.from) ? 'split_date_within_month' : 'split_date_differs', 'splits', at, 'effective_from', day(e.from), day(z.from));
+  if (day(e.from) !== day(z.from)) diff(month(e.from) === month(z.from) ? 'split_date_within_month' : 'split_date_differs', 'splits', at, 'effective_from', day(e.rawFrom), day(z.rawFrom));
+  else if (day(e.rawFrom) !== day(z.rawFrom)) diff('split_open_start_differs', 'splits', at, 'effective_from', day(e.rawFrom), day(z.rawFrom));
   if (day(e.to) !== day(z.to)) diff(e.to !== '' && z.to !== '' && month(e.to) === month(z.to) ? 'split_end_date_within_month' : 'split_end_date_differs', 'splits', at, 'effective_to', day(e.to), day(z.to));
-  if (!z.from.endsWith('T00:00:00')) diff('split_time_not_midnight', 'splits', at, 'effective_from', '', z.from);
+  if (!z.rawFrom.endsWith('T00:00:00')) diff('split_time_not_midnight', 'splits', at, 'effective_from', '', z.rawFrom);
   fields('split', at, e.row, z.row, { status: 'split_status_differs', authority: 'split_authority_differs', origin: 'split_origin_differs', version: 'split_version_number_differs' });
   fields('split', at, e.row, z.row, { accepted: 'split_accepted_differs' }, ['accepted']);
   // the document of the version. The schema as is can hold one link: to a contract of a participant under the label
@@ -961,7 +987,7 @@ function compareVersion(where: { label: string; isrc: string }, e: Version, z: V
     else if (eDocument) diff('split_document_missing', 'splits', at, 'document');
   } else {
     const zc = zContractById.get(zLink);
-    const same = (c: Row) => zc !== undefined && eCanon(get(c, 'participant_id')) === zp(get(zc, 'participant_id')) && get(c, 'kind') === get(zc, 'kind') && get(c, 'signed_on') === get(zc, 'signed_on');
+    const same = (c: Row) => zc !== undefined && eCanon(get(c, 'participant_id')) === zp(get(zc, 'participant_id')) && (contractFieldAbsent('kind') || get(c, 'kind') === get(zc, 'kind')) && get(c, 'signed_on') === get(zc, 'signed_on');
     if (!eDocument) diff('split_document_extra', 'splits', at, 'document');
     else if (eContracts.length === 0) diff('split_contract_differs', 'splits', at, 'документ версии ERP — не договор ника под этим лейблом');
     else if (!eContracts.some(same)) diff('split_contract_differs', 'splits', at, 'другой договор: ник, вид или дата подписания');
@@ -1028,7 +1054,10 @@ function compareHistory(where: { label: string; isrc: string }, eList: Version[]
     if (moved) diff('split_moved_to_release', 'splits', { ...where, key: day(e.from), ref: get(e.row, 'split_id') }, 'effective_from', day(e.from), day(moved.from));
     else diff('split_version_missing', 'splits', { ...where, key: day(e.from) }, 'effective_from', day(e.from), '');
   }
-  for (const z of zLeft) diff(z.inForce ? 'split_version_extra' : 'split_not_in_force', 'splits', { ...where, key: day(z.from) }, z.inForce ? 'effective_from' : 'status', '', z.inForce ? day(z.from) : get(z.row, 'status'));
+  for (const z of zLeft)
+    if (z.inForce) diff('split_version_extra', 'splits', { ...where, key: day(z.from) }, 'effective_from', '', day(z.from));
+    else if (IN_FORCE.has(get(z.row, 'status'))) diff('split_empty_period', 'splits', { ...where, key: day(z.rawFrom) }, 'effective_to', '', day(z.to));
+    else diff('split_not_in_force', 'splits', { ...where, key: day(z.from) }, 'status', '', get(z.row, 'status'));
 }
 
 for (const key of expected.keys()) {
@@ -1072,6 +1101,7 @@ for (const key of expected.keys()) {
     }
   }
   let onlyByPair = 0;
+  let typeNotKnown = 0;
   for (const [key, e] of wantedReleases) {
     const label = key.slice(0, key.indexOf('|'));
     const found = zReleases.get(key);
@@ -1083,10 +1113,13 @@ for (const key of expected.keys()) {
     if (found.length > 1) diff('release_duplicate', 'releases', { label, key }, 'releases', '1', String(found.length));
     // a release of the registry: one of the rows with this UPC has to agree with it
     if (e && !found.some((z) => get(z, 'release_date') === get(e, 'release_date'))) diff('release_date_differs', 'releases', { label, key }, 'release_date', get(e, 'release_date'), found.map((z) => get(z, 'release_date')).join('|'));
-    if (e) for (const f of ['product_type', 'recoupable']) if (!found.some((z) => get(z, f) === get(e, f))) diff(`release_${f}_differs`, 'releases', { label, key }, f, get(e, f), found.map((z) => get(z, f)).join('|'));
+    // the ERP writes `unknown` where it holds no type: nothing to compare with
+    if (e && get(e, 'product_type') === 'unknown') typeNotKnown++;
+    if (e) for (const f of ['product_type', 'recoupable']) if (!(f === 'product_type' && get(e, f) === 'unknown') && !found.some((z) => get(z, f) === get(e, f))) diff(`release_${f}_differs`, 'releases', { label, key }, f, get(e, f), found.map((z) => get(z, f)).join('|'));
   }
   // the ERP holds no type, date or mark for a release it knows only through a pair: nothing to compare them with
   if (onlyByPair > 0) diff('release_not_in_registry', 'releases', {}, 'releases', '', String(onlyByPair));
+  if (typeNotKnown > 0) diff('release_type_not_known', 'releases', {}, 'releases', String(typeNotKnown), '');
   if (zReleasesUpcText > 0) diff('release_upc_not_code', 'releases', {}, 'releases', '', String(zReleasesUpcText));
   for (const key of zReleases.keys()) if (!wantedReleases.has(key)) diff('release_extra', 'releases', { label: key.slice(0, key.indexOf('|')), key });
   for (const key of wantedPairs) {
@@ -1115,8 +1148,11 @@ for (const key of expected.keys()) {
   for (const id of withoutNick) diff('contract_without_participant', 'contracts', { key: id });
   const zGroups = new Map<string, Row[]>();
   for (const c of Z('contracts')) push(zGroups, `${zp(get(c, 'participant_id'))}|${zl(get(c, 'label_id'))}`, c);
-  const COMPARED = { pandadoc_status: 'contract_status_differs', contract_status: 'contract_status_differs', signed_on: 'contract_date_differs', kind: 'contract_kind_differs', expires_on: null, contract_date: null };
-  const FLAGS = ['cancelled', 'archived', 'has_parent', 'supersedes'];
+  // a field whose column the zero-erp schema does not have is not compared (`schema_column_absent`)
+  const present = <T>(names: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(names).filter(([f]) => !contractFieldAbsent(f)));
+  const COMPARED = present<string | null>({ pandadoc_status: 'contract_status_differs', contract_status: 'contract_status_differs', signed_on: 'contract_date_differs', kind: 'contract_kind_differs', expires_on: null, contract_date: null });
+  const FLAGS = ['cancelled', 'archived', 'has_parent', 'supersedes'].filter((f) => !contractFieldAbsent(f));
+  const sameKind = (e: Row, z: Row) => contractFieldAbsent('kind') || get(e, 'kind') === get(z, 'kind');
   for (const key of new Set([...eGroups.keys(), ...zGroups.keys()])) {
     const where = { label: key.slice(key.indexOf('|') + 1), key };
     const eLeft = [...(eGroups.get(key) ?? [])];
@@ -1131,14 +1167,14 @@ for (const key of expected.keys()) {
         eLeft.splice(eLeft.indexOf(e), 1);
       }
     };
-    take((e, z) => get(e, 'kind') === get(z, 'kind') && get(e, 'signed_on') === get(z, 'signed_on') && get(e, 'contract_status') === get(z, 'contract_status'));
-    take((e, z) => get(e, 'kind') === get(z, 'kind') && get(e, 'signed_on') === get(z, 'signed_on'));
-    take((e, z) => get(e, 'kind') === get(z, 'kind'));
+    take((e, z) => sameKind(e, z) && get(e, 'signed_on') === get(z, 'signed_on') && get(e, 'contract_status') === get(z, 'contract_status'));
+    take((e, z) => sameKind(e, z) && get(e, 'signed_on') === get(z, 'signed_on'));
+    take((e, z) => sameKind(e, z));
     take(() => true);
     for (const [e, z] of pairs) {
       fields('contract', where, e, z, COMPARED);
       fields('contract', where, e, z, Object.fromEntries(FLAGS.map((f) => [f, null])), FLAGS);
-      fields('contract', where, e, z, { has_contract_type: 'contract_type_set' }, ['has_contract_type']);
+      if (!contractFieldAbsent('has_contract_type')) fields('contract', where, e, z, { has_contract_type: 'contract_type_set' }, ['has_contract_type']);
     }
     for (const e of eLeft) diff('contract_missing', 'contracts', where, 'kind', get(e, 'kind'), '');
     for (const z of zLeft) diff('contract_extra', 'contracts', where, 'kind', '', get(z, 'kind'));
@@ -1254,13 +1290,25 @@ else {
   const zByHash = new Map<string, Row[]>();
   for (const j of Z('import_jobs')) push(zByHash, get(j, 'file_hash'), j);
   const seen = new Set<string>();
+  // The hash of zero-erp is the one its client sent with the upload, the ERP hashes the file it stored: the same report
+  // may bear two hashes. A report of the ERP without its hash in zero-erp is looked for by label, month and row count
+  // among the loaded files whose hash the ERP does not know; a file whose hash is not a hash (`<text>`) is not a candidate.
+  const eHashes = new Set(E('import_jobs').map((j) => get(j, 'file_hash')));
+  const reportKey = (label: string, j: Row) => `${label}|${get(j, 'reporting_month')}|${get(j, 'rows_loaded')}`;
+  const zByReport = new Map<string, Row[]>();
+  for (const j of Z('import_jobs'))
+    if (get(j, 'status') === 'loaded' && get(j, 'file_hash') !== '<text>' && !eHashes.has(get(j, 'file_hash'))) push(zByReport, reportKey(zl(get(j, 'label_id')), j), j);
   for (const e of E('import_jobs')) {
     const hash = get(e, 'file_hash');
     seen.add(hash);
     const where = { label: get(e, 'label_id'), key: hash };
     const found = zByHash.get(hash);
     if (!found) {
-      diff('file_missing', 'import_jobs', where);
+      const same = get(e, 'status') === 'loaded' ? zByReport.get(reportKey(get(e, 'label_id'), e))?.shift() : undefined;
+      if (same) {
+        seen.add(get(same, 'file_hash'));
+        diff('file_hash_differs', 'import_jobs', where, 'file_hash', hash, get(same, 'file_hash'));
+      } else diff('file_missing', 'import_jobs', where);
       continue;
     }
     const z = found.find((j) => get(j, 'status') === 'loaded' && zl(get(j, 'label_id')) === get(e, 'label_id')) ?? found.find((j) => get(j, 'status') === 'loaded') ?? (found[0] as Row);
@@ -1368,6 +1416,9 @@ for (const [section, columns] of Object.entries(CENSUS)) {
 
 // ───────────────────────────── output ─────────────────────────────
 
+const schemaColumns = new Map<string, Set<string>>();
+for (const r of Z('schema')) if (isTrue(get(r, 'present'))) add(schemaColumns, get(r, 'table_name'), get(r, 'column_name'));
+
 const byClass = new Map<string, { n: number; tracks: Set<string>; facts: Set<string> }>();
 for (const d of diffs) {
   const c = byClass.get(d.cls) ?? { n: 0, tracks: new Set<string>(), facts: new Set<string>() };
@@ -1411,6 +1462,8 @@ writeFileSync(
       branch,
       ledger: { erp: totals(ledgerTotals.erp), zero: totals(ledgerTotals.zero) },
       census,
+      // the columns of the fourteen tables as the zero-erp database has them, and the optional ones it lacks
+      zeroSchema: { absentOptional: [...absentColumns].sort(byText), columns: Object.fromEntries([...schemaColumns].map(([t, names]) => [t, [...names].sort(byText)])) },
       // `exact`: the tables the export reads; `estimate`: the statistics of the catalog for the tables it does not read
       tableCounts: Object.fromEntries(Z('table_counts').filter((r) => get(r, 'counted') === 'exact').map((r) => [get(r, 'table_name'), Number(get(r, 'rows'))])),
       tableEstimates: Object.fromEntries(Z('table_counts').filter((r) => get(r, 'counted') !== 'exact' && get(r, 'rows') !== '' && get(r, 'rows') !== '0').map((r) => [get(r, 'table_name'), Number(get(r, 'rows'))])),
