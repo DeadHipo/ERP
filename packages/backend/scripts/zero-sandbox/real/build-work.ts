@@ -16,7 +16,9 @@
  * changes anything.
  *
  *   npx tsx packages/backend/scripts/zero-sandbox/real/build-work.ts [--work parity_work_2026_11_25] [--dump <file>]
- *     [--out <dir>] [--log <commands.log>]
+ *     [--out <dir>] [--log <commands.log>] [--view]
+ *
+ * `--view` (royalty screens, stage 4): `--work` must then name a viewing copy `parity_view_*`; see `build-view.ts`.
  *
  * `--dump` defaults to `ZERO_PROD_DUMP`, else `~/Downloads/zero_erp_2026-11-25.dump`. stdout holds counters only.
  */
@@ -29,12 +31,17 @@ import { createPostgres, postgresConfigFromEnv } from '../../../src/shared/postg
 import { DEFAULT_PARITY_DATABASE, withParity } from './adapter-main';
 import { logCommand } from './command-log';
 import { POSTGRES_CONTAINER as CONTAINER, inContainer, sameServer } from './container';
-import { DEFAULT_WORK_DATABASE, DUMP_SHA256, DUMP_TABLES, EXCLUDED_TABLE_DATA_COUNT, buildTargets, isExcludedTableData, restoreList } from './work-copy';
+import { DEFAULT_WORK_DATABASE, type CopyKind, DUMP_SHA256, DUMP_TABLES, EXCLUDED_TABLE_DATA_COUNT, buildTargets, isExcludedTableData, restoreList } from './work-copy';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..', '..', '..');
 const JOB_DIR = join(REPO_ROOT, 'data', 'mvp-load', 'integration-zero', '2026-11-25-g');
-const TAG = 'stage 7 build-work';
 
+function takeFlag(argv: string[], name: string): boolean {
+  const i = argv.indexOf(name);
+  if (i < 0) return false;
+  argv.splice(i, 1);
+  return true;
+}
 function takeValue(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
   if (i < 0) return undefined;
@@ -54,11 +61,14 @@ const dump = resolve(takeValue(argv, '--dump') ?? process.env.ZERO_PROD_DUMP ?? 
 const outDir = resolve(takeValue(argv, '--out') ?? join(JOB_DIR, 'accept', 'build'));
 const logArg = takeValue(argv, '--log');
 const logPath = logArg === undefined ? undefined : resolve(logArg);
+/** `--view`: the copy built is the viewing copy `parity_view_*` of the royalty screens job (`build-view.ts`). */
+const kind: CopyKind = takeFlag(argv, '--view') ? 'view' : 'work';
+const TAG = kind === 'view' ? 'stage 4 build-view' : 'stage 7 build-work';
 if (argv.length > 0) throw new Error(`Unknown arguments: ${argv.join(' ')}`);
 
 const started = performance.now();
 const elapsed = () => `${Math.round((performance.now() - started) / 1000)} s`;
-const targets = buildTargets(postgresConfigFromEnv(), work);
+const targets = buildTargets(postgresConfigFromEnv(), work, kind);
 const user = targets.work.user;
 const at = `${targets.work.host}:${targets.work.port}`;
 

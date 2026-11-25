@@ -16,7 +16,9 @@
  * `participations_load.csv`: one line per participation of the ERP with ids of both sides and the reason.
  *
  *   npx tsx packages/backend/scripts/zero-sandbox/real/load-participations.ts [--work parity_work_2026_11_25] [--apply]
- *     [--out <dir>] [--org <id>] [--erp-export <file>] [--zero-export <file>]
+ *     [--out <dir>] [--org <id>] [--erp-export <file>] [--zero-export <file>] [--view]
+ *
+ * `--view` (royalty screens, stage 4): the target is the viewing copy `parity_view_*` instead (`build-view.ts`).
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -53,6 +55,8 @@ try {
 const argv = process.argv.slice(2);
 const work = takeValue(argv, '--work') ?? DEFAULT_WORK_DATABASE;
 const apply = takeFlag(argv, '--apply');
+/** `--view`: the target is the viewing copy `parity_view_*` of the royalty screens job, not the working copy. */
+const kind = takeFlag(argv, '--view') ? 'view' : 'work';
 const outDir = resolve(takeValue(argv, '--out') ?? join(ZERO_DIR, '2026-11-25-g', 'stage4', 'load'));
 const org = takeValue(argv, '--org') ?? process.env.ERP_ORG ?? process.env.ERP_DEFAULT_ORG;
 const erpExport = resolve(takeValue(argv, '--erp-export') ?? join(REAL_DIR, 'erp_export.csv'));
@@ -60,7 +64,7 @@ const zeroExport = resolve(takeValue(argv, '--zero-export') ?? join(REAL_DIR, 'z
 if (argv.length > 0) throw new Error(`Unknown arguments: ${argv.join(' ')}`);
 if (!org) throw new Error('load-participations: no organization (--org, ERP_ORG or ERP_DEFAULT_ORG)');
 
-const targets = loaderTargets(postgresConfigFromEnv(), work);
+const targets = loaderTargets(postgresConfigFromEnv(), work, kind);
 const READ_ONLY = { options: '-c default_transaction_read_only=on', max: 2 };
 
 // ───────── the ERP: its participations, read only ─────────

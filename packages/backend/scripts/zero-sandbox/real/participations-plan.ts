@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { normalizeIsrc } from '../../../src/shared/identifiers';
 import type { PostgresConfig } from '../../../src/shared/postgres';
-import { assertWorkCopy } from './work-copy';
+import { assertCopy, type CopyKind } from './work-copy';
 
 /** `source_system` of the rows this loader owns; `source_object_id` is the id of the participation in the ERP. */
 export const SOURCE_SYSTEM = 'erp';
@@ -188,9 +188,9 @@ export function diffRows(wanted: readonly TableRow[], existing: readonly TableRo
  * (written). Throws unless the working copy passes `assertWorkCopy` (a local host, the port 5432, `parity_work_*`)
  * and the ERP is on the same local server and is another database. The refusal is tested by a unit test only.
  */
-export function loaderTargets(erp: PostgresConfig, work: string): { erp: PostgresConfig; work: PostgresConfig } {
+export function loaderTargets(erp: PostgresConfig, work: string, kind: CopyKind = 'work'): { erp: PostgresConfig; work: PostgresConfig } {
   const target = { ...erp, database: work };
-  assertWorkCopy(target);
+  assertCopy(kind, target);
   if (!['127.0.0.1', 'localhost'].includes(erp.host) || erp.port !== 5432) throw new Error('load-participations: refused, the ERP database is not on 127.0.0.1:5432');
   if (erp.database === work) throw new Error('load-participations: refused, the source database is the target itself');
   return { erp, work: target };

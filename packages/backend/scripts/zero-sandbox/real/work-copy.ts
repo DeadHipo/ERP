@@ -12,6 +12,15 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
 export const WORK_PORT = 5432;
 export const WORK_DATABASE = /^parity_work_[a-z0-9_]+$/;
 export const DEFAULT_WORK_DATABASE = 'parity_work_2026_11_25';
+/**
+ * The VIEWING copy of the royalty screens job (spec_экраны_royalty §5.1): built like the working copy, written by the
+ * local stand of zero-erp. A script touches it only when it is asked for by name (`--view`).
+ */
+export const VIEW_DATABASE = /^parity_view_[a-z0-9_]+$/;
+export const DEFAULT_VIEW_DATABASE = 'parity_view_2026_11_25';
+/** The empty local database the stand points the DIST / DOCS / SCOUTS clients of zero-erp at. */
+export const AUX_DATABASE = 'royalty_local_aux';
+export type CopyKind = 'work' | 'view';
 /** The HTTP port of the local ClickHouse container of the ERP stack. */
 export const LOCAL_CLICKHOUSE_PORT = '8123';
 
@@ -21,6 +30,16 @@ export function assertWorkCopy(config: Pick<PostgresConfig, 'host' | 'port' | 'd
   if (config.port !== WORK_PORT) throw new Error(`zero-real: refused, the port ${config.port} is not ${WORK_PORT} (another local port may be a tunnel to another server)`);
   if (!WORK_DATABASE.test(config.database)) throw new Error(`zero-real: refused, the database "${config.database}" is not a parity_work_* copy`);
 }
+
+/** The viewing copy in PostgreSQL: a local host, the port 5432, a database `parity_view_*`. */
+export function assertViewCopy(config: Pick<PostgresConfig, 'host' | 'port' | 'database'>): void {
+  if (!LOCAL_HOSTS.has(config.host)) throw new Error(`zero-real: refused, the host "${config.host}" is not local`);
+  if (config.port !== WORK_PORT) throw new Error(`zero-real: refused, the port ${config.port} is not ${WORK_PORT} (another local port may be a tunnel to another server)`);
+  if (!VIEW_DATABASE.test(config.database)) throw new Error(`zero-real: refused, the database "${config.database}" is not a parity_view_* copy`);
+}
+
+/** The guard of a copy by its kind: the working copy by default, the viewing copy only when asked for. */
+export const assertCopy = (kind: CopyKind, config: Pick<PostgresConfig, 'host' | 'port' | 'database'>): void => (kind === 'view' ? assertViewCopy(config) : assertWorkCopy(config));
 
 /** The ClickHouse database a script of this folder may write: the local server, a database `parity_work_*`. */
 export function assertWorkClickHouse(target: { url: string; database: string }): void {
@@ -80,8 +99,8 @@ export function restoreList(toc: string): { list: string; tables: string[]; excl
  * local server the two statements are sent through. The pristine copy `parity_2026_11_25` is not a `parity_work_*`
  * name and is refused like every other database.
  */
-export function buildTargets(env: Pick<PostgresConfig, 'host' | 'port' | 'user' | 'password'>, work: string): { work: PostgresConfig; maintenance: PostgresConfig } {
+export function buildTargets(env: Pick<PostgresConfig, 'host' | 'port' | 'user' | 'password'>, work: string, kind: CopyKind = 'work'): { work: PostgresConfig; maintenance: PostgresConfig } {
   const target = { host: env.host, port: env.port, user: env.user, password: env.password, database: work };
-  assertWorkCopy(target);
+  assertCopy(kind, target);
   return { work: target, maintenance: { ...target, database: 'postgres' } };
 }
