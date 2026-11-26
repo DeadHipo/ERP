@@ -67,6 +67,7 @@ import { pairMap } from './pairs';
 import { PARTS, REFERENCE_HEADER, comparePositions } from './positions-compare';
 import { contextOf, planAds, planAnswers, planHolds, planOperations, planPayees, type Row } from './settlements-plan';
 import { readCopyCatalog, readErpSettlements } from './settlements-source';
+import { promoInputs } from './promo-inputs';
 
 function takeValue(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -94,6 +95,8 @@ const moduleSpace = takeValue(argv, '--module-space') ?? 'module';
 const thresholdCents = Number(takeValue(argv, '--threshold-cents') ?? '5000');
 const withControl = !takeFlag(argv, '--no-control');
 const withAccruals = takeFlag(argv, '--accruals');
+/** `--promo` (spec_реклама_по_isrc): the advertising rows are those of the copy after `load-promo-ads.ts`, through the same plan. */
+const withPromo = takeFlag(argv, '--promo');
 const erpPositionsArg = takeValue(argv, '--erp-positions');
 const logArg = takeValue(argv, '--log');
 const logPath = logArg === undefined ? undefined : resolve(logArg);
@@ -240,6 +243,21 @@ try {
     answers: planAnswers(erpSettlements.answers, ctx),
     ads: planAds(erpSettlements.ads, ctx),
   };
+  if (withPromo) {
+    // the promo rows of the marketing export replace the ERP rows of their months, exactly as the loader writes them
+    const promo = await promoInputs({
+      erpRows: async (sql, params) => (await stack.pool.query(sql, params)).rows as never,
+      org: stack.orgId,
+      erpAdRows: plans.ads.rows,
+      isTrack: ctx.isTrack,
+      history,
+      labels: main.labels,
+      onClickHouse: (url, database) => logCommand(logPath, TAG, `clickhouse ${url}/${database}: SELECT of the label string per ISRC over the loaded files`, `${url}/${database}`),
+    });
+    const replaced = new Set(promo.plan.replaced);
+    plans.ads = { rows: [...plans.ads.rows.filter((r) => !replaced.has(r.id)), ...promo.plan.rows], outcomes: plans.ads.outcomes };
+    console.log(`promo rows of the marketing export: ${promo.plan.rows.length} (ISRC ${promo.plan.rows.filter((r) => r.isrc !== null).length}), ERP rows replaced ${replaced.size}`);
+  }
   const text = (r: Row, column: string): string => {
     const v = r[column];
     if (v === null || v === undefined) throw new Error(`positions-reference: a row of the plan has no ${column}`);

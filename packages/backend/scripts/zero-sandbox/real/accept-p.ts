@@ -95,6 +95,8 @@ const zeroRoot = resolve(takeValue(argv, '--zero') ?? join(REPO_ROOT, '..', 'zer
 const TAG = takeValue(argv, '--tag') ?? 'stage 6 accept-p';
 const withSensitivity = takeFlag(argv, '--sensitivity');
 const keepWork = takeFlag(argv, '--keep-work');
+/** `--promo` (spec_реклама_по_isrc): the copy gets the promo rows of the marketing export, the reference the same rows. */
+const withPromo = takeFlag(argv, '--promo');
 const allowDirty = takeFlag(argv, '--allow-dirty');
 const erpExport = resolve(takeValue(argv, '--erp-export') ?? join(REAL_DIR, 'erp_export.csv'));
 const zeroExport = resolve(takeValue(argv, '--zero-export') ?? join(REAL_DIR, 'zero_export.csv'));
@@ -163,7 +165,7 @@ interface GSummary {
   steps: Record<string, { ok: boolean } & Record<string, Json>>;
 }
 const gDir = join(outDir, 'option-g');
-const gRun = await erpScript('A-option-g', 'real/accept-g.ts', ['--work', work, '--out', gDir, '--log', logPath, '--tag', TAG, '--zero', zeroRoot, ...(keepWork ? ['--keep-work'] : []), ...(allowDirty ? ['--allow-dirty'] : [])], `${at}/${work} (DROP, CREATE, pg_restore, the migrations of the branch, the loads) + ${at}/erp, ${at}/parity_2026_11_25, clickhouse believe (read only)`);
+const gRun = await erpScript('A-option-g', 'real/accept-g.ts', ['--work', work, '--out', gDir, '--log', logPath, '--tag', TAG, '--zero', zeroRoot, ...(withPromo ? ['--promo'] : []), ...(keepWork ? ['--keep-work'] : []), ...(allowDirty ? ['--allow-dirty'] : [])], `${at}/${work} (DROP, CREATE, pg_restore, the migrations of the branch, the loads) + ${at}/erp, ${at}/parity_2026_11_25, clickhouse believe (read only)`);
 const g = await json<GSummary>(join(gDir, 'summary.json'));
 const gOk = step(
   'A option Г from scratch',
@@ -222,7 +224,7 @@ const referenceDir = join(outDir, 'reference');
 const erpDir = join(outDir, 'erp');
 let reference: ReferenceSummary | null = null;
 if (first?.summary) {
-  const ran = await erpScript('C-reference', 'real/positions-reference.ts', ['--out', referenceDir, '--module', first.dir, '--accruals', '--erp-positions', erpDir, '--log', logPath, '--tag', TAG], `${at}/erp + ${at}/parity_2026_11_25 + clickhouse believe  [read only]`);
+  const ran = await erpScript('C-reference', 'real/positions-reference.ts', ['--out', referenceDir, '--module', first.dir, '--accruals', '--erp-positions', erpDir, '--log', logPath, '--tag', TAG, ...(withPromo ? ['--promo'] : [])], `${at}/erp + ${at}/parity_2026_11_25 + clickhouse believe  [read only]`);
   reference = ran.code === 0 || ran.code === 1 ? await json<ReferenceSummary>(join(referenceDir, 'reference_summary.json')) : null;
   // the labels of the reference in the order of the module's file: «label 1» is the same label in every step
   const order = new Map(first.summary.labels.map((l, i) => [l.labelId, i]));
@@ -341,7 +343,7 @@ interface WriteCheck {
 /** The copy rebuilt and loaded (steps 1–3 of `accept-g.ts`), then the driver again: its file must be the first one. */
 async function rebuildAndDump(name: string, why: string): Promise<boolean> {
   const dir = join(outDir, `rebuild-${name}`);
-  const built = await erpScript(`J-rebuild-${name}`, 'real/accept-g.ts', ['--build-only', '--work', work, '--out', dir, '--log', logPath, '--tag', TAG, '--zero', zeroRoot, ...(allowDirty ? ['--allow-dirty'] : [])], `${at}/${work} (DROP, CREATE, pg_restore, the migrations of the branch, the loads) + ${at}/erp, ${at}/parity_2026_11_25 (read only)`);
+  const built = await erpScript(`J-rebuild-${name}`, 'real/accept-g.ts', ['--build-only', '--work', work, '--out', dir, '--log', logPath, '--tag', TAG, '--zero', zeroRoot, ...(withPromo ? ['--promo'] : []), ...(allowDirty ? ['--allow-dirty'] : [])], `${at}/${work} (DROP, CREATE, pg_restore, the migrations of the branch, the loads) + ${at}/erp, ${at}/parity_2026_11_25 (read only)`);
   const s = await json<GSummary>(join(dir, 'summary.json'));
   const again = built.code === 0 ? await dumpPositions(`positions-${name}`, 'module') : null;
   const c = again ? await compareRun(`positions-${name}`, again.dir, 'module') : null;
@@ -397,14 +399,21 @@ if (withSensitivity) {
     try {
       const where = (await writer.pool.query<{ db: string }>('SELECT current_database() AS db')).rows[0]?.db;
       if (where !== work) throw new Error('accept-p: refused, connected to another database');
-      logCommand(logPath, TAG, `pg ${workTarget.user}@${at}/${work}: UPDATE royalty_operations SET amount_cents = amount_cents + 100 (one dollar, the sign of the row kept) of ONE loaded payout (the sensitivity change)  [WRITE]`, `${at}/${work}`);
-      changed = (await writer.pool.query(`UPDATE royalty_operations SET amount_cents = amount_cents + 100 * sign(amount_cents) WHERE id = (SELECT id FROM royalty_operations WHERE kind = 'payout' AND area = 'master' AND deactivated_at IS NULL AND source_system = 'erp' ORDER BY id LIMIT 1)`)).rowCount ?? 0;
+      if (withPromo) {
+        // spec_реклама_по_isrc §7.4: one promo row changes by one dollar — a remainder row of a pseudonym charged in full,
+        // which the core always puts on that pseudonym (an ISRC row may find no split and stay the label's)
+        logCommand(logPath, TAG, `pg ${workTarget.user}@${at}/${work}: UPDATE royalty_ad_expenses SET amount_cents = amount_cents + 100 of ONE promo remainder row (the sensitivity change)  [WRITE]`, `${at}/${work}`);
+        changed = (await writer.pool.query(`UPDATE royalty_ad_expenses SET amount_cents = amount_cents + 100 WHERE id = (SELECT id FROM royalty_ad_expenses WHERE source_system = 'promo' AND isrc IS NULL AND participant_id IS NOT NULL AND recovery_percent = 100 AND deactivated_at IS NULL ORDER BY amount_cents DESC, id LIMIT 1)`)).rowCount ?? 0;
+      } else {
+        logCommand(logPath, TAG, `pg ${workTarget.user}@${at}/${work}: UPDATE royalty_operations SET amount_cents = amount_cents + 100 (one dollar, the sign of the row kept) of ONE loaded payout (the sensitivity change)  [WRITE]`, `${at}/${work}`);
+        changed = (await writer.pool.query(`UPDATE royalty_operations SET amount_cents = amount_cents + 100 * sign(amount_cents) WHERE id = (SELECT id FROM royalty_operations WHERE kind = 'payout' AND area = 'master' AND deactivated_at IS NULL AND source_system = 'erp' ORDER BY id LIMIT 1)`)).rowCount ?? 0;
+      }
     } finally {
       await writer.close();
     }
     if (changed !== 1) step('sensitivity change', false, { rowsUpdated: changed }, 'no operation was changed');
     else {
-      step('sensitivity change', true, { rowsUpdated: changed }, 'the amount of one loaded payout changed by one dollar in the working copy');
+      step('sensitivity change', true, { rowsUpdated: changed }, withPromo ? 'the amount of one promo remainder row changed by one dollar in the working copy' : 'the amount of one loaded payout changed by one dollar in the working copy');
       const run = await dumpPositions('positions-changed', 'module');
       const c = await compareRun('positions-changed', run.dir, 'module');
       const fails = !!c && !c.passes;
@@ -436,6 +445,7 @@ await writeFile(
       work,
       zeroErp: { branch, head, uncommittedFiles: dirty === '' ? 0 : dirty.split('\n').length },
       startedFromTheDump: !keepWork,
+      promoRowsOfTheMarketingExport: withPromo,
       sensitivityRun: withSensitivity,
       steps,
       forInformationOnly: information,

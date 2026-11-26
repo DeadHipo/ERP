@@ -4,7 +4,9 @@
  * history of the copy to:
  *  - the rows of `royalty_ad_expenses` with `source_system = 'promo'`: one per label × ISRC × month of the video
  *    (the sum of its videos), recovery 100 %, scope `any`, no participant — the engine allocates it by the split of
- *    the month, as every ISRC expense;
+ *    the month, as every ISRC expense. A track of a sublabel (its Believe label string is not the tenant's own, owner
+ *    2026-11-26, variant 3 of `a_analysis.md`) gets recovery 0 %: the track and the allocation are kept, the label
+ *    bears the whole expense;
  *  - the rows of the ERP that these replace: every planned ERP row whose month of spending (`spendMonth` of the Main
  *    mapping) lies in the replaced window; the loader deactivates them, the reference leaves them out;
  *  - the remainder of a pseudonym: per participant × label × month of spending, what the ERP charged (the replaced
@@ -23,10 +25,10 @@ import type { PromoRow } from './promo-source';
 import type { Row } from './settlements-plan';
 
 export const PROMO_SOURCE_SYSTEM = 'promo';
-export const PROMO_REASONS = ['isrc_track', 'isrc_not_track', 'no_isrc', 'duplicate', 'no_rate', 'not_usd', 'no_date', 'outside_window', 'other_tenant'] as const;
+export const PROMO_REASONS = ['isrc_track', 'isrc_not_track', 'isrc_sublabel', 'no_isrc', 'duplicate', 'no_rate', 'bad_rate', 'not_usd', 'no_date', 'outside_window', 'other_tenant'] as const;
 export type PromoReason = (typeof PROMO_REASONS)[number];
 /** The reasons whose money becomes a row with an ISRC. */
-export const PROMO_LOADED: readonly PromoReason[] = ['isrc_track', 'isrc_not_track'];
+export const PROMO_LOADED: readonly PromoReason[] = ['isrc_track', 'isrc_not_track', 'isrc_sublabel'];
 export const REPLACED_REASON = 'replaced by the promo rows of the marketing export (spec_реклама_по_isrc)';
 
 export interface PromoOptions {
@@ -40,8 +42,10 @@ export interface PromoOptions {
   /** `YYYY-MM`: the months of videos that are loaded, both included (the replaced window plus the partial months). */
   loadFrom: string;
   loadTo: string;
+  /** The Believe label string that is the tenant's own; an ISRC whose string is another one is a sublabel's. */
+  ownLabelString: string;
 }
-export const DEFAULT_PROMO_OPTIONS: Omit<PromoOptions, 'tenantLabelId'> = { tenant: '0to8', replaceFrom: '2025-12', replaceTo: '2026-10', loadFrom: '2025-12', loadTo: '2026-11' };
+export const DEFAULT_PROMO_OPTIONS: Omit<PromoOptions, 'tenantLabelId'> = { tenant: '0to8', replaceFrom: '2025-12', replaceTo: '2026-10', loadFrom: '2025-12', loadTo: '2026-11', ownLabelString: '0to8' };
 
 export interface PromoOutcome {
   id: string;
@@ -58,7 +62,7 @@ export interface Remainder {
   erpCents: bigint;
   /** … of them with recovery 0 % (the Main flag). */
   erpCentsNotRecovered: bigint;
-  /** What the ISRC rows allocate to the participant that month, dollars at 12 decimals. */
+  /** What the ISRC rows charge the participant that month (the recovered parts), dollars at 12 decimals. */
   fromIsrc: Decimal;
   /** erpCents − fromIsrc, whole cents half up; may be negative. */
   remainderCents: bigint;
@@ -107,25 +111,33 @@ export function planPromo(
   erpRows: readonly Row[],
   spendMonthOf: (erpRecordId: string) => string | undefined,
   isTrack: (labelId: string, isrc: string) => boolean,
+  labelStringOf: (isrc: string) => string | undefined,
   history: History,
   opts: PromoOptions,
 ): PromoPlan {
   const outcomes: PromoOutcome[] = [];
-  const groups = new Map<string, { isrc: string; month: string; cents: bigint }>();
+  const groups = new Map<string, { isrc: string; month: string; cents: bigint; sublabel: boolean }>();
+  const own = opts.ownLabelString.trim().toLowerCase();
+  const isSublabel = (isrc: string) => {
+    const s = labelStringOf(isrc);
+    return s !== undefined && s.trim().toLowerCase() !== own;
+  };
   for (const p of promo) {
     const cents = p.rateCents ?? 0n;
     const done = (reason: PromoReason) => outcomes.push({ id: p.id, reason, cents, month: p.month, isrc: p.isrc });
     if (p.tenant !== opts.tenant) done('other_tenant');
     else if (p.duplicate) done('duplicate');
+    else if (p.rateUnreadable) done('bad_rate');
     else if (p.rateCents === null || p.rateCents <= 0n) done('no_rate');
     else if (p.currency !== 'USD') done('not_usd');
     else if (p.month === null) done('no_date');
     else if (p.month < opts.loadFrom || p.month > opts.loadTo) done('outside_window');
     else if (p.isrc === '') done('no_isrc');
     else {
-      done(isTrack(opts.tenantLabelId, p.isrc) ? 'isrc_track' : 'isrc_not_track');
+      const sublabel = isSublabel(p.isrc);
+      done(sublabel ? 'isrc_sublabel' : isTrack(opts.tenantLabelId, p.isrc) ? 'isrc_track' : 'isrc_not_track');
       const key = `${p.isrc}|${p.month}`;
-      const g = groups.get(key) ?? { isrc: p.isrc, month: p.month, cents: 0n };
+      const g = groups.get(key) ?? { isrc: p.isrc, month: p.month, cents: 0n, sublabel };
       g.cents += cents;
       groups.set(key, g);
     }
@@ -135,7 +147,7 @@ export function planPromo(
   const rows: Row[] = [];
   const isrcRows = [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   for (const [key, g] of isrcRows) {
-    rows.push({ id: promoRowId(opts.tenantLabelId, `isrc|${key}`), label_id: opts.tenantLabelId, isrc: g.isrc, month: `${g.month}-01`, amount_cents: g.cents.toString(), recovery_percent: pct6('100'), scope: 'any', participant_id: null, source_object_id: `isrc:${key}` });
+    rows.push({ id: promoRowId(opts.tenantLabelId, `isrc|${key}`), label_id: opts.tenantLabelId, isrc: g.isrc, month: `${g.month}-01`, amount_cents: g.cents.toString(), recovery_percent: pct6(g.sublabel ? '0' : '100'), scope: 'any', participant_id: null, source_object_id: `isrc:${key}` });
   }
 
   // what the ISRC rows allocate per participant × month, by the core's own function
@@ -155,11 +167,11 @@ export function planPromo(
   const allocation: Record<string, number> = {};
   const fromIsrc = new Map<string, Decimal>();
   for (const [, g] of isrcRows) {
-    const r = allocateAd({ id: '', isrc: g.isrc, month: g.month, amountCents: Number(g.cents), recoveryPercent: '100', scope: 'any', artistId: null, externalRef: null, source: PROMO_SOURCE_SYSTEM, migration: false, comment: '', createdAt: '', active: true, deactivatedReason: null, labelId: opts.tenantLabelId, bearerSublabelId: null }, adCtx);
+    const r = allocateAd({ id: '', isrc: g.isrc, month: g.month, amountCents: Number(g.cents), recoveryPercent: g.sublabel ? '0' : '100', scope: 'any', artistId: null, externalRef: null, source: PROMO_SOURCE_SYSTEM, migration: false, comment: '', createdAt: '', active: true, deactivatedReason: null, labelId: opts.tenantLabelId, bearerSublabelId: null }, adCtx);
     allocation[r.status] = (allocation[r.status] ?? 0) + 1;
     for (const part of r.parts) {
       const k = `${part.artistId}|${opts.tenantLabelId}|${g.month}`;
-      fromIsrc.set(k, (fromIsrc.get(k) ?? new Decimal(0)).add(part.amount));
+      fromIsrc.set(k, (fromIsrc.get(k) ?? new Decimal(0)).add(part.recovered));
     }
   }
 
@@ -167,6 +179,8 @@ export function planPromo(
   const replaced: string[] = [];
   const charged = new Map<string, { all: bigint; notRecovered: bigint }>();
   for (const r of erpRows) {
+    // only the tenant's book is replaced: the export holds the videos of that tenant alone
+    if (r.label_id !== opts.tenantLabelId) continue;
     const month = spendMonthOf(r.source_object_id as string);
     if (month === undefined || month < opts.replaceFrom || month > opts.replaceTo) continue;
     replaced.push(r.id);

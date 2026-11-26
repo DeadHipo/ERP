@@ -101,6 +101,8 @@ const withSensitivity = takeFlag(argv, '--sensitivity');
 const withModuleCheck = takeFlag(argv, '--module-check');
 const allowDirty = takeFlag(argv, '--allow-dirty');
 const buildOnly = takeFlag(argv, '--build-only');
+/** `--promo` (spec_реклама_по_isrc): after the ERP records, the promo rows of the marketing export (`load-promo-ads.ts`). */
+const withPromo = takeFlag(argv, '--promo');
 const TAG = takeValue(argv, '--tag') ?? 'stage 7 accept';
 const erpExport = resolve(takeValue(argv, '--erp-export') ?? join(REAL_DIR, 'erp_export.csv'));
 const zeroExport = resolve(takeValue(argv, '--zero-export') ?? join(REAL_DIR, 'zero_export.csv'));
@@ -251,6 +253,20 @@ async function buildWorkCopy(prefix: string): Promise<boolean> {
     settled.code === 0 && !!st && tablesAfter.length === 5 && tablesAfter.every((a) => a.secondRun.insert + a.secondRun.update + a.secondRun.remove === 0) && (st.operations.outcomes.loaded ?? 0) > 0,
     { exitCode: settled.code, operations: st?.operations.outcomes ?? null, holds: st?.holds.outcomes ?? null, payees: st?.payees.outcomes ?? null, answers: st?.answers.outcomes ?? null, ads: st?.ads.outcomes ?? null, rows: st?.after ? Object.fromEntries(Object.entries(st.after).map(([k, v]) => [k, v.rows])) : null },
     st ? `operations ${JSON.stringify(st.operations.outcomes)}; holds ${st.holds.outcomes.loaded} of ${st.holds.read}; payees ${st.payees.outcomes.loaded} of ${st.payees.read}; answers ${st.answers.outcomes.loaded} of ${st.answers.read}; ad records ${JSON.stringify(st.ads.outcomes)}; the five tables equal the plan` : `load-settlements.ts exit ${settled.code}`,
+  ) && ok;
+  if (!ok || !withPromo) return ok;
+
+  // 3c. the promo rows of the marketing export (spec_реклама_по_isrc): ISRC rows, remainders, the replaced ERP rows
+  const promoDir = join(outDir, `${prefix}load-promo`);
+  const promoRun = await erpScript(`${prefix}3c-load-promo`, 'real/load-promo-ads.ts', ['--work', work, '--apply', '--out', promoDir, '--lists', join(promoDir, 'lists'), '--log', logPath, '--tag', TAG], `${at}/erp (read only) + ${at}/parity_2026_11_25 (read only) + clickhouse believe (read only) + ${at}/${work} (WRITE: royalty_ad_expenses)`);
+  const promoPath = join(promoDir, 'promo_load_summary.json');
+  const pr = promoRun.code === 0 && existsSync(promoPath) ? (JSON.parse(await readFile(promoPath, 'utf8')) as { promo: { outcomes: Record<string, number>; usdTotal: string; usdLoaded: string; isrcRows: number }; erp: { replaced: number }; remainders: { rows: number; usdRows: string }; after: { promoRows: number; erpDeactivated: number; secondRun: { insert: number; update: number; remove: number } } | null }) : null;
+  const again = pr?.after?.secondRun;
+  ok = step(
+    `${prefix}3c promo rows of the marketing export`,
+    promoRun.code === 0 && !!pr && !!again && again.insert + again.update + again.remove === 0 && pr.after?.erpDeactivated === pr.erp.replaced && pr.after?.promoRows === pr.promo.isrcRows + pr.remainders.rows,
+    { exitCode: promoRun.code, outcomes: pr?.promo.outcomes ?? null, usdTotal: pr?.promo.usdTotal ?? null, usdIntoIsrcRows: pr?.promo.usdLoaded ?? null, isrcRows: pr?.promo.isrcRows ?? null, remainderRows: pr?.remainders.rows ?? null, replacedErpRows: pr?.erp.replaced ?? null },
+    pr ? `ISRC rows ${pr.promo.isrcRows} for ${pr.promo.usdLoaded} of ${pr.promo.usdTotal}; remainder rows ${pr.remainders.rows} for ${pr.remainders.usdRows}; ERP rows replaced ${pr.erp.replaced}; the table equals the plan` : `load-promo-ads.ts exit ${promoRun.code}`,
   ) && ok;
   return ok;
 }

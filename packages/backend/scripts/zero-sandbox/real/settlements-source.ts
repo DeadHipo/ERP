@@ -66,6 +66,26 @@ export async function readErpAdRefs(q: Rows, org: string): Promise<Map<string, s
   return new Map(rows.map((r) => [r.id, r.external_ref]));
 }
 
+/** The ids of the loaded Believe files of one organization of the ERP (`public.source_files`). */
+export async function readLoadedFileIds(q: Rows, org: string): Promise<string[]> {
+  return (await q<{ id: string }>("SELECT id::text AS id FROM public.source_files WHERE org_id = $1 AND status = 'loaded' ORDER BY id", [org])).map((r) => r.id);
+}
+
+/**
+ * The Believe label string of every ISRC over the given loaded files: the string with the largest net over all time
+ * (a tie: the first by name). `ch` is a SELECT of the caller's ClickHouse client on the ERP's `believe` database.
+ */
+export async function readIsrcLabelStrings(ch: <T>(query: string, params: Record<string, unknown>) => Promise<T[]>, fileIds: readonly string[]): Promise<Map<string, string>> {
+  if (fileIds.length === 0) return new Map();
+  const rows = await ch<{ isrc: string; label: string }>(
+    `SELECT isrc, argMin(label_name, (-net, label_name)) AS label
+       FROM (SELECT isrc, label_name, sum(net_revenue) AS net FROM rows WHERE file_id IN ({ids:Array(UUID)}) AND isrc != '' GROUP BY isrc, label_name)
+      GROUP BY isrc`,
+    { ids: fileIds },
+  );
+  return new Map(rows.map((r) => [r.isrc, r.label]));
+}
+
 /** What the plan needs of a copy of zero-erp: labels, tracks, participants. */
 export async function readCopyCatalog(q: Rows): Promise<Catalog> {
   return {

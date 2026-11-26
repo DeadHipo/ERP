@@ -25,6 +25,8 @@ export interface PromoRow {
   id: string;
   /** Whole cents of the rate, or null when the rate is empty or not a number. */
   rateCents: bigint | null;
+  /** The rate is not empty but cannot be read (another format): its own outcome, never silently zero. */
+  rateUnreadable: boolean;
   currency: string;
   /** `YYYY-MM` of the promo date, or null. */
   month: string | null;
@@ -95,6 +97,7 @@ export function promoOf(r: Cells): PromoRow {
   return {
     id: (r.ID ?? '').trim(),
     rateCents: centsOfPoint(r.Rate ?? ''),
+    rateUnreadable: (r.Rate ?? '').trim() !== '' && centsOfPoint(r.Rate ?? '') === null,
     currency: (r.Currency ?? '').trim(),
     month: monthOfDay(r['Promo date'] ?? ''),
     isrc: normalizeIsrc(r.ISRC ?? ''),

@@ -21,28 +21,22 @@
  *     [--apply] [--promo <csv>] [--payments <csv>] [--mapping <json>] [--out <dir>] [--lists <dir>]
  *     [--log <commands.log>] [--tag <tag>] [--org <id>] [--erp-export <file>] [--zero-export <file>]
  */
-import { createHash } from 'node:crypto';
-import { createReadStream, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { Decimal } from '../../../src/shared/money';
 import { createPostgres, postgresConfigFromEnv } from '../../../src/shared/postgres';
 import { DEFAULT_OPTIONS, historyOf, readMainRows, withParity } from './adapter-main';
 import { logCommand } from './command-log';
 import { pairMap } from './pairs';
-import { DEFAULT_PROMO_OPTIONS, PROMO_LOADED, PROMO_REASONS, PROMO_SOURCE_SYSTEM, REPLACED_REASON, centsByReason, planPromo, spendMonths } from './promo-plan';
-import { readPayments, readPromo } from './promo-source';
+import { ADS_MAPPING, PAYMENT_EXPORT, PROMO_EXPORT, PROMO_JOB_DIR, assertFrozen, promoInputs } from './promo-inputs';
+import { DEFAULT_PROMO_OPTIONS, PROMO_LOADED, PROMO_REASONS, PROMO_SOURCE_SYSTEM, REPLACED_REASON, centsByReason } from './promo-plan';
+import { readPayments } from './promo-source';
 import { SOURCE_SYSTEM, TABLES, contextOf, diffRows, insertSql, planAds, readSql, settlementTargets, storedRow, updateSql, usd, type Column, type Row } from './settlements-plan';
-import { readCopyCatalog, readErpAdRefs, readErpSettlements } from './settlements-source';
+import { readCopyCatalog, readErpSettlements } from './settlements-source';
 import { DEFAULT_VIEW_DATABASE, DEFAULT_WORK_DATABASE } from './work-copy';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..', '..', '..');
-const ZERO_DIR = join(REPO_ROOT, 'data', 'mvp-load', 'integration-zero');
-const REAL_DIR = join(ZERO_DIR, '2026-11-25-real');
-export const PROMO_JOB_DIR = join(ZERO_DIR, '2026-11-26-a');
-export const PROMO_EXPORT = join(PROMO_JOB_DIR, 'input', 'marketing-promo-expenses.csv');
-export const PAYMENT_EXPORT = join(PROMO_JOB_DIR, 'input', 'marketing-payment-operations.csv');
-export const ADS_MAPPING = join(REPO_ROOT, 'data', 'mvp-load', 'ads', 'main_ads_mapping.json');
+const REAL_DIR = join(REPO_ROOT, 'data', 'mvp-load', 'integration-zero', '2026-11-25-real');
 
 function takeValue(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -58,17 +52,6 @@ function takeFlag(argv: string[], name: string): boolean {
   return true;
 }
 const csv = (rows: (string | number | null)[][]) => rows.map((r) => r.map((c) => (/[;"\n]/.test(String(c ?? '')) ? `"${String(c ?? '').replaceAll('"', '""')}"` : String(c ?? ''))).join(';')).join('\n') + '\n';
-
-/** The sha256 of a frozen export must be the one written beside it in `SHA256SUMS`. */
-async function assertFrozen(path: string): Promise<string> {
-  const sums = readFileSync(join(dirname(path), 'SHA256SUMS'), 'utf8');
-  const want = sums.split('\n').map((l) => l.trim().split(/\s+/)).find((p) => p[1] && basename(p[1]) === basename(path))?.[0];
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
-  const got = hash.digest('hex');
-  if (!want || want !== got) throw new Error(`load-promo-ads: ${basename(path)} is not the frozen export (SHA256SUMS)`);
-  return got;
-}
 
 try {
   process.loadEnvFile(join(REPO_ROOT, '.env')); // the ERP's own .env; does not override variables already set
@@ -95,44 +78,17 @@ if (argv.length > 0) throw new Error(`Unknown arguments: ${argv.join(' ')}`);
 if (!org) throw new Error('load-promo-ads: no organization (--org, ERP_ORG or ERP_DEFAULT_ORG)');
 for (const dir of [outDir, listsDir]) if (!relative(REPO_ROOT, dir).startsWith('data/') && !relative(REPO_ROOT, dir).startsWith('..')) throw new Error('load-promo-ads: --out and --lists must be outside the tracked tree (under data/ or outside the repository)');
 
-const promoSha = await assertFrozen(promoPath);
 const paymentsSha = paymentsPath === null ? null : await assertFrozen(paymentsPath);
-const promo = await readPromo(promoPath);
 const payments = paymentsPath === null ? [] : await readPayments(paymentsPath);
-const mapping = JSON.parse(readFileSync(mappingPath, 'utf8')) as { records: { source: string; row: number; spendMonth: string | null; charged: string; gross: string }[] };
 
 const targets = settlementTargets(postgresConfigFromEnv(), work, kind);
 const READ_ONLY = { options: '-c default_transaction_read_only=on', max: 2 };
 const at = `${targets.copy.host}:${targets.copy.port}`;
 
-// ───────── the ERP: its ad records and their references, read only ─────────
-const erpDb = createPostgres({ ...targets.erp, ...READ_ONLY });
-let erp: Awaited<ReturnType<typeof readErpSettlements>>;
-let refs: Map<string, string | null>;
-try {
-  logCommand(logPath, TAG, `pg ${targets.erp.user}@${at}/${targets.erp.database}: SELECT of ads.expenses (with external_ref), owners.artists  [read only session]`, `${at}/${targets.erp.database}`);
-  const session = await erpDb.pool.query<{ ro: string }>("SELECT current_setting('default_transaction_read_only') AS ro");
-  if (session.rows[0]?.ro !== 'on') throw new Error('load-promo-ads: refused, the ERP session is not read only');
-  const client = await erpDb.pool.connect();
-  try {
-    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const q = (sql: string, params?: unknown[]) => client.query(sql, params).then((r) => r.rows as never);
-    erp = await readErpSettlements(q, org);
-    refs = await readErpAdRefs(q, org);
-  } finally {
-    await client.query('ROLLBACK').catch(() => undefined);
-    client.release();
-  }
-} finally {
-  await erpDb.close();
-}
-
 // ───────── the pristine copy: the split history and the names of the labels ─────────
 logCommand(logPath, TAG, `pg ${targets.erp.user}@${at}/parity_2026_11_25: the rows of adapter-main.ts  [READ ONLY transaction, rolled back]`, `${at}/parity_2026_11_25`);
 const main = await withParity(readMainRows);
 const history = historyOf(main, DEFAULT_OPTIONS);
-const tenantLabel = main.labels.find((l) => l.name === DEFAULT_PROMO_OPTIONS.tenant);
-if (!tenantLabel) throw new Error('load-promo-ads: the copy has no label of the tenant');
 
 // ───────── the target copy: its catalog and the rows of the ads table ─────────
 const pairs = pairMap(erpExport, zeroExport);
@@ -159,11 +115,31 @@ try {
   await copy.close();
 }
 
-// ───────── the plan ─────────
-const ctx = contextOf(catalog, pairs, erp.artists);
-const erpPlan = planAds(erp.ads, ctx);
-const spend = spendMonths(mapping, refs);
-const plan = planPromo(promo, erpPlan.rows, (id) => spend.get(id), ctx.isTrack, history, { ...DEFAULT_PROMO_OPTIONS, tenantLabelId: tenantLabel.id });
+// ───────── the ERP (read only) and the plan: the ERP ad rows as the loader plans them, then the promo plan ─────────
+const erpDb = createPostgres({ ...targets.erp, ...READ_ONLY });
+let erp: Awaited<ReturnType<typeof readErpSettlements>>;
+let inputs: Awaited<ReturnType<typeof promoInputs>>;
+let erpPlan: ReturnType<typeof planAds>;
+try {
+  logCommand(logPath, TAG, `pg ${targets.erp.user}@${at}/${targets.erp.database}: SELECT of ads.expenses (with external_ref), owners.artists, the loaded source_files  [read only session]`, `${at}/${targets.erp.database}`);
+  const session = await erpDb.pool.query<{ ro: string }>("SELECT current_setting('default_transaction_read_only') AS ro");
+  if (session.rows[0]?.ro !== 'on') throw new Error('load-promo-ads: refused, the ERP session is not read only');
+  const client = await erpDb.pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const q = (sql: string, params?: unknown[]) => client.query(sql, params).then((r) => r.rows as never);
+    erp = await readErpSettlements(q, org);
+    const ctx0 = contextOf(catalog, pairs, erp.artists);
+    erpPlan = planAds(erp.ads, ctx0);
+    inputs = await promoInputs({ erpRows: q, org, erpAdRows: erpPlan.rows, isTrack: ctx0.isTrack, history, labels: main.labels, promoPath, mappingPath, onClickHouse: (url, database) => logCommand(logPath, TAG, `clickhouse ${url}/${database}: SELECT of the label string per ISRC over the loaded files`, `${url}/${database}`) });
+  } finally {
+    await client.query('ROLLBACK').catch(() => undefined);
+    client.release();
+  }
+} finally {
+  await erpDb.close();
+}
+const { promo, promoSha256: promoSha, spend, labelStrings, plan } = inputs;
 const erpIds = new Set(erpState.map((r) => r.id));
 const missing = erpPlan.rows.filter((r) => !erpIds.has(r.id)).length;
 if (missing > 0 && apply) throw new Error(`load-promo-ads: ${missing} ERP ad rows of the plan are not in the copy: run load-settlements.ts --apply first`);
@@ -203,6 +179,8 @@ const report = {
     usdLoaded: usd(sumB(PROMO_LOADED.map((r) => byReason[r])).toString()),
     byMonth: monthsOf(plan.outcomes, (o) => o.month, (o) => o.reason, (o) => o.cents),
     isrcRows: plan.rows.filter((r) => r.isrc !== null).length,
+    isrcRowsOfSublabels: plan.rows.filter((r) => r.isrc !== null && /^0(\.0*)?$/.test(r.recovery_percent as string)).length,
+    isrcsWithALabelString: labelStrings.size,
     allocationOfIsrcRows: plan.allocation,
   },
   payments: {
