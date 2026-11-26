@@ -279,6 +279,12 @@ describe('the plan of the ad records', () => {
     ]);
   });
 
+  it('a record whose ISRC is not a track of its label is loaded all the same (spec_реклама_по_isrc §10.5)', () => {
+    const { rows, outcomes } = planAds([ad('not-track', { isrc: 'QZTST2600002' }), ad('not-track-no-nick', { isrc: 'QZTST2600002', artistId: null })], ctx);
+    expect(outcomes.map((o) => o.reason)).toEqual(['loaded', 'loaded']);
+    expect(rows.map((r) => `${r.isrc}|${r.participant_id}`)).toEqual(['QZTST2600002|zp-1', 'QZTST2600002|null']);
+  });
+
   it('every record that is not loaded has one reason', () => {
     const { rows, outcomes } = planAds(
       [
@@ -287,7 +293,6 @@ describe('the plan of the ad records', () => {
         ad('no-pair', { artistId: 'nick-9' }),
         ad('no-label', { labelId: null }),
         ad('label', { labelId: 'el-none' }),
-        ad('not-track', { isrc: 'QZTST2600002' }),
         ad('far', { artistId: 'nick-far' }),
         ad('scope', { scope: 'everything' }),
         ad('isrc', { isrc: ' - ' }),
@@ -306,7 +311,6 @@ describe('the plan of the ad records', () => {
       'no-pair:unpaired_pseudonym:',
       'no-label:other:no_label',
       'label:other:unpaired_label',
-      'not-track:isrc_not_track:',
       'far:other:participant_not_in_company',
       'scope:other:scope',
       'isrc:other:isrc',

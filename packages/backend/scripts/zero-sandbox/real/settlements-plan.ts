@@ -580,12 +580,9 @@ export function planAds(erp: readonly ErpAd[], ctx: Context): Plan {
       done('other', problem);
       continue;
     }
-    // an ISRC the label does not have as a track is outside the label's perimeter: its income is not the pseudonym's
-    // in zero-erp, so its expense is not charged either
-    if (isrc !== null && !ctx.isTrack(label.id, isrc)) {
-      done('isrc_not_track');
-      continue;
-    }
+    // an ISRC the label does not have as a track is loaded all the same (spec_реклама_по_isrc §2.1, §10.5: an
+    // expense waits for its track, nothing is lost): a record with a pseudonym charges it as before, one without
+    // finds no split and stays the label's (`no_split`). `isrc_not_track` stays a reason of the list for old runs.
     if (participantId !== null && ctx.companyOf(participantId) !== label.companyId) {
       done('other', 'participant_not_in_company');
       continue;

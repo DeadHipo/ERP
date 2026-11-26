@@ -60,6 +60,12 @@ export async function readErpSettlements(q: Rows, org: string): Promise<ErpSettl
   return { artists, operations, holds, payees, answers, ads };
 }
 
+/** The external reference of every advertising record of the ERP (`mvp:main:ads:<source>:<row>` for the Main history). */
+export async function readErpAdRefs(q: Rows, org: string): Promise<Map<string, string | null>> {
+  const rows = await q<{ id: string; external_ref: string | null }>('SELECT id, external_ref FROM ads.expenses WHERE org_id = $1 ORDER BY id', [org]);
+  return new Map(rows.map((r) => [r.id, r.external_ref]));
+}
+
 /** What the plan needs of a copy of zero-erp: labels, tracks, participants. */
 export async function readCopyCatalog(q: Rows): Promise<Catalog> {
   return {
