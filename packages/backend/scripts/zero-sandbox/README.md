@@ -106,7 +106,7 @@ npx tsx packages/backend/scripts/zero-sandbox/real/compare-reader.ts --module <d
 # приёмка с нуля, одной командой (~4,5 минуты; с --sensitivity и --module-check ~10 минут). Код выхода 1 при отказе
 NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/accept-g.ts
   [--work parity_work_2026_11_25] [--out <dir>] [--log <commands.log>] [--zero <репозиторий zero-erp>] [--dump <файл>]
-  [--keep-work] [--sensitivity] [--module-check] [--allow-dirty]
+  [--keep-work] [--sensitivity] [--module-check] [--allow-dirty] [--tag <метка строк commands.log>] [--build-only]
 
 # только пересборка рабочей копии из дампа prod (40 секунд)
 npx tsx packages/backend/scripts/zero-sandbox/real/build-work.ts [--work parity_work_2026_11_25] [--dump <файл>] [--out <dir>] [--log <commands.log>]
@@ -135,6 +135,47 @@ npx tsx packages/backend/scripts/zero-sandbox/real/build-work.ts [--work parity_
 - `three-way.ts --variant-reference <dir>` теперь пишет и сторону O по умолчанию: `<dir>/default/`.
 - Отказы сторожей и сравнение проверяет только `tests/zero-real-guard.test.ts` (23 теста).
 - `summary.json`, логи и файлы с id и суммами по никам — вне репозитория: `data/mvp-load/integration-zero/2026-11-25-g/accept/`.
+
+## Позиции и выплаты, этап 6: приёмка позиций на рабочей копии
+
+Журнал I-450…I-456. Итог: `docs/идеи/интеграция_в_zero/результат/p_acceptance.md`.
+
+```bash
+# приёмка позиций с нуля, одной командой (~15 минут с --sensitivity). Код выхода 1 при отказе. Node 22+ первым в PATH
+NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/accept-p.ts
+  [--work parity_work_2026_11_25] [--out <dir>] [--log <commands.log>] [--zero <репозиторий zero-erp>] [--tag <метка>]
+  [--sensitivity] [--keep-work] [--allow-dirty]
+
+# только пересборка рабочей копии с миграциями ветки и загрузками (шаги 1–3 accept-g.ts, ~40 секунд)
+NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/accept-g.ts --build-only [--out <dir>] [--log <commands.log>] [--tag <метка>]
+
+# эталон позиций отдельно: с начислениями «с записями рекламы» и со справкой «модуль против ERP»
+NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/positions-reference.ts
+  --out <dir> --module <папка positions-dump.ts> [--accruals] [--erp-positions <dir>]
+```
+
+Шаги `accept-p.ts`: A) `accept-g.ts` целиком (пересборка, все миграции ветки, участия, пять таблиц расчётов,
+начисления, контроль пакета ядра, маршруты); B) драйвер ветки `positions-dump.ts` — в id модуля (с маршрутами и
+проверкой отпечатка) и в id эталона; C) эталон `positions-reference.ts --accruals --erp-positions`; D) сравнение по
+«ник × лейбл»: части позиции и гейт до цента, в id эталона — на каждом знаке; E) итоги каждой части по лейблу;
+F) инварианты (позиция — сумма частей по нику и по лейблу; Σ позиций держателя равна «к выплате»); G) начисления
+«подобное с подобным»: модуль против эталона, получившего те же записи рекламы; H) контроль пакета ядра;
+I) запись на уровне сервиса (`settlements-check.ts --write` ветки); J) пересборка копии и тот же файл драйвера байт в
+байт.
+
+- `real/accept-run.ts` — запуск команды шага: строка в `commands.log`, лог шага, окружение драйвера ветки. Общий для
+  `accept-g.ts` и `accept-p.ts`.
+- `real/positions-compare.ts` — сравнение позиций чистыми функциями (`comparePositions`, `labelTotals`); тест
+  `tests/zero-positions-compare.test.ts`.
+- `real/accrual-cells.ts` — начисления расчёта в двух файлах приёмки варианта Г (функции `three-way.ts`, повторены;
+  равенство файлов байт в байт проверяет шаг G).
+- `real/erp-positions.ts` — справка: позиции модуля против позиций ERP на её данных, разница по причинам. На код
+  выхода не влияет. Таблица по никам — только в `--erp-positions <dir>`, вне репозитория.
+- `--sensitivity` — после успешной приёмки меняет сумму одной загруженной выплаты на доллар, ждёт отказа сравнения D,
+  пересобирает копию и ждёт прежнего файла байт в байт.
+- `--keep-work` — только для разработки: начать с копии как есть.
+- `summary.json`, логи и файлы с id и суммами по никам — вне репозитория:
+  `data/mvp-load/integration-zero/2026-11-26-p/accept/`.
 
 ## Защита
 

@@ -35,22 +35,25 @@
  *
  *   NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/accept-g.ts
  *     [--work parity_work_2026_11_25] [--out <dir>] [--log <commands.log>] [--zero <zero-erp repo>] [--dump <file>]
- *     [--keep-work] [--sensitivity] [--module-check] [--allow-dirty]
+ *     [--keep-work] [--sensitivity] [--module-check] [--allow-dirty] [--tag <tag of the lines in commands.log>] [--build-only]
  *
  * `--keep-work` skips the rebuild (steps 1–3 only verify what is there); `--module-check` also runs the long check of
  * every pseudonym, queue and a sample of tracks (`module-check.ts`, about five minutes); `--allow-dirty` accepts
- * uncommitted changes in the zero-erp working tree (the summary says so).
+ * uncommitted changes in the zero-erp working tree (the summary says so). `--build-only` runs steps 1–3 and stops:
+ * the working copy rebuilt and loaded, nothing compared (the acceptance of the positions, `accept-p.ts`, rebuilds the
+ * copy with it after a step that wrote into it).
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { parsePico, picoToString } from '../../../src/shared/money';
 import { clickHouseConfigFromEnv, createClickHouse } from '../../../src/shared/clickhouse';
 import { createPostgres, postgresConfigFromEnv } from '../../../src/shared/postgres';
 import { compareSides, tableOf, type Comparison, type Ids, type SideFiles, type Stats } from './accept-compare';
-import { logCommand, masked } from './command-log';
+import { runner } from './accept-run';
+import { logCommand } from './command-log';
 import { POSTGRES_CONTAINER, inContainer, sameServer } from './container';
 import { pairMap } from './pairs';
 import { DEFAULT_WORK_DATABASE, LOCAL_CLICKHOUSE_PORT, assertWorkClickHouse, assertWorkCopy } from './work-copy';
@@ -63,7 +66,6 @@ const SCRIPTS = 'packages/backend/scripts/zero-sandbox';
 /** `main` of zero-erp the branch was cut from (`g_freeze.md`): the migrations of the branch are what it adds to it. */
 const FROZEN_MAIN = 'fc70a980f8f4c1391f4788b59103520747ec9b81';
 const BRANCH = 'feature/royalty-engine-main';
-const TAG = 'stage 7 accept';
 const LABEL_MONTHS = 48;
 const FACTS = 'believe_backstage';
 const PUBLISHED = 'believe_backstage_published';
@@ -98,6 +100,8 @@ const keepWork = takeFlag(argv, '--keep-work');
 const withSensitivity = takeFlag(argv, '--sensitivity');
 const withModuleCheck = takeFlag(argv, '--module-check');
 const allowDirty = takeFlag(argv, '--allow-dirty');
+const buildOnly = takeFlag(argv, '--build-only');
+const TAG = takeValue(argv, '--tag') ?? 'stage 7 accept';
 const erpExport = resolve(takeValue(argv, '--erp-export') ?? join(REAL_DIR, 'erp_export.csv'));
 const zeroExport = resolve(takeValue(argv, '--zero-export') ?? join(REAL_DIR, 'zero_export.csv'));
 const org = takeValue(argv, '--org') ?? process.env.ERP_ORG ?? process.env.ERP_DEFAULT_ORG;
@@ -139,47 +143,7 @@ const logsDir = join(outDir, 'logs');
 await mkdir(logsDir, { recursive: true });
 
 // ───────────────────────────── running a command ─────────────────────────────
-interface Ran { code: number; stdout: string; seconds: number }
-/** Runs a command, writes its output to `logs/<name>.log` and one line to `commands.log` (passwords masked). */
-function run(name: string, command: string, args: string[], o: { cwd: string; env: Record<string, string>; inherit: boolean; targets: string }): Promise<Ran> {
-  const shown = `${Object.entries(o.env).map(([k, v]) => `${k}=${v}`).join(' ')} ${command} ${args.join(' ')}`;
-  logCommand(logPath, TAG, shown, o.targets);
-  const base: Record<string, string> = {};
-  for (const k of o.inherit ? Object.keys(process.env) : ['PATH', 'HOME', 'TMPDIR', 'LANG', 'USER', 'SHELL']) {
-    const v = process.env[k];
-    if (v !== undefined) base[k] = v;
-  }
-  const t0 = performance.now();
-  return new Promise((done, fail) => {
-    const file = createWriteStream(join(logsDir, `${name}.log`));
-    file.write(`$ ${masked(shown)}\n`);
-    const child = spawn(command, args, { cwd: o.cwd, env: { ...base, ...o.env }, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    child.stdout.setEncoding('utf8').on('data', (c: string) => {
-      stdout += c;
-      file.write(c);
-    });
-    child.stderr.setEncoding('utf8').on('data', (c: string) => file.write(c));
-    child.on('error', fail);
-    child.on('close', (code) => {
-      const seconds = Math.round((performance.now() - t0) / 1000);
-      file.end(`exit=${code ?? 1} seconds=${seconds}\n`, () => done({ code: code ?? 1, stdout, seconds }));
-    });
-  });
-}
-const erpScript = (name: string, script: string, args: string[], targets: string) => run(name, 'npx', ['tsx', `${SCRIPTS}/${script}`, ...args], { cwd: REPO_ROOT, env: ERP_ENV, inherit: true, targets });
-function zeroScript(name: string, script: string, args: string[], extraEnv: Record<string, string> = {}): Promise<Ran> {
-  // Prisma Client reads a file named .env beside the schema or the package by itself: no .env* of zero-erp may be read
-  for (const dir of ['apps/backend', 'apps/backend/prisma']) {
-    if (readdirSync(join(zeroRoot, dir)).some((f) => f.startsWith('.env'))) throw new Error(`accept-g: refused, ${dir} of zero-erp holds a .env* file a Prisma client could read`);
-  }
-  return run(name, 'pnpm', ['--filter', '@zero-erp/backend', 'exec', 'tsx', `scripts/royalty-acceptance/${script}`, ...args], {
-    cwd: zeroRoot,
-    env: { ...extraEnv, ...ZERO_ENV },
-    inherit: false,
-    targets: `${at}/${work} + clickhouse ${HOST}:${LOCAL_CLICKHOUSE_PORT}/${work}  [read only]`,
-  });
-}
+const { run, erpScript, zeroScript } = runner({ logPath, tag: TAG, logsDir, erpRoot: REPO_ROOT, scripts: SCRIPTS, erpEnv: ERP_ENV, zeroRoot, zeroEnv: ZERO_ENV, zeroTargets: `${at}/${work} + clickhouse ${HOST}:${LOCAL_CLICKHOUSE_PORT}/${work}` });
 const git = (...args: string[]) => execFileSync('git', ['-C', zeroRoot, ...args], { encoding: 'utf8' }).trim();
 const sha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
@@ -431,8 +395,36 @@ async function compare(prefix: string, dirs: Map<string, string>, referenceDir: 
   return out;
 }
 
+// ───────────────────────────── the summary ─────────────────────────────
+async function finish(acceptance: Comparison | null): Promise<never> {
+  const passed = failures.length === 0;
+  await writeFile(
+    join(outDir, 'summary.json'),
+    JSON.stringify(
+      {
+        passed,
+        failures,
+        date: new Date().toISOString(),
+        seconds: Math.round((performance.now() - started) / 1000),
+        work,
+        zeroErp: { branch, head, base: FROZEN_MAIN, uncommittedFiles: dirty === '' ? 0 : dirty.split('\n').length },
+        rebuiltFromTheDump: !keepWork,
+        buildOnly,
+        sensitivityRun: withSensitivity,
+        acceptance: acceptance ? comparisonJson(acceptance) : null,
+        steps,
+      },
+      null,
+      2,
+    ) + '\n',
+  );
+  console.log(`\naccept-g${buildOnly ? ' --build-only' : ''}: ${passed ? 'PASSED' : `FAILED (${failures.join(', ')})`}; summary.json and logs/ in ${outDir} (${elapsed()})`);
+  process.exit(passed ? 0 : 1);
+}
+
 // ═════════════════════════════ the run ═════════════════════════════
 let ready = await buildWorkCopy('');
+if (buildOnly) await finish(null);
 const lines = ready ? await clickhouseLines() : null;
 ready = ready && !!lines?.ok;
 
@@ -560,27 +552,4 @@ if (withSensitivity) {
   }
 }
 
-// ───────────────────────────── the summary ─────────────────────────────
-const main = comparisons.get('default');
-const passed = failures.length === 0;
-await writeFile(
-  join(outDir, 'summary.json'),
-  JSON.stringify(
-    {
-      passed,
-      failures,
-      date: new Date().toISOString(),
-      seconds: Math.round((performance.now() - started) / 1000),
-      work,
-      zeroErp: { branch, head, base: FROZEN_MAIN, uncommittedFiles: dirty === '' ? 0 : dirty.split('\n').length },
-      rebuiltFromTheDump: !keepWork,
-      sensitivityRun: withSensitivity,
-      acceptance: main ? comparisonJson(main) : null,
-      steps,
-    },
-    null,
-    2,
-  ) + '\n',
-);
-console.log(`\naccept-g: ${passed ? 'PASSED' : `FAILED (${failures.join(', ')})`}; summary.json and logs/ in ${outDir} (${elapsed()})`);
-process.exit(passed ? 0 : 1);
+await finish(comparisons.get('default') ?? null);

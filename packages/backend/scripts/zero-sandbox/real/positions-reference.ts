@@ -23,17 +23,27 @@
  * cent or more. A key on one side only is a difference. `--module-space reference` says the driver ran with
  * `--id-map` (the ids of this run): then the files must be equal at every decimal.
  *
+ * `--accruals` (stage 6) answers what the advertising records change in the ACCRUALS of the reference: per label the
+ * calculation runs once more without them and every unit and every reconciliation row is compared; the accruals of
+ * the run WITH the records are written as `accruals/label_months.csv` and `accruals/pseudonyms.csv`, in the columns of
+ * `three-way.ts --variant-reference`, so that the acceptance compares the module with a reference that got the same
+ * records.
+ *
+ * `--erp-positions <dir>` (stage 6, for information only, needs `--module`) compares the positions of the module with
+ * the positions the ERP itself shows on its own data, and divides the difference by cause (`erp-positions.ts`).
+ *
  * Reads only: PostgreSQL 127.0.0.1:5432 (the ERP database with `default_transaction_read_only`; `parity_*` in a READ
  * ONLY transaction), the local ClickHouse of the ERP (SELECT). Writes: files in `--out`, outside the repository (ids
  * and amounts per pseudonym). stdout holds counters and totals of a label only.
  *
  *   NODE_OPTIONS=--max-old-space-size=12288 npx tsx packages/backend/scripts/zero-sandbox/real/positions-reference.ts
  *     --out <dir> [--module <dir>] [--module-space module|reference] [--threshold-cents 5000] [--no-control]
+ *     [--accruals] [--erp-positions <dir>]
  *     [--log <commands.log>] [--tag <tag>] [--org <id>] [--erp-export <file>] [--zero-export <file>]
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
-import { Decimal, parsePico, picoToString } from '../../../src/shared/money';
+import { Decimal, decimalToPico } from '../../../src/shared/money';
 import { orgScope } from '../../../src/shared/org-scope';
 import { clickHouseConfigFromEnv } from '../../../src/shared/clickhouse';
 import { postgresConfigFromEnv } from '../../../src/shared/postgres';
@@ -49,9 +59,12 @@ import { evaluate, flatten, rememberUnits, runtimeOver, unitSignature, type Flat
 import { readErpInput } from '../erp-input';
 import type { CoreInput, FileRow, ParticipationRow } from '../input';
 import { tableOf } from './accept-compare';
+import { cellsOf, sideRows, type Cells } from './accrual-cells';
 import { CONFIRMING_SPLIT, DEFAULT_OPTIONS, confirmEveryone, coreInputOf, historyOf, readMainRows, withParity, type MainOptions } from './adapter-main';
 import { logCommand } from './command-log';
+import { erpPositions } from './erp-positions';
 import { pairMap } from './pairs';
+import { PARTS, REFERENCE_HEADER, comparePositions } from './positions-compare';
 import { contextOf, planAds, planAnswers, planHolds, planOperations, planPayees, type Row } from './settlements-plan';
 import { readCopyCatalog, readErpSettlements } from './settlements-source';
 
@@ -80,6 +93,8 @@ const moduleArg = takeValue(argv, '--module');
 const moduleSpace = takeValue(argv, '--module-space') ?? 'module';
 const thresholdCents = Number(takeValue(argv, '--threshold-cents') ?? '5000');
 const withControl = !takeFlag(argv, '--no-control');
+const withAccruals = takeFlag(argv, '--accruals');
+const erpPositionsArg = takeValue(argv, '--erp-positions');
 const logArg = takeValue(argv, '--log');
 const logPath = logArg === undefined ? undefined : resolve(logArg);
 const TAG = takeValue(argv, '--tag') ?? 'stage 3 positions-reference';
@@ -89,16 +104,13 @@ const kitSummary = resolve(takeValue(argv, '--kit-summary') ?? join(REAL_DIR, 'c
 if (argv.length > 0) throw new Error(`Unknown arguments: ${argv.join(' ')}`);
 if (!outArg) throw new Error('positions-reference: --out <dir> is required');
 if (moduleSpace !== 'module' && moduleSpace !== 'reference') throw new Error('positions-reference: --module-space is module or reference');
+if (erpPositionsArg !== undefined && moduleArg === undefined) throw new Error('positions-reference: --erp-positions needs --module');
 if (!Number.isSafeInteger(thresholdCents) || thresholdCents < 0) throw new Error('positions-reference: --threshold-cents is a whole number of cents');
 const outDir = resolve(outArg);
 // the files hold ids and amounts per pseudonym: never inside the tracked tree
 if (!relative(REPO_ROOT, outDir).startsWith('data/') && !relative(REPO_ROOT, outDir).startsWith('..')) throw new Error('positions-reference: --out must be outside the tracked tree (under data/ or outside the repository)');
 
-/** The decimal fields of a row of the two files, in their order; the rest are whole numbers and the reason. */
-const PARTS = ['earned', 'recouped', 'adsCharged', 'paid', 'returns', 'credits', 'adjustments', 'writtenOff'] as const;
-const MONEY = [...PARTS, 'position', 'buyouts', 'advances remaining'] as const;
-const WHOLE = ['gate allowed', 'gate amount cents', 'operations', 'advances'] as const;
-const HEADER = ['participant', 'label', 'reference id', 'reference label', ...PARTS, 'position', 'buyouts', 'gate allowed', 'gate reason', 'gate amount cents', 'operations', 'advances', 'advances remaining'];
+const HEADER = REFERENCE_HEADER;
 
 const started = performance.now();
 const elapsed = () => `${((performance.now() - started) / 1000).toFixed(0)} s`;
@@ -128,13 +140,14 @@ try {
   const docIds = (await opened.settlements.allOperations()).flatMap((o) => [o.documentId, o.paymentProofId].filter((x): x is string => !!x));
   const erpCalc = await calculate(erpModules, docIds);
   /** What the report lines themselves say, per ERP label: label strings and ISRC + UPC pairs. */
-  const unitFacts = new Map<string, { labelStrings: Set<string>; pairs: Map<string, { isrc: string; upc: string }> }>();
+  const unitFacts = new Map<string, { labelStrings: Set<string>; pairs: Map<string, { isrc: string; upc: string }>; netByMonth: Map<string, bigint> }>();
   for (const u of erpCalc.units) {
     const label = u.bookLabelId ?? '?';
     let f = unitFacts.get(label);
-    if (!f) unitFacts.set(label, (f = { labelStrings: new Set(), pairs: new Map() }));
+    if (!f) unitFacts.set(label, (f = { labelStrings: new Set(), pairs: new Map(), netByMonth: new Map() }));
     f.labelStrings.add(u.labelName);
     if (u.isrc !== '') f.pairs.set(`${u.isrc}|${u.upc}`, { isrc: u.isrc, upc: u.upc });
+    f.netByMonth.set(u.reportingMonth, (f.netByMonth.get(u.reportingMonth) ?? 0n) + decimalToPico(u.net));
   }
   console.log(`the ERP on its own data: ${erpCalc.units.length} master units (${elapsed()})`);
   const erpInput = await readErpInput(stack.pool, stack.db, stack.orgId, opened, registry);
@@ -277,6 +290,11 @@ try {
   const labels: Record<string, unknown>[] = [];
   let unbalanced = 0;
   const ZERO = new Decimal(0);
+  /** `--accruals`: the cells of the run with the advertising records, and what the records changed in the accruals. */
+  const accrualCells: Cells = new Map();
+  const accruals = { units: 0, unitsThatDifferWithoutTheRecords: 0, reconciliationRowsThatDiffer: 0, unitsThatDifferFromThePositionsRun: 0, adResults: {} as Record<string, number>, adRecordsCharged: 0 };
+  /** `--erp-positions`: `<pseudonym>|<ERP label>` → ISRC → what the reference allocates to the pseudonym, all time. */
+  const referenceTracks = new Map<string, Map<string, Decimal>>();
   const dec = (flat: Flat | undefined, key: string) => new Decimal(flat?.[key] ?? '0');
   for (const erpLabel of erpLabels) {
     const zeroLabel = zeroLabelOf.get(erpLabel) ?? '';
@@ -291,6 +309,41 @@ try {
       ads: ofLabel(plans.ads.rows, zeroLabel).map((r) => adOf(r, erpLabel)),
     };
     const outcome = await evaluate(runtimeOver(input, columnar, stack.orgId), { thresholdCents });
+    if (withAccruals) {
+      // the same input calculated with the advertising records and without them: unit by unit, row by row
+      const print = (calc: Calculation) => {
+        const recon = new Map<string, string>();
+        for (const r of reconcile(calc)) {
+          const flat: Flat = {};
+          flatten({ A: r.A_received, B: r.B_notOurs, C: r.C_waiting, ours: r.ourShare, oursNoSplit: r.ourShareNoSplit, discrepancy: r.discrepancy, C_by: r.C_breakdown, oursByLabel: r.ourShareByLabel, book: r.byLabel }, '', flat);
+          recon.set(`${r.source}|${r.account}|${r.month}`, JSON.stringify(flat));
+        }
+        return { sigs: calc.units.map(unitSignature), recon };
+      };
+      const withAds = await calculate(runtimeOver(input, columnar, stack.orgId).modules, []);
+      const withPrint = print(withAds);
+      cellsOf(withAds, accrualCells);
+      for (const a of withAds.ads) {
+        accruals.adResults[a.status] = (accruals.adResults[a.status] ?? 0) + 1;
+        if (a.parts.some((p) => !p.recovered.isZero())) accruals.adRecordsCharged++;
+      }
+      const withoutPrint = print(await calculate(runtimeOver({ ...input, ads: [] }, columnar, stack.orgId).modules, []));
+      accruals.units += withPrint.sigs.length;
+      accruals.unitsThatDifferWithoutTheRecords += Math.abs(withPrint.sigs.length - withoutPrint.sigs.length) + withPrint.sigs.filter((s, i) => s !== withoutPrint.sigs[i]).length;
+      accruals.unitsThatDifferFromThePositionsRun += Math.abs(withPrint.sigs.length - outcome.unitSigs.length) + withPrint.sigs.filter((s, i) => s !== outcome.unitSigs[i]).length;
+      for (const key of new Set([...withPrint.recon.keys(), ...withoutPrint.recon.keys()])) if (withPrint.recon.get(key) !== withoutPrint.recon.get(key)) accruals.reconciliationRowsThatDiffer++;
+      console.log(`accruals [label ${zeroLabel}]: units ${withPrint.sigs.length}; with the advertising records against without: units that differ ${accruals.unitsThatDifferWithoutTheRecords}, reconciliation rows that differ ${accruals.reconciliationRowsThatDiffer} (running totals) (${elapsed()})`);
+    }
+    if (erpPositionsArg !== undefined) {
+      for (const [id, flat] of outcome.artists) {
+        const tracks = new Map<string, Decimal>();
+        for (const [key, value] of Object.entries(flat)) {
+          const m = /^tracks\[(.+)\]\.(amount|waiting)$/.exec(key);
+          if (m?.[1]) tracks.set(m[1], (tracks.get(m[1]) ?? ZERO).add(value));
+        }
+        if (tracks.size > 0) referenceTracks.set(`${id}|${erpLabel}`, tracks);
+      }
+    }
     const operationsOf = new Map<string, number>();
     for (const o of operations) operationsOf.set(o.artistId as string, (operationsOf.get(o.artistId as string) ?? 0) + 1);
 
@@ -335,81 +388,79 @@ try {
 
   // ───────── the comparison with the driver of the module ─────────
   let comparison: Record<string, unknown> | null = null;
-  if (moduleArg !== undefined) {
-    const moduleRows = tableOf(await readFile(join(resolve(moduleArg), 'positions.csv'), 'utf8'), 'positions.csv of the module');
-    const referenceRows = tableOf(csv(rows), 'the reference');
-    // the key of a pseudonym: the participant of zero-erp, or the id of this run when the driver ran in its ids
-    const keyOfReference = (r: Record<string, string>) => `${moduleSpace === 'reference' ? r['reference id'] : r.participant}|${r.label}`;
-    const moduleBy = new Map(moduleRows.map((r) => [`${r.participant}|${r.label}`, r]));
-    const referenceBy = new Map(referenceRows.map((r) => [keyOfReference(r), r]));
-    if (moduleBy.size !== moduleRows.length || referenceBy.size !== referenceRows.length) throw new Error('positions-reference: a pseudonym and label stand twice in a file');
-    const abs = (x: bigint) => (x < 0n ? -x : x);
-    const HALF_CENT = 5_000_000_000n;
-    const differences: (string | number)[][] = [['participant or reference id', 'label', 'field', 'module', 'reference']];
-    const stats = { keys: 0, onModuleOnly: 0, onReferenceOnly: 0, moneyValues: 0, moneyDiffering: 0, aCentOrMore: 0, largest: 0n, gateDifferences: 0, wholeDifferences: 0, keysWithADifference: 0 };
-    const perField: Record<string, { differing: number; aCentOrMore: number; largest: bigint }> = {};
-    const perLabel: Record<string, { keys: number; oneSideOnly: number; aCentOrMore: number; gateDifferences: number }> = {};
-    for (const key of [...new Set([...moduleBy.keys(), ...referenceBy.keys()])].sort()) {
-      const m = moduleBy.get(key);
-      const ref = referenceBy.get(key);
-      const [who, label] = key.split('|') as [string, string];
-      const l = (perLabel[label] ??= { keys: 0, oneSideOnly: 0, aCentOrMore: 0, gateDifferences: 0 });
-      stats.keys++;
-      l.keys++;
-      if (!m || !ref) {
-        if (m) stats.onModuleOnly++;
-        else stats.onReferenceOnly++;
-        l.oneSideOnly++;
-        stats.keysWithADifference++;
-        differences.push([who, label, '(the whole row)', m ? 'present' : 'absent', ref ? 'present' : 'absent']);
-        continue;
-      }
-      let differs = false;
-      for (const field of MONEY) {
-        stats.moneyValues++;
-        const a = parsePico(m[field] ?? '0');
-        const b = parsePico(ref[field] ?? '0');
-        if (a === b) continue;
-        differs = true;
-        stats.moneyDiffering++;
-        const d = abs(a - b);
-        const f = (perField[field] ??= { differing: 0, aCentOrMore: 0, largest: 0n });
-        f.differing++;
-        if (d > f.largest) f.largest = d;
-        if (d > stats.largest) stats.largest = d;
-        if (d >= HALF_CENT) {
-          stats.aCentOrMore++;
-          f.aCentOrMore++;
-          l.aCentOrMore++;
-        }
-        differences.push([who, label, field, m[field] ?? '', ref[field] ?? '']);
-      }
-      for (const field of [...WHOLE, 'gate reason'] as const) {
-        if ((m[field] ?? '') === (ref[field] ?? '')) continue;
-        differs = true;
-        if (field.startsWith('gate')) {
-          stats.gateDifferences++;
-          l.gateDifferences++;
-        } else stats.wholeDifferences++;
-        differences.push([who, label, field, m[field] ?? '', ref[field] ?? '']);
-      }
-      if (differs) stats.keysWithADifference++;
-    }
-    const exact = differences.length === 1;
-    const toTheCent = stats.onModuleOnly + stats.onReferenceOnly + stats.aCentOrMore + stats.gateDifferences + stats.wholeDifferences === 0;
-    const passes = moduleSpace === 'reference' ? exact : toTheCent;
-    if (!passes) failed = true;
+  const moduleCsv = moduleArg === undefined ? null : await readFile(join(resolve(moduleArg), 'positions.csv'), 'utf8');
+  if (moduleCsv !== null) {
+    const { differences, ...c } = comparePositions(moduleCsv, csv(rows), moduleSpace);
+    if (!c.passes) failed = true;
     await writeFile(join(outDir, 'compare_differences.csv'), csv(differences));
-    comparison = {
-      module: resolve(moduleArg), idSpaceOfTheModule: moduleSpace, required: moduleSpace === 'reference' ? 'equal at every decimal' : 'to the cent, the same gate', passes, exact, toTheCent,
-      moduleRows: moduleRows.length, referenceRows: referenceRows.length, ...stats, largest: picoToString(stats.largest),
-      perField: Object.fromEntries(Object.entries(perField).map(([k, v]) => [k, { ...v, largest: picoToString(v.largest) }])), perLabel,
-    };
-    console.log(`\ncomparison (${moduleSpace === 'reference' ? 'the driver ran in the ids of the reference: must be EXACT' : 'to the cent'}): ${passes ? 'PASSES' : 'FAILS'}${exact ? ', EXACT at 12 decimals' : ''}`);
-    console.log(`  pseudonym × label: module ${moduleRows.length}, reference ${referenceRows.length}, keys ${stats.keys}; on the module only ${stats.onModuleOnly}, on the reference only ${stats.onReferenceOnly}; keys with any difference ${stats.keysWithADifference}`);
-    console.log(`  money values ${stats.moneyValues}: differing at 12 decimals ${stats.moneyDiffering}, by half a cent or more ${stats.aCentOrMore}, the largest difference ${picoToString(stats.largest)}; gate differences ${stats.gateDifferences}; counts (operations, advances) that differ ${stats.wholeDifferences}`);
-    for (const [field, f] of Object.entries(perField)) console.log(`    ${field}: differing ${f.differing}, by half a cent or more ${f.aCentOrMore}, the largest ${picoToString(f.largest)}`);
-    for (const [label, l] of Object.entries(perLabel)) console.log(`    label ${label}: keys ${l.keys}, one side only ${l.oneSideOnly}, values by half a cent or more ${l.aCentOrMore}, gate differences ${l.gateDifferences}`);
+    comparison = { module: resolve(moduleArg as string), idSpaceOfTheModule: moduleSpace, ...c };
+    console.log(`\ncomparison (${moduleSpace === 'reference' ? 'the driver ran in the ids of the reference: must be EXACT' : 'to the cent'}): ${c.passes ? 'PASSES' : 'FAILS'}${c.exact ? ', EXACT at 12 decimals' : ''}`);
+    console.log(`  pseudonym × label: module ${c.moduleRows}, reference ${c.referenceRows}, keys ${c.keys}; on the module only ${c.onModuleOnly}, on the reference only ${c.onReferenceOnly}; keys with any difference ${c.keysWithADifference}`);
+    console.log(`  money values ${c.moneyValues}: differing at 12 decimals ${c.moneyDiffering}, by half a cent or more ${c.aCentOrMore}, the largest difference ${c.largest}; gate differences ${c.gateDifferences}; counts (operations, advances) that differ ${c.wholeDifferences}`);
+    for (const [field, f] of Object.entries(c.perField)) console.log(`    ${field}: differing ${f.differing}, by half a cent or more ${f.aCentOrMore}, the largest ${f.largest}`);
+    for (const [label, l] of Object.entries(c.perLabel)) console.log(`    label ${label}: keys ${l.keys}, one side only ${l.oneSideOnly}, values by half a cent or more ${l.aCentOrMore}, gate differences ${l.gateDifferences}`);
+  }
+
+  // ───────── `--accruals`: the accruals of the reference that got the advertising records ─────────
+  let accrualsSummary: Record<string, unknown> | null = null;
+  if (withAccruals) {
+    const side = sideRows(accrualCells, { reportNet: (label, month) => unitFacts.get(label)?.netByMonth.get(month) ?? 0n, participantOf, isPaired });
+    await mkdir(join(outDir, 'accruals'), { recursive: true });
+    await writeFile(join(outDir, 'accruals', 'label_months.csv'), csv(side.months));
+    await writeFile(join(outDir, 'accruals', 'pseudonyms.csv'), csv(side.pseudonyms));
+    accrualsSummary = { ...accruals, labelMonths: side.months.length - 1, labelMonthsNotReconciled: side.gaps, pseudonymRows: side.pseudonyms.length - 1 };
+    if (side.gaps > 0 || accruals.unitsThatDifferFromThePositionsRun > 0) failed = true;
+    console.log(`\naccruals of the reference WITH the advertising records: ${accruals.units} units, ${side.months.length - 1} label-months (not reconciled ${side.gaps}), ${side.pseudonyms.length - 1} pseudonym × label × month`);
+    console.log(`  against the same input WITHOUT the records: units that differ ${accruals.unitsThatDifferWithoutTheRecords}, reconciliation rows that differ ${accruals.reconciliationRowsThatDiffer}; advertising results by status ${JSON.stringify(accruals.adResults)}, records that charge a pseudonym ${accruals.adRecordsCharged}`);
+  }
+
+  // ───────── `--erp-positions`: for information, the module against the ERP on its own data ─────────
+  let erpSummary: unknown = null;
+  if (erpPositionsArg !== undefined && moduleCsv !== null) {
+    const erpDir = resolve(erpPositionsArg);
+    if (!relative(REPO_ROOT, erpDir).startsWith('data/') && !relative(REPO_ROOT, erpDir).startsWith('..')) throw new Error('positions-reference: --erp-positions must be outside the tracked tree');
+    const sidecarIds = new Set(sidecar.map((p) => p.id));
+    const isrcOfSplit = new Map(erpInput.splits.map((x) => [x.id, x.isrc]));
+    const zeroLabelsOf = new Map<string, Set<string>>();
+    const isrcOfTrack = new Map<string, string>();
+    for (const t of main.tracks) {
+      isrcOfTrack.set(t.id, t.isrc);
+      zeroLabelsOf.set(t.isrc, (zeroLabelsOf.get(t.isrc) ?? new Set()).add(t.labelId));
+    }
+    const trackOfVersion = new Map(main.versions.map((v) => [v.id, v.trackId]));
+    const unpairedRow = new Set<string>();
+    for (const x of erpInput.splitShares) if (!isPaired(x.artistId)) unpairedRow.add(isrcOfSplit.get(x.splitId) ?? '');
+    for (const r of main.rows) {
+      if (r.participantId === null || r.isLabelShare || pairs.nickOfZero.has(pairs.zeroCanon(r.participantId))) continue;
+      unpairedRow.add(isrcOfTrack.get(trackOfVersion.get(r.splitId) ?? '') ?? '');
+    }
+    const result = erpPositions({
+      calc: erpCalc,
+      operations: await opened.settlements.listOperations({}),
+      labels: erpLabels.map((erpLabelId) => ({ erpLabelId, zeroLabelId: zeroLabelOf.get(erpLabelId) ?? '' })),
+      participantOf: (id) => pairs.zeroOfNick.get(pairs.erpCanon(id)),
+      modulePositions: tableOf(moduleCsv, 'positions.csv of the module'),
+      referenceTracks,
+      tracks: {
+        zeroLabelsOf,
+        participationNotLoaded: new Set(erpInput.participations.filter((p) => !sidecarIds.has(p.id)).map((p) => p.isrc)),
+        participationLoaded: new Set(sidecar.map((p) => p.isrc)),
+        unpairedRow,
+        mc: new Set(erpInput.splitShares.filter((x) => x.isMc).map((x) => isrcOfSplit.get(x.splitId) ?? '')),
+      },
+    });
+    await mkdir(erpDir, { recursive: true });
+    await writeFile(join(erpDir, 'erp_positions.csv'), csv(result.table));
+    const notLoaded = (plan: { outcomes: readonly { reason: string }[] }) => plan.outcomes.reduce<Record<string, number>>((s, o) => ({ ...s, [o.reason]: (s[o.reason] ?? 0) + 1 }), {});
+    erpSummary = { note: 'for information only: not a condition of the acceptance', labels: result.labels, recordsOfTheErpByOutcomeOfTheLoader: { operations: notLoaded(plans.operations), ads: notLoaded(plans.ads) } };
+    await writeFile(join(erpDir, 'erp_positions_summary.json'), JSON.stringify(erpSummary, null, 2) + '\n');
+    console.log('\nFOR INFORMATION: the positions of the module against the positions of the ERP on its own data');
+    for (const l of result.labels) {
+      console.log(`  label ${l.zeroLabelId}: paired pseudonyms ${l.pairedPseudonyms}; the same payable to the cent ${l.samePayableToTheCent}, another ${l.payableDiffers}; payable: module ${l.payableOfTheModule}, ERP ${l.payableOfTheErp}, Σ |difference| ${l.absolutePayableDifference}; position: module ${l.positionOfTheModule}, ERP ${l.positionOfTheErp}, module − ERP ${l.positionDifference}`);
+      for (const [cause, c] of Object.entries(l.causes)) if (c.pseudonyms > 0 || c.net !== '0.00') console.log(`    ${cause.padEnd(36)} net ${c.net.padStart(15)}  Σ|…| ${c.absolute.padStart(15)}  pseudonyms ${c.pseudonyms}`);
+      console.log(`    documents by reason ${JSON.stringify(l.documentsByReason)}; rows whose causes do not add up ${l.rowsWhoseCausesDoNotAddUp}`);
+      console.log(`    without a pair: on the ERP only ${JSON.stringify(l.onTheErpOnly)}; on the module only ${JSON.stringify(l.onTheModuleOnly)}`);
+    }
   }
 
   await writeFile(
@@ -418,7 +469,7 @@ try {
       {
         options, thresholdCents, control: controlDifferences, pairs: pairs.counts, participationsOfErp: erpInput.participations.length, sidecar: sidecar.length,
         plan: Object.fromEntries(Object.entries(plans).map(([entity, plan]) => [entity, { rows: plan.rows.length, outcomes: plan.outcomes.reduce<Record<string, number>>((s, o) => ({ ...s, [o.reason]: (s[o.reason] ?? 0) + 1 }), {}) }])),
-        unbalanced, labels, comparison,
+        unbalanced, labels, comparison, accruals: accrualsSummary, erpPositions: erpSummary,
       },
       null,
       2,
