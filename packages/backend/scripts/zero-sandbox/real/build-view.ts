@@ -7,7 +7,9 @@
  *     pristine copy `parity_2026_11_25`, which is only read);
  *  2. the migration files the zero-erp branch adds to `main` are applied to it through `psql` (the table
  *     `_prisma_migrations` is not touched: the application does not migrate at start);
- *  3. the participations of the ERP are loaded (`load-participations.ts --view --apply`);
+ *  3. the participations of the ERP are loaded (`load-participations.ts --view --apply`), then its operations of the
+ *     master area, holds, payees, answers and ad records (`load-settlements.ts --view --apply`; positions and payouts,
+ *     stage 2);
  *  4. `royalty_local_aux` is dropped and created EMPTY: the stand points `DIST_` / `DOCS_` / `SCOUTS_DATABASE_URL` at
  *     it (zero-erp refuses to boot without them and runs DDL on the DOCS database at start, so it is not a copy).
  *
@@ -125,10 +127,15 @@ try {
 const loaded = await erpScript('3-load-participations', 'load-participations.ts', ['--view', '--work', view, '--apply', '--out', join(outDir, 'load')], `${at}/erp (read only) + ${at}/${view} (WRITE: royalty_participations)`);
 if (loaded !== 0) throw new Error(`build-view: load-participations.ts ended with code ${loaded} (3-load-participations.log in --out)`);
 
+// ───────── 3b. the operations, holds, payees, answers and ad records (positions and payouts, stage 2) ─────────
+const settled = await erpScript('3b-load-settlements', 'load-settlements.ts', ['--view', '--work', view, '--apply', '--out', join(outDir, 'load-settlements'), '--lists', join(outDir, 'load-settlements', 'lists'), '--log', logPath, '--tag', TAG], `${at}/erp (read only) + ${at}/${view} (WRITE: royalty_operations, royalty_holds, royalty_payees, royalty_payout_answers, royalty_ad_expenses)`);
+if (settled !== 0) throw new Error(`build-view: load-settlements.ts ended with code ${settled} (3b-load-settlements.log in --out)`);
+
 // ───────── 4. the empty auxiliary database, and the last counts ─────────
 const maintenance = createPostgres({ ...targets.maintenance, max: 1 });
 let auxTables: number;
 let participations: number;
+let operations: number;
 try {
   logCommand(logPath, TAG, `pg ${user}@${at}/postgres: DROP DATABASE IF EXISTS ${AUX_DATABASE}; CREATE DATABASE ${AUX_DATABASE}  [WRITE: that database only]`, `${at}/postgres (maintenance) → ${at}/${AUX_DATABASE}`);
   await maintenance.pool.query(`DROP DATABASE IF EXISTS "${AUX_DATABASE}" WITH (FORCE)`);
@@ -145,14 +152,15 @@ try {
 }
 const again = createPostgres({ ...targets.work, max: 1 });
 try {
-  logCommand(logPath, TAG, `pg ${user}@${at}/${view}: count(*) of royalty_participations  [read only]`, `${at}/${view}`);
+  logCommand(logPath, TAG, `pg ${user}@${at}/${view}: count(*) of royalty_participations and royalty_operations  [read only]`, `${at}/${view}`);
   participations = Number((await again.pool.query<{ n: string }>('SELECT count(*)::text AS n FROM royalty_participations')).rows[0]?.n ?? -1);
+  operations = Number((await again.pool.query<{ n: string }>('SELECT count(*)::text AS n FROM royalty_operations')).rows[0]?.n ?? -1);
 } finally {
   await again.close();
 }
-const ok = auxTables === 0 && participations > 0 && state.participationsTable;
+const ok = auxTables === 0 && participations > 0 && operations > 0 && state.participationsTable;
 console.log(`${AUX_DATABASE}: dropped and created empty (${auxTables} tables)`);
-console.log(`${view}: ${state.tables} tables, ${participations} participations`);
-await writeFile(join(outDir, 'view_summary.json'), JSON.stringify({ view, zeroHead: head, migrations: migrations.length, tables: state.tables, participations, prismaMigrationsRows: state.migrationRows, aux: AUX_DATABASE, auxTables, ok, seconds: Math.round((performance.now() - started) / 1000) }, null, 2) + '\n');
+console.log(`${view}: ${state.tables} tables, ${participations} participations, ${operations} operations`);
+await writeFile(join(outDir, 'view_summary.json'), JSON.stringify({ view, zeroHead: head, migrations: migrations.length, tables: state.tables, participations, operations, prismaMigrationsRows: state.migrationRows, aux: AUX_DATABASE, auxTables, ok, seconds: Math.round((performance.now() - started) / 1000) }, null, 2) + '\n');
 console.log(`build-view: ${ok ? 'OK' : 'FAILED'} (${elapsed()})`);
 if (!ok) process.exitCode = 1;

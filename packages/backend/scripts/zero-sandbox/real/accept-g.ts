@@ -3,7 +3,9 @@
  *
  *  1. the working copy `parity_work_*` is rebuilt from the production dump (`build-work.ts`, as `g_freeze.md` says);
  *  2. the migration files the zero-erp branch adds to `main` are applied to it through `psql`;
- *  3. the participations of the ERP are loaded into `royalty_participations` (`load-participations.ts --apply`);
+ *  3. the participations of the ERP are loaded into `royalty_participations` (`load-participations.ts --apply`), then
+ *     its operations of the master area, holds, payees, answers and ad records into the five tables of the positions
+ *     job (`load-settlements.ts --apply`): the accruals must not move with those tables filled;
  *  4. the Believe lines of the local ClickHouse database `parity_work_*` are checked by counts and exact sums against
  *     the import jobs of the working copy and the lines of the ERP; only when they are not in place they are filled
  *     (`fill-clickhouse.ts`);
@@ -212,14 +214,17 @@ const idMapPath = join(outDir, 'id_map.json');
 await writeFile(idMapPath, JSON.stringify({ pairs: [...pairs.nickOfZero] }) + '\n');
 
 // ───────────────────────────── steps 1–3: the working copy ─────────────────────────────
-async function tableState(): Promise<{ table: boolean; rows: number; migrationsTable: number }> {
+/** The newest table of the branch: a copy that has it has every migration of the branch. */
+const NEWEST_TABLE = 'royalty_ad_expenses';
+async function tableState(): Promise<{ table: boolean; newest: boolean; rows: number; migrationsTable: number }> {
   const copy = createPostgres({ ...workTarget, ...READ_ONLY });
   try {
     logCommand(logPath, TAG, `pg ${workTarget.user}@${at}/${work}: the table royalty_participations and the rows of _prisma_migrations  [read only]`, `${at}/${work}`);
     const table = (await copy.pool.query<{ t: string | null }>("SELECT to_regclass('public.royalty_participations')::text AS t")).rows[0]?.t != null;
+    const newest = (await copy.pool.query<{ t: string | null }>(`SELECT to_regclass('public.${NEWEST_TABLE}')::text AS t`)).rows[0]?.t != null;
     const rows = table ? Number((await copy.pool.query<{ n: string }>('SELECT count(*)::text AS n FROM royalty_participations')).rows[0]?.n ?? 0) : 0;
     const migrationsTable = Number((await copy.pool.query<{ n: string }>('SELECT count(*)::text AS n FROM _prisma_migrations')).rows[0]?.n ?? 0);
-    return { table, rows, migrationsTable };
+    return { table, newest, rows, migrationsTable };
   } finally {
     await copy.close();
   }
@@ -258,7 +263,8 @@ async function buildWorkCopy(prefix: string): Promise<boolean> {
     }
   }
   const after = await tableState();
-  ok = step(`${prefix}2 migrations`, migrations.length > 0 && after.table && (before.table || applied === migrations.length) && after.migrationsTable === before.migrationsTable, { files: migrations.length, applied, alreadyThere: before.table, tableExists: after.table, prismaMigrationsRows: after.migrationsTable }, before.table ? 'the table of the branch is already there: nothing applied' : `${applied} of ${migrations.length} file(s) applied through psql; _prisma_migrations untouched (${after.migrationsTable} rows)`) && ok;
+  // a kept copy (--keep-work) built before the newest migration lacks its tables: it must be rebuilt, never patched here
+  ok = step(`${prefix}2 migrations`, migrations.length > 0 && after.table && after.newest && (before.table || applied === migrations.length) && after.migrationsTable === before.migrationsTable, { files: migrations.length, applied, alreadyThere: before.table, tableExists: after.table, newestTableExists: after.newest, prismaMigrationsRows: after.migrationsTable }, !after.newest && before.table ? `the copy lacks ${NEWEST_TABLE}: it was built before the newest migration of the branch, rebuild it (run without --keep-work)` : before.table ? 'the tables of the branch are already there: nothing applied' : `${applied} of ${migrations.length} file(s) applied through psql; _prisma_migrations untouched (${after.migrationsTable} rows)`) && ok;
   if (!ok) return false;
 
   // 3. the participations
@@ -267,6 +273,21 @@ async function buildWorkCopy(prefix: string): Promise<boolean> {
   const l = loaded.code === 0 && existsSync(loadPath) ? (JSON.parse(await readFile(loadPath, 'utf8')) as { erpParticipations: number; outcomes: Record<string, number>; referenceSidecar: number; after?: { rows: number; secondRun: { insert: number; update: number; remove: number } } }) : null;
   const second = l?.after?.secondRun;
   ok = step(`${prefix}3 participations`, loaded.code === 0 && !!l && !!second && second.insert + second.update + second.remove === 0 && l.after?.rows === l.outcomes.loaded && l.outcomes.loaded === l.referenceSidecar, { exitCode: loaded.code, participationsOfErp: l?.erpParticipations ?? null, outcomes: l?.outcomes ?? null, rowsInTable: l?.after?.rows ?? null, sidecarOfTheReference: l?.referenceSidecar ?? null }, l ? `${l.outcomes.loaded} of ${l.erpParticipations} participations loaded (${JSON.stringify(l.outcomes)}); the table holds ${l.after?.rows} rows; a second run changes nothing` : `load-participations.ts exit ${loaded.code}`) && ok;
+  if (!ok) return false;
+
+  // 3b. the operations, holds, payees, answers and ad records (positions and payouts, stage 2)
+  const settleDir = join(outDir, `${prefix}load-settlements`);
+  const settled = await erpScript(`${prefix}3b-load-settlements`, 'real/load-settlements.ts', ['--work', work, '--apply', '--out', settleDir, '--lists', join(settleDir, 'lists'), '--log', logPath, '--tag', TAG], `${at}/erp (read only) + ${at}/${work} (WRITE: royalty_operations, royalty_holds, royalty_payees, royalty_payout_answers, royalty_ad_expenses)`);
+  const settlePath = join(settleDir, 'settlements_load_summary.json');
+  type Counted = { read: number; outcomes: Record<string, number> };
+  const st = settled.code === 0 && existsSync(settlePath) ? (JSON.parse(await readFile(settlePath, 'utf8')) as { operations: Counted; holds: Counted; payees: Counted; answers: Counted; ads: Counted; after: Record<string, { rows: number; secondRun: { insert: number; update: number; remove: number } }> | null }) : null;
+  const tablesAfter = st?.after ? Object.values(st.after) : [];
+  ok = step(
+    `${prefix}3b operations, holds, payees, answers, ad records`,
+    settled.code === 0 && !!st && tablesAfter.length === 5 && tablesAfter.every((a) => a.secondRun.insert + a.secondRun.update + a.secondRun.remove === 0) && (st.operations.outcomes.loaded ?? 0) > 0,
+    { exitCode: settled.code, operations: st?.operations.outcomes ?? null, holds: st?.holds.outcomes ?? null, payees: st?.payees.outcomes ?? null, answers: st?.answers.outcomes ?? null, ads: st?.ads.outcomes ?? null, rows: st?.after ? Object.fromEntries(Object.entries(st.after).map(([k, v]) => [k, v.rows])) : null },
+    st ? `operations ${JSON.stringify(st.operations.outcomes)}; holds ${st.holds.outcomes.loaded} of ${st.holds.read}; payees ${st.payees.outcomes.loaded} of ${st.payees.read}; answers ${st.answers.outcomes.loaded} of ${st.answers.read}; ad records ${JSON.stringify(st.ads.outcomes)}; the five tables equal the plan` : `load-settlements.ts exit ${settled.code}`,
+  ) && ok;
   return ok;
 }
 

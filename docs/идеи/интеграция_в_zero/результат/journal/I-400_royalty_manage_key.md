@@ -47,3 +47,7 @@
 
 Спеки `main` `permissions/index.spec.ts` и `casl-ability.factory.spec.ts`: добавлены новые блоки, существующие
 проверки не менялись. Список `PERMISSION_GROUPS` и текст сида: по одной строке.
+
+## Аудит
+
+**Принято.** Независимый проверяющий, 2026-11-26. Отображение ключей прочитано в коде (`casl-ability.factory.ts`): `royalty.view` — только `read`, `royalty.manage` — `manage` на `RoyaltyParticipation` и ничего на `RoyaltyAccrual`. Спек `test/royalty-participations.rbac.e2e.spec.ts` (53 теста) прошёл в моём прогоне: с одним `royalty.view` показ последствий и обе записи — 403. На экране кнопка добавления, закрытие и обе формы стоят за `royalty.manage` (`royalty-participations-panel.tsx:62`), маршрут страницы — за `royalty.view`.
