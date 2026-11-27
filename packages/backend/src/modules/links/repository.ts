@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { Db } from '../../shared/pg-db';
 import { orgFree, orgQuery, orgRows, orgWhere, type OrgFree, type OrgScope } from '../../shared/org-scope';
-import { publishingTerms, songIsrc, songOwner, songSplitRows, songSplits, songwriterOwner, sublabelTerms } from './schema';
+import { publishingTerms, songIsrc, songOwner, songSplitRows, songSplits, songwriterOwner, sublabelTerms, zeroParticipant } from './schema';
 
 export type SongwriterOwnerRow = OrgFree<typeof songwriterOwner.$inferSelect>;
 export type SongIsrcRow = OrgFree<typeof songIsrc.$inferSelect>;
@@ -10,6 +10,7 @@ export type SongSplitVersionRow = OrgFree<typeof songSplits.$inferSelect>;
 export type SongSplitShareRow = OrgFree<typeof songSplitRows.$inferSelect>;
 export type PublishingTermRow = OrgFree<typeof publishingTerms.$inferSelect>;
 export type SublabelTermRow = OrgFree<typeof sublabelTerms.$inferSelect>;
+export type ZeroParticipantRow = OrgFree<typeof zeroParticipant.$inferSelect>;
 
 /** Which sublabel terms to read (D-217); the cancelled ones only on request. */
 export interface SublabelTermFilter {
@@ -93,6 +94,22 @@ export function createLinksRepository(db: Db, org: OrgScope) {
          DO UPDATE SET owner_id = $3, source = $4, decided_by = $5, decided_at = $6`,
         [r.songwriterId, r.ownerId, r.source, r.decidedBy, r.decidedAt],
       );
+    },
+    /** D-302: the participants of zero-erp and their pseudonyms. */
+    zeroParticipants: (): Promise<ZeroParticipantRow[]> =>
+      db.orm().select(orgFree(zeroParticipant)).from(zeroParticipant).where(orgWhere(org, zeroParticipant)),
+    /** One pseudonym per participant: a new decision takes the place of the old one. */
+    setZeroParticipant: async (r: ZeroParticipantRow) => {
+      await q(
+        `INSERT INTO links.zero_participant (org_id, zero_participant_id, zero_name, artist_id, source, decided_by, decided_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (org_id, zero_participant_id)
+         DO UPDATE SET zero_name = $3, artist_id = $4, source = $5, decided_by = $6, decided_at = $7`,
+        [r.zeroParticipantId, r.zeroName, r.artistId, r.source, r.decidedBy, r.decidedAt],
+      );
+    },
+    clearZeroParticipant: async (zeroParticipantId: string) => {
+      await db.orm().delete(zeroParticipant).where(orgWhere(org, zeroParticipant, eq(zeroParticipant.zeroParticipantId, zeroParticipantId)));
     },
     /** D-279: the owners of single songs. */
     songOwners: (): Promise<SongOwnerRow[]> => db.orm().select(orgFree(songOwner)).from(songOwner).where(orgWhere(org, songOwner)),

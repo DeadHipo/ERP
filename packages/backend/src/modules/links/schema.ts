@@ -2,7 +2,7 @@ import { date, numeric, pgSchema, text } from 'drizzle-orm/pg-core';
 import { isoTimestamp } from '../../shared/pg-db';
 
 // The links between modules (D-183): an operator's decisions that belong to no module, since modules do not know each
-// other. The ids are opaque text with no foreign key (D-121). The DDL is migrations/postgres/0024_links.sql, 0025_song_isrc.sql, 0026_publishing_terms.sql, 0027_terms_cancel.sql, 0029_isrc_terms.sql, 0033_sublabels.sql, 0041_song_owner.sql and 0042_song_splits.sql: change both.
+// other. The ids are opaque text with no foreign key (D-121). The DDL is migrations/postgres/0024_links.sql, 0025_song_isrc.sql, 0026_publishing_terms.sql, 0027_terms_cancel.sql, 0029_isrc_terms.sql, 0033_sublabels.sql, 0041_song_owner.sql, 0042_song_splits.sql and 0044_zero_participants.sql: change both.
 
 const s = pgSchema('links');
 
@@ -109,4 +109,19 @@ export const sublabelTerms = s.table('sublabel_terms', {
   cancelledAt: isoTimestamp('cancelled_at'),
   cancelledBy: text('cancelled_by'),
   cancelReason: text('cancel_reason'),
+});
+
+/**
+ * A participant of the splits of zero-erp → a pseudonym of the ERP (D-302, 0044_zero_participants.sql): the key that
+ * lets the splits of zero-erp be compared and carried over by id, not by name. One row per participant; a new
+ * decision replaces it. The money never reads it.
+ */
+export const zeroParticipant = s.table('zero_participant', {
+  orgId: text('org_id').notNull(),
+  zeroParticipantId: text('zero_participant_id').notNull(),
+  zeroName: text('zero_name').notNull(),
+  artistId: text('artist_id').notNull(),
+  source: text('source', { enum: ['name_isrc', 'name', 'manual'] }).notNull(),
+  decidedBy: text('decided_by').notNull(),
+  decidedAt: isoTimestamp('decided_at').notNull(),
 });

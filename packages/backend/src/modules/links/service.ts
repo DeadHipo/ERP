@@ -14,9 +14,10 @@ import {
   type SongwriterOwnerRow,
   type SublabelTermFilter,
   type SublabelTermRow,
+  type ZeroParticipantRow,
 } from './repository';
 
-export type { PublishingTermRow, SongIsrcRow, SongOwnerRow, SongwriterOwnerRow, SublabelTermFilter, SublabelTermRow };
+export type { PublishingTermRow, SongIsrcRow, SongOwnerRow, SongwriterOwnerRow, SublabelTermFilter, SublabelTermRow, ZeroParticipantRow };
 
 /** A version of a song split with its rows (D-287); `share` is a canonical decimal string. */
 export interface SongSplit extends SongSplitVersionRow {
@@ -257,6 +258,14 @@ export function createLinksService(db: Db, org: OrgScope) {
         return repo.isrcsOfSong(songId);
       });
     },
+    /** D-302: the participants of zero-erp and their pseudonyms (the facade checks the pseudonym). */
+    zeroParticipants: () => repo.zeroParticipants(),
+    async setZeroParticipant(input: Omit<ZeroParticipantRow, 'decidedAt'>): Promise<ZeroParticipantRow> {
+      if (!input.zeroParticipantId.trim()) throw new ValidationError('zeroParticipantId is required', undefined, 'zero_participant_required');
+      await repo.setZeroParticipant({ ...input, decidedAt: nowIso() });
+      return (await repo.zeroParticipants()).find((r) => r.zeroParticipantId === input.zeroParticipantId) as ZeroParticipantRow;
+    },
+    clearZeroParticipant: (zeroParticipantId: string) => repo.clearZeroParticipant(zeroParticipantId),
     /** D-279: the owners of single songs (a song's own owner wins over its songwriter's). */
     songOwners: () => repo.songOwners(),
     songOwner: (songId: string) => repo.songOwner(songId),
