@@ -40,7 +40,7 @@ const CODE_KEYS = [
   'DATABASE_URL', 'DIST_DATABASE_URL', 'REDIS_HOST', 'REDIS_PASSWORD', 'JWT_SECRET', 'PORT', 'SYNC_WORKER_OWNER', 'ABUSE_WORKER_OWNER', 'BELIEVE_SECRETS_KEY', 'S3_ENDPOINT', 'S3_ACCESS_KEY_ID',
   'NOTIFICATIONS_WEBHOOK_URL', 'SUPPORT_NOTIFICATIONS_WEBHOOK_URL', 'DEEPSEEK_BASE_URL', 'ZERO_ERP_API_BASE_URL', 'GOOGLE_SHEETS_SYNC_ENABLED', 'AI_WORKER_ENABLED', 'MAIL_ENABLED', 'ROYALTY_ENGINE_ENABLED',
   'TABLE_STATE_WRITES_ENABLED', 'BELIEVE_SYNC_CRON', 'CONTRACT_DOCUMENT_WORKER', 'DOCUMENTS_AGENT_INTAKE_ENABLED', 'DATAWARE_HOST', 'SMTP_HOST', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'SUPPORT_ASSIGNEE_TELEGRAM_IDS',
-  'PASSWORD_RESET_TOKEN_TTL_MINUTES', 'SPOTIFY_FOR_ARTISTS_REFRESH_TOKEN_FILE',
+  'PASSWORD_RESET_TOKEN_TTL_MINUTES', 'SPOTIFY_FOR_ARTISTS_REFRESH_TOKEN_FILE', 'ERP_URL', 'ERP_READ_TOKEN',
 ];
 const INPUT: StandInput = {
   path: '/usr/bin:/bin',
@@ -240,6 +240,32 @@ describe('the refusal before the start', () => {
       expect(TUNNEL_PORTS).not.toContain(port);
       expect([3000, 3001, 5173, 5432, 8123, 6379]).not.toContain(port);
     }
+  });
+});
+
+describe('the ERP balance keys of the stand (D-304)', () => {
+  const withErp = () => ({ env: standEnvironment({ ...INPUT, erpReadToken: 'read-token-of-the-erp' }), frontend: standFrontendEnvironment(INPUT) });
+
+  it('closes them without --erp, like any outside service', () => {
+    const { env } = good();
+    expect([env.ERP_URL, env.ERP_READ_TOKEN]).toEqual([STAND.closedUrl, '']);
+  });
+
+  it('names the local ERP API with its token with --erp, accepted, and hides the token in the record', () => {
+    const { env, frontend } = withErp();
+    expect([env.ERP_URL, env.ERP_READ_TOKEN]).toEqual([STAND.erpUrl, 'read-token-of-the-erp']);
+    expect(standRefusals(env, frontend, FACTS, CODE_KEYS)).toEqual([]);
+    expect(maskedEnvironment(env).ERP_READ_TOKEN).toBe('***');
+  });
+
+  it('refuses another ERP address, a token without the address, and the address without a token', () => {
+    const { env, frontend } = withErp();
+    expect(standRefusals({ ...env, ERP_URL: 'https://erp.example.test' }, frontend, FACTS, CODE_KEYS)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/ERP_URL must be the closed local address/), expect.stringMatching(/ERP_READ_TOKEN must be the empty string/), expect.stringMatching(/not local/)]),
+    );
+    expect(standRefusals({ ...env, ERP_URL: 'http://127.0.0.1:3001' }, frontend, FACTS, CODE_KEYS)).toEqual(expect.arrayContaining([expect.stringMatching(/ERP_URL must be the closed local address/)]));
+    expect(refusals((e) => (e.ERP_READ_TOKEN = 'leaked'))).toEqual([expect.stringMatching(/ERP_READ_TOKEN must be the empty string/)]);
+    expect(standRefusals({ ...env, ERP_READ_TOKEN: '' }, frontend, FACTS, CODE_KEYS)).toEqual([expect.stringMatching(/ERP_URL names the ERP without ERP_READ_TOKEN/)]);
   });
 });
 

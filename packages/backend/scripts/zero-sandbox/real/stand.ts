@@ -45,9 +45,13 @@ const JOB_DIR = join(REPO_ROOT, 'data', 'mvp-load', 'integration-zero', '2026-11
 const STAND_DIR = join(JOB_DIR, 'stand');
 const LOG = join(JOB_DIR, 'commands.log');
 const TAG = 'stage 4 stand';
-const BRANCH = 'feature/royalty-engine-main';
+// D-304: `STAND_BRANCH` stands another local branch of zero-erp in its own worktree beside the repository (the default
+// branch keeps the worktree of D-299). The checkout of zero-erp must be on that branch, as before.
+const DEFAULT_BRANCH = 'feature/royalty-engine-main';
+const BRANCH = process.env.STAND_BRANCH?.trim() || DEFAULT_BRANCH;
+if (!/^[A-Za-z0-9._/-]+$/.test(BRANCH)) throw new Error(`stand: the branch name "${BRANCH}" is refused`);
 const ZERO = resolve(REPO_ROOT, '..', 'zero-erp');
-const WORKTREE = resolve(REPO_ROOT, '..', 'zero-erp-royalty-stand');
+const WORKTREE = resolve(REPO_ROOT, '..', BRANCH === DEFAULT_BRANCH ? 'zero-erp-royalty-stand' : `zero-erp-stand-${BRANCH.replace(/[^A-Za-z0-9]+/g, '-')}`);
 const STATE = join(STAND_DIR, 'stand.json');
 const GUARD = join(STAND_DIR, NET_GUARD_FILE);
 const GUARD_LOG = join(STAND_DIR, 'net-guard.log');
@@ -290,7 +294,7 @@ async function stop(quiet = false): Promise<void> {
 
 // ───────────────────────────── start ─────────────────────────────
 
-async function start(view: string, clickhouse: string, backendNode: string): Promise<void> {
+async function start(view: string, clickhouse: string, backendNode: string, withErp: boolean): Promise<void> {
   if (!existsSync(backendNode)) throw new Error(`stand: the Node binary ${backendNode} does not exist`);
   const nodeVersion = execFileSync(backendNode, ['--version'], { encoding: 'utf8' }).trim();
   mkdirSync(STAND_DIR, { recursive: true });
@@ -307,7 +311,7 @@ async function start(view: string, clickhouse: string, backendNode: string): Pro
   const codeKeys = codeKeysOf(WORKTREE);
   writeFileSync(GUARD, NET_GUARD_SOURCE);
   const shared = { path: need('PATH'), home: need('HOME'), netGuard: GUARD, netGuardLog: GUARD_LOG };
-  const env = standEnvironment({ ...shared, pgUser: pg.user, pgPassword: pg.password, viewDatabase: view, clickhouseUser: need('CLICKHOUSE_USERNAME'), clickhousePassword: process.env.CLICKHOUSE_PASSWORD ?? '', clickhouseDatabase: clickhouse, jwtSecret: randomBytes(48).toString('base64url'), codeKeys });
+  const env = standEnvironment({ ...shared, pgUser: pg.user, pgPassword: pg.password, viewDatabase: view, clickhouseUser: need('CLICKHOUSE_USERNAME'), clickhousePassword: process.env.CLICKHOUSE_PASSWORD ?? '', clickhouseDatabase: clickhouse, jwtSecret: randomBytes(48).toString('base64url'), codeKeys, erpReadToken: withErp ? need('MCP_READ_TOKEN') : undefined });
   const frontend = standFrontendEnvironment(shared);
   const f = facts();
   assertStand(env, frontend, f, codeKeys);
@@ -415,7 +419,11 @@ else if (command === 'start') {
   // The royalty routes do not depend on it since I-332; the routes of main that narrow by that actor still do.
   const at = rest.indexOf('--node');
   const node = at >= 0 ? rest.splice(at, 2)[1] : undefined;
-  await start(rest[0] ?? DEFAULT_VIEW_DATABASE, DEFAULT_WORK_DATABASE, resolve(node ?? process.execPath));
+  // `--erp` (D-304): the backend reads the artist balance from the ERP API of this machine (STAND.erpUrl) with the
+  // read token of the ERP's .env; without it the ERP keys stay closed like any outside service
+  const erpAt = rest.indexOf('--erp');
+  if (erpAt >= 0) rest.splice(erpAt, 1);
+  await start(rest[0] ?? DEFAULT_VIEW_DATABASE, DEFAULT_WORK_DATABASE, resolve(node ?? process.execPath), erpAt >= 0);
 }
 else if (command === 'stop') await stop();
 else if (command === 'status') await status();
@@ -430,6 +438,6 @@ else if (command === 'connections') {
     process.exitCode = 2;
   }
 } else {
-  console.error('usage: stand.ts prepare | start [parity_view_…] [--node <node binary of the backend>] | status | connections <label> | stop');
+  console.error('usage: [STAND_BRANCH=<branch>] stand.ts prepare | start [parity_view_…] [--node <node binary of the backend>] [--erp] | status | connections <label> | stop');
   process.exitCode = 64;
 }

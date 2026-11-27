@@ -36,7 +36,12 @@ export const STAND = {
   closedPort: '9',
   auxDatabase: 'royalty_local_aux',
   listenHost: '127.0.0.1',
+  /** D-304: the ERP API of this machine (the dev API of the ERP), the only address the ERP keys may name. */
+  erpUrl: 'http://127.0.0.1:3000',
 } as const;
+
+/** D-304: the keys of the ERP balance of zero-erp; set only with `--erp`, else closed / empty like any other. */
+export const ERP_KEYS = { url: 'ERP_URL', token: 'ERP_READ_TOKEN' } as const;
 
 export const VIEW_DATABASE = /^parity_view_[a-z0-9_]+$/;
 const CLICKHOUSE_DATABASE = /^parity_(work|view)_[a-z0-9_]+$/;
@@ -153,6 +158,8 @@ export interface StandInput {
   /** Absolute path of `stand-net-guard.cjs` and of the file it appends refused connections to. */
   netGuard: string;
   netGuardLog: string;
+  /** D-304: the read token of the local ERP API; with it ERP_URL names that API, without it the keys stay closed. */
+  erpReadToken?: string;
 }
 
 const pgUrl = (user: string, password: string, database: string): string => `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${STAND.postgresPort}/${database}`;
@@ -190,6 +197,7 @@ export function standEnvironment(input: StandInput): Record<string, string> {
     NODE_OPTIONS: `--max-old-space-size=8192 --require ${input.netGuard}`,
     STAND_NET_GUARD_LOG: input.netGuardLog,
   });
+  if (input.erpReadToken) Object.assign(env, { [ERP_KEYS.url]: STAND.erpUrl, [ERP_KEYS.token]: input.erpReadToken });
   return env;
 }
 
@@ -210,7 +218,7 @@ export function maskedEnvironment(env: Readonly<Record<string, string>>): Record
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (value === '') out[key] = '';
-    else if (key === 'JWT_SECRET' || key === 'CLICKHOUSE_PASSWORD') out[key] = '***';
+    else if (key === 'JWT_SECRET' || key === 'CLICKHOUSE_PASSWORD' || key === ERP_KEYS.token) out[key] = '***';
     else out[key] = value.replace(/(:\/\/[^:/@\s]+):[^@\s]+@/g, '$1:***@');
   }
   return out;
@@ -296,7 +304,11 @@ export function standRefusals(env: Readonly<Record<string, string>>, frontend: R
 
   // every key, by its class
   for (const key of ABSENT_KEYS) if (key in env || key in frontend) out.push(`${key} must not be set at all`);
+  // D-304: the ERP keys are either closed (as their class says) or name the local ERP API with a token, together
+  const erpOn = env[ERP_KEYS.url] === STAND.erpUrl;
+  if (erpOn && !env[ERP_KEYS.token]) out.push(`${ERP_KEYS.url} names the ERP without ${ERP_KEYS.token}`);
   for (const key of new Set([...codeKeys, ...ALWAYS_EMPTY_KEYS, ...Object.keys(env)])) {
+    if (erpOn && (key === ERP_KEYS.url || key === ERP_KEYS.token)) continue;
     const kind = classOfKey(key);
     const value = env[key];
     if (kind === 'empty' && value !== '') out.push(`${key} must be the empty string${value === undefined ? ' (it is not set)' : ''}`);
