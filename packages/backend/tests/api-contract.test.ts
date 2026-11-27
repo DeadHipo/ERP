@@ -655,6 +655,12 @@ const OPERATOR = 'contract-test';
     await call('get', '/artists', { query: { label: zero.id } });
     await call('get', '/artists/balances', { query: { label: zero.id } });
     await call('get', '/artists/:id/balance', { params: { id: a1.id }, query: { label: zero.id } });
+    // D-304: the balance by a participant of zero-erp: the numbers of the artist balance; an unknown one is 404
+    await (await orgs.get(orgId)).facade.setZeroParticipants([{ zeroParticipantId: 'zp-1', zeroName: 'Synth One', artistId: a1.id, source: 'manual' }], 'tester');
+    const zb = await call('get', '/zero/participants/:id/balance', { params: { id: 'zp-1' }, query: { label: zero.id } });
+    const ab = await call('get', '/artists/:id/balance', { params: { id: a1.id }, query: { label: zero.id } });
+    expect([zb.artistId, zb.position, zb.payout]).toEqual([a1.id, ab.total.position ?? '0', ab.payout]);
+    expect((await R.get('/api/v1/zero/participants/zp-none/balance')).body.error?.code).toBe('zero_participant_unmapped');
     await call('get', '/tracks/summary', { query: { month: '2026-07' } });
     await call('get', '/tracks/summary', { query: { label: zero.id } });
     await call('get', '/tracks/catalog', { query: { label: zero.id } });

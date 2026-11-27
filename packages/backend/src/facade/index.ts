@@ -83,6 +83,7 @@ export function openFacade(config: FacadeConfig) {
 
   const splitsPart = splitsApi(ctx);
   const payoutsPart = payoutsApi(ctx);
+  const artistPart = artistViewApi(ctx, splitsPart);
   return {
     db,
     /** The organization every module of this facade is opened under (D-170). */
@@ -94,7 +95,7 @@ export function openFacade(config: FacadeConfig) {
     ...sourcesApi(ctx),
     ...reportsApi(ctx),
     ...ownerViewApi(ctx),
-    ...artistViewApi(ctx, splitsPart),
+    ...artistPart,
     ...payoutsPart,
     ...auditApi(ctx),
     ...searchApi(ctx),
@@ -114,7 +115,7 @@ export function openFacade(config: FacadeConfig) {
     ...cutsApi(ctx, payoutsPart),
     ...pubV2LinksApi(ctx, { pubv2, links }),
     ...sublabelsApi(ctx, { links }),
-    ...zeroMapApi(ctx, { links }),
+    ...zeroMapApi(ctx, { links, artistBalance: artistPart.artistBalance }),
     ...sublabelReportApi(ctx, { links }),
   };
 }

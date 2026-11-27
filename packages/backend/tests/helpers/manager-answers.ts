@@ -19,6 +19,7 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   'POST /artists': 'O',
   'GET /artists/:id': 'R',
   'GET /artists/:id/balance': 'L',
+  'GET /zero/participants/:id/balance': 'L', // D-304: the balance of a participant of zero-erp, as the artist balance
   'POST /artists/:id/owner': 'x',
   'GET /tracks': 'O',
   'POST /tracks': 'O',

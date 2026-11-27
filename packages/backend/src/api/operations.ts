@@ -562,6 +562,17 @@ const operations: ApiOperation[] = [
     response: R.artistBalanceSchema,
   },
   {
+    method: 'get',
+    path: '/zero/participants/:id/balance',
+    access: 'org',
+    ability: { action: 'read_money', subject: 'artists', scope: 'label' },
+    tag: 'artists',
+    summary:
+      'D-304: the balance of the pseudonym a participant of zero-erp maps to (links.zero_participant, D-302): its position and the payout gate, the numbers of GET /artists/:id/balance; 404 zero_participant_unmapped without a map row. Read by the artist card of zero-erp with the read token',
+    query: S.labelQuery,
+    response: R.zeroParticipantBalanceSchema,
+  },
+  {
     method: 'post',
     path: '/artists/:id/owner',
     access: 'org',

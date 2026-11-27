@@ -39,6 +39,7 @@ describe('operation coverage', () => {
         'GET /reconciliation',
         'GET /releases/registry',
         'GET /tracks/:isrc/explain',
+        'GET /zero/participants/:id/balance', // D-304: read by zero-erp, not a screen
       ].sort(),
     );
     for (const r of refusals) expect(r.reason.length).toBeGreaterThan(15);

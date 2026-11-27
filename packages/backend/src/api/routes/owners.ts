@@ -89,6 +89,11 @@ export function ownersRouter(facade: Facade) {
     }),
   );
   r.get('/artists/:id', async (req, res) => res.json(await facade.artistDetail(param(req, 'id'), viewerOf(res))));
+  // D-304: the balance by the id of a participant of zero-erp (its artist card reads it with the read token)
+  r.get('/zero/participants/:id/balance', async (req, res) => {
+    const { label } = parse(S.labelQuery, req.query);
+    res.json(await facade.zeroParticipantBalance(param(req, 'id'), label, viewerOf(res)));
+  });
   r.get('/artists/:id/balance', async (req, res) =>
     timed(`GET /artists/${param(req, 'id')}/balance`, async () => {
       const { label, ...period } = parse(S.labelPeriodQuery, req.query);

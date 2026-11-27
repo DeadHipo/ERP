@@ -1657,6 +1657,17 @@ export const artistBalanceSchema = z.object({
 });
 export type ArtistBalance = z.infer<typeof artistBalanceSchema>;
 
+/** `GET /zero/participants/:id/balance` (D-304): the balance of the pseudonym a participant of zero-erp maps to (D-302), for the artist card of zero-erp. */
+export const zeroParticipantBalanceSchema = z.object({
+  zeroParticipantId: z.string().describe('The id of the participant in zero-erp'),
+  artistId: z.string().describe(D.artistId),
+  pseudonym: z.string().describe(D.pseudonym),
+  label: labelRef.nullable().describe('The label the money is restricted to (D-168); null = every book'),
+  position: money.describe('The position of the pseudonym (D-181): what the label owes it over its books, negative when it owes'),
+  payout: payoutGateSchema.describe('Can it be paid now, how much (amountCents) and why not: the gate of `GET /artists/:id/balance` (D-291)'),
+});
+export type ZeroParticipantBalance = z.infer<typeof zeroParticipantBalanceSchema>;
+
 /** `GET /artists/balances` (P11, D-167): the totals of `GET /artists/:id/balance` for a list of pseudonyms, from one calculation. */
 export const artistBalanceItemSchema = z.object({
   artistId: z.string().describe(D.artistId),

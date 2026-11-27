@@ -1,4 +1,7 @@
-import { NotFoundError, ValidationError } from '../shared/errors';
+import { AppError, NotFoundError, ValidationError } from '../shared/errors';
+import { ALL_VIEWER, type Viewer } from './viewer';
+import type { PeriodFilter } from './calculation';
+import { Decimal } from '../shared/money';
 import type { LinksService, ZeroParticipantRow } from '../modules/links';
 import type { FacadeContext } from './context';
 
@@ -13,7 +16,15 @@ export interface ZeroParticipantDecision {
   source: ZeroParticipantRow['source'];
 }
 
-export function zeroMapApi(ctx: FacadeContext, m: { links: LinksService }) {
+type ArtistBalanceOf = (artistId: string, f: PeriodFilter, labelId?: string, viewer?: Viewer) => Promise<{
+  artistId: string;
+  pseudonym: string;
+  label: { id: string; name: string } | null;
+  total: { position?: Decimal };
+  payout: { allowed: boolean; reason: string | null; amountCents: number };
+}>;
+
+export function zeroMapApi(ctx: FacadeContext, m: { links: LinksService; artistBalance: ArtistBalanceOf }) {
   const { owners, db } = ctx;
   const { links } = m;
   return {
@@ -24,6 +35,25 @@ export function zeroMapApi(ctx: FacadeContext, m: { links: LinksService }) {
         const a = index.get(r.artistId);
         return { ...r, artistId: a?.id ?? r.artistId, pseudonym: a?.pseudonym ?? null, ownerId: a?.ownerId ?? null };
       });
+    },
+
+    /**
+     * D-304: the balance of the pseudonym a participant of zero-erp maps to, for the artist card of zero-erp: its
+     * position and the gate of `artistBalance` (the same numbers). `404 zero_participant_unmapped` without a map row.
+     */
+    async zeroParticipantBalance(zeroParticipantId: string, labelId?: string, viewer: Viewer = ALL_VIEWER) {
+      const row = (await links.zeroParticipants()).find((r) => r.zeroParticipantId === zeroParticipantId);
+      if (!row) throw new AppError(`The participant ${zeroParticipantId} of zero-erp has no pseudonym`, 404, 'zero_participant_unmapped');
+      const artistId = (await owners.artistIndex()).get(row.artistId)?.id ?? row.artistId;
+      const b = await m.artistBalance(artistId, {}, labelId, viewer);
+      return {
+        zeroParticipantId,
+        artistId: b.artistId,
+        pseudonym: b.pseudonym,
+        label: b.label,
+        position: b.total.position ?? new Decimal(0),
+        payout: b.payout,
+      };
     },
 
     /**

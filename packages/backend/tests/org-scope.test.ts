@@ -237,6 +237,8 @@ describe('two organizations behind the login: the API (D-170)', () => {
   type Ids = {
     owner: string; artist: string; artist2: string; track: string; document: string; split: string;
     participation: string; label: string; sublabel: string; file: string;
+    /** D-304: a participant of zero-erp mapped to a pseudonym */
+    zeroParticipant: string;
     operation: string; ad: string; isrc: string; upc: string; account: string; member: string; grant: string;
     pubFile: string;
     songwriter: string;
@@ -357,9 +359,11 @@ describe('two organizations behind the login: the API (D-170)', () => {
       .query({ dryRun: '0' })
       .send({ percent: '50', validFrom: '2026-01', documentId: db_.id, items: [{ isrc: ISRC_B }] });
     expect(sublTermsB.status, JSON.stringify(sublTermsB.body)).toBe(201);
+    // D-304: B's participant of zero-erp (the map has no API: written through B's facade)
+    await (await orgs.get(orgB)).facade.setZeroParticipants([{ zeroParticipantId: `zp-b-${sfx}`, zeroName: 'B Zero Secret', artistId: ab.id, source: 'manual' }], 'tests');
     B = {
       owner: ob.id, artist: ab.id, artist2: ab2.id, track: tb.id, document: db_.id, split: spb.id, participation: pb.id,
-      label: lb.id, sublabel: sb.id, file: fb.body.id, operation: opb.id,
+      label: lb.id, sublabel: sb.id, file: fb.body.id, operation: opb.id, zeroParticipant: `zp-b-${sfx}`,
       ad: adb.created[0].id, isrc: ISRC_B, upc: UPC_B, account: '2799555', pubFile: pubFile.body.id, songwriter: pubWriters[0]?.id as string, song: pubSongs[0]?.songId as string,
       contract: cb.id, payee: payeeB.id, hold: holdB.id, answer: answerB.id,
       subl: sublB.id, sublTerm: sublTermsB.body.termIds[0], platform: platformB.id, releasePlatform: releasePlatformB.id,
@@ -375,7 +379,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     const u = () => randomUUID();
     return {
       owner: u(), artist: u(), artist2: u(), track: u(), document: u(), split: u(), participation: u(), label: u(),
-      sublabel: u(), file: u(), operation: u(), ad: u(), isrc: 'QZTST2698888',
+      sublabel: u(), file: u(), operation: u(), zeroParticipant: u(), ad: u(), isrc: 'QZTST2698888',
       upc: '2698800000001', account: '2799666', member: u(), grant: u(), pubFile: u(), songwriter: u(), song: u(), contract: u(), payee: u(), hold: u(), answer: u(), cut: u(), subl: u(), sublTerm: u(), platform: u(), releasePlatform: u(),
     };
   };
@@ -407,6 +411,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'POST /artists': (x) => ({ body: { pseudonym: 'Into A', ownerId: x.owner } }),
     'GET /artists/:id': (x) => ({ params: { id: x.artist } }),
     'GET /artists/:id/balance': (x) => ({ params: { id: x.artist } }),
+    'GET /zero/participants/:id/balance': (x) => ({ params: { id: x.zeroParticipant } }), // D-304
     'POST /artists/:id/owner': (x) => ({ params: { id: x.artist }, body: { ownerId: A.owner } }),
     'GET /tracks': () => ({}),
     'PATCH /tracks/:id': (x) => ({ params: { id: x.track }, body: { note: 'n' } }),
