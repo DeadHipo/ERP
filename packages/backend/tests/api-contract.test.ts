@@ -661,6 +661,11 @@ const OPERATOR = 'contract-test';
     const ab = await call('get', '/artists/:id/balance', { params: { id: a1.id }, query: { label: zero.id } });
     expect([zb.artistId, zb.position, zb.payout]).toEqual([a1.id, ab.total.position ?? '0', ab.payout]);
     expect((await R.get('/api/v1/zero/participants/zp-none/balance')).body.error?.code).toBe('zero_participant_unmapped');
+    // D-307: the breakdown of the same balance
+    const zd = await call('get', '/zero/participants/:id/balance', { params: { id: 'zp-1' }, query: { label: zero.id, detail: '1' } });
+    expect([zd.position, zd.detail.settlement.total.position ?? zd.position]).toEqual([zb.position, zb.position]);
+    expect(zd.detail.tracks.map((t: { isrc: string }) => t.isrc).sort()).toEqual(ab.tracks.map((t: { isrc: string }) => t.isrc).sort());
+    expect(zb.detail).toBeUndefined();
     await call('get', '/tracks/summary', { query: { month: '2026-07' } });
     await call('get', '/tracks/summary', { query: { label: zero.id } });
     await call('get', '/tracks/catalog', { query: { label: zero.id } });

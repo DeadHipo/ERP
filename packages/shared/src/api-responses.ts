@@ -1665,6 +1665,42 @@ export const zeroParticipantBalanceSchema = z.object({
   label: labelRef.nullable().describe('The label the money is restricted to (D-168); null = every book'),
   position: money.describe('The position of the pseudonym (D-181): what the label owes it over its books, negative when it owes'),
   payout: payoutGateSchema.describe('Can it be paid now, how much (amountCents) and why not: the gate of `GET /artists/:id/balance` (D-291)'),
+  detail: z
+    .object({
+      settlement: artistBalanceSchema.shape.settlement,
+      waiting: money.describe('Income that waits (C), all time: not in the position'),
+      waitingBreakdown: artistBalanceSchema.shape.period.shape.waitingBreakdown,
+      tracks: z
+        .array(
+          z.object({
+            isrc: z.string().describe(D.isrc),
+            title: z.string().nullable().describe('The title of the track in the ERP registry'),
+            net: money.describe('Σ net of the units of the track where the pseudonym has an allocation'),
+            earned: money.describe('The master income of the pseudonym on the track, confirmed (B)'),
+            waiting: money.describe('The master income of the pseudonym on the track that waits (C)'),
+          }),
+        )
+        .describe('The master income by track, all time, largest first'),
+      publishing: artistBalanceSchema.shape.publishing,
+      operations: z
+        .array(
+          z.object({
+            id: z.string().describe(D.operationId),
+            date,
+            kind: z.string().describe('payout, advance, deduction, credit, return, buyout, forgiveness, writeoff, adjustment (D-173)'),
+            area: z.enum(['master', 'publishing']),
+            labelId: z.string().nullable().describe(D.labelId),
+            amount: money.describe('USD, as stored (an adjustment is signed)'),
+            counted: z.boolean().describe('false: active but not counted yet (no proof, document not approved)'),
+            comment: z.string(),
+          }),
+        )
+        .describe('The active operations recorded on the pseudonym, newest first (the owner\'s operations without a pseudonym are in `settlement.*.shared`)'),
+      advances: artistBalanceSchema.shape.positions,
+      ads: artistBalanceSchema.shape.ads,
+    })
+    .optional()
+    .describe('D-307: with detail=1, the breakdown of the position'),
 });
 export type ZeroParticipantBalance = z.infer<typeof zeroParticipantBalanceSchema>;
 

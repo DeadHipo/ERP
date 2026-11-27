@@ -1,6 +1,8 @@
 import { AppError, NotFoundError, ValidationError } from '../shared/errors';
 import { ALL_VIEWER, type Viewer } from './viewer';
-import type { PeriodFilter } from './calculation';
+import type { artistViewApi } from './artist-view';
+
+type ArtistViewApi = ReturnType<typeof artistViewApi>;
 import { Decimal } from '../shared/money';
 import type { LinksService, ZeroParticipantRow } from '../modules/links';
 import type { FacadeContext } from './context';
@@ -16,16 +18,10 @@ export interface ZeroParticipantDecision {
   source: ZeroParticipantRow['source'];
 }
 
-type ArtistBalanceOf = (artistId: string, f: PeriodFilter, labelId?: string, viewer?: Viewer) => Promise<{
-  artistId: string;
-  pseudonym: string;
-  label: { id: string; name: string } | null;
-  total: { position?: Decimal };
-  payout: { allowed: boolean; reason: string | null; amountCents: number };
-}>;
+type ArtistBalanceOf = ArtistViewApi['artistBalance'];
 
 export function zeroMapApi(ctx: FacadeContext, m: { links: LinksService; artistBalance: ArtistBalanceOf }) {
-  const { owners, db } = ctx;
+  const { owners, db, settlements } = ctx;
   const { links } = m;
   return {
     /** Every decision with the pseudonym as it is now (a merged pseudonym reads as its survivor). */
@@ -41,18 +37,45 @@ export function zeroMapApi(ctx: FacadeContext, m: { links: LinksService; artistB
      * D-304: the balance of the pseudonym a participant of zero-erp maps to, for the artist card of zero-erp: its
      * position and the gate of `artistBalance` (the same numbers). `404 zero_participant_unmapped` without a map row.
      */
-    async zeroParticipantBalance(zeroParticipantId: string, labelId?: string, viewer: Viewer = ALL_VIEWER) {
+    async zeroParticipantBalance(zeroParticipantId: string, labelId?: string, viewer: Viewer = ALL_VIEWER, opts: { detail?: boolean } = {}) {
       const row = (await links.zeroParticipants()).find((r) => r.zeroParticipantId === zeroParticipantId);
       if (!row) throw new AppError(`The participant ${zeroParticipantId} of zero-erp has no pseudonym`, 404, 'zero_participant_unmapped');
       const artistId = (await owners.artistIndex()).get(row.artistId)?.id ?? row.artistId;
       const b = await m.artistBalance(artistId, {}, labelId, viewer);
-      return {
+      const head = {
         zeroParticipantId,
         artistId: b.artistId,
         pseudonym: b.pseudonym,
         label: b.label,
         position: b.total.position ?? new Decimal(0),
         payout: b.payout,
+      };
+      if (!opts.detail) return head;
+      // D-307: the breakdown of the same balance; the operations are the pseudonym's own (of the book of the view)
+      const ids = new Set([artistId, ...[...(await owners.artistIndex())].filter(([, a]) => a.id === artistId).map(([id]) => id)]);
+      const [titles, ops] = await Promise.all([
+        owners.listTracks({ isrcs: b.tracks.map((t) => t.isrc) }),
+        Promise.all([...ids].map((id) => settlements.listOperations({ artistId: id }))).then((x) => x.flat()),
+      ]);
+      const titleOf = new Map(titles.map((t) => [t.isrc, t.title]));
+      const pending = new Set(b.pendingOperations.map((o) => o.operationId));
+      return {
+        ...head,
+        detail: {
+          settlement: b.settlement,
+          waiting: b.total.waiting,
+          waitingBreakdown: b.period.waitingBreakdown,
+          tracks: b.tracks
+            .map((t) => ({ isrc: t.isrc, title: titleOf.get(t.isrc) ?? null, net: t.net, earned: t.amount, waiting: t.waiting }))
+            .sort((x, y) => new Decimal(y.earned).add(y.waiting).cmp(new Decimal(x.earned).add(x.waiting))),
+          publishing: b.publishing,
+          operations: ops
+            .filter((o) => o.active && (!b.label || o.labelId === b.label.id))
+            .sort((x, y) => y.date.localeCompare(x.date) || x.id.localeCompare(y.id))
+            .map((o) => ({ id: o.id, date: o.date, kind: o.kind, area: o.area, labelId: o.labelId, amount: new Decimal(o.amountCents).div(100), counted: !pending.has(o.id), comment: o.comment })),
+          advances: b.positions.filter((p) => ids.has(p.artistId)),
+          ads: b.ads,
+        },
       };
     },
 

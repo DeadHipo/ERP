@@ -27,6 +27,10 @@ export const labelQuery = z.object({
   label: z.string().optional().describe('Id of an own label: the answer restricted to that label (D-168); 404 unknown'),
 });
 export const labelPeriodQuery = periodQuery.extend(labelQuery.shape);
+/** `GET /zero/participants/:id/balance` (D-304, D-307): `detail=1` adds the breakdown (tracks, publishing, operations, advances, ads). */
+export const zeroBalanceQuery = labelQuery.extend({
+  detail: z.enum(['0', '1']).optional().describe('1 = also the breakdown of the position (D-307)'),
+});
 /**
  * The paging of the long lists (D-177). Without both the answer of a session is the whole list as before; with one of
  * them, and always for the read token, it is a page with `total`, `limit`, `offset`.
