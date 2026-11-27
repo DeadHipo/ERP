@@ -33,14 +33,14 @@ export function createSplitsRepository(db: Db, org: OrgScope) {
     },
     getSplit: async (id: string) =>
       (await orm().select(C.splits).from(splits).where(orgWhere(org, splits, eq(splits.id, id))))[0],
-    splitsOfIsrc: (isrc: string) =>
+    splitsOfIsrc: async (isrc: string): Promise<SplitRow[]> =>
       orm()
         .select(C.splits)
         .from(splits)
         .where(orgWhere(org, splits, eq(splits.isrc, isrc)))
         .orderBy(asc(splits.validFrom)),
     /** Every split, or (the unit scope of the facade, D-162) only those of the given ISRCs. */
-    allSplits: (isrcs?: string[]) =>
+    allSplits: async (isrcs?: string[]): Promise<SplitRow[]> =>
       isrcs && isrcs.length === 0
         ? Promise.resolve([] as SplitRow[])
         : orm()
@@ -144,3 +144,6 @@ export function createSplitsRepository(db: Db, org: OrgScope) {
       ).map((r) => r.splitId),
   };
 }
+
+/** The repository of splits as the service sees it; the facade may wrap its reads (D-303). */
+export type SplitsRepository = ReturnType<typeof createSplitsRepository>;

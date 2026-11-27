@@ -4,7 +4,7 @@ import { assertIsrc, newId } from '../../shared/identifiers';
 import { assertDate, nowIso, type IsoDate } from '../../shared/dates';
 import type { Db } from '../../shared/pg-db';
 import type { OrgScope } from '../../shared/org-scope';
-import type { ParticipationRow, ShareRow, SplitRow } from './repository';
+import type { ParticipationRow, ShareRow, SplitRow, SplitsRepository } from './repository';
 import { createSplitsRepository } from './repository';
 
 export interface ShareInput {
@@ -128,8 +128,13 @@ const overlaps = (
   b: { validFrom: string; validTo: string | null },
 ) => a.validFrom < (b.validTo ?? '9999-12-31') && b.validFrom < (a.validTo ?? '9999-12-31');
 
-export function createSplitsService(db: Db, org: OrgScope) {
-  const repo = createSplitsRepository(db, org);
+/**
+ * `wrap` (D-303): the facade may replace the reads of splits and shares (a source of splits outside this module, the
+ * zero-erp download in development). The module stays the only place that turns rows into splits and indexes.
+ */
+export function createSplitsService(db: Db, org: OrgScope, wrap?: (base: SplitsRepository) => SplitsRepository) {
+  const base = createSplitsRepository(db, org);
+  const repo = wrap ? wrap(base) : base;
 
   function view(s: SplitRow, shares: ShareRow[]): SplitView {
     const own = shares.filter((x) => x.splitId === s.id);

@@ -165,6 +165,7 @@ try {
   // ---- the table
   const sumMap = (m: Map<string, Decimal>) => [...m.values()].reduce((a, x) => a.add(x), ZERO);
   const keys = new Set([...main.keys(), ...[...erp.keys()].filter((k) => !main.has(k))]);
+  const monthRows: string[] = [];
   const lines = [...keys].map((key) => {
     const m = main.get(key) ?? newMain();
     const e = key.startsWith('nick:') ? undefined : erp.get(key);
@@ -175,6 +176,8 @@ try {
       const mainNet = (m.income.get(month) ?? ZERO).sub(m.carveNetted.get(month) ?? ZERO);
       return { month, main: mainNet, erpB: em.B, erpC: em.C, net: em.net, diff: em.B.add(em.C).sub(mainNet) };
     });
+    for (const x of byMonth)
+      monthRows.push([key, a?.pseudonym ?? [...m.nicknames].sort().join(' / '), x.month, money(x.main), money(x.erpB), money(x.erpC), money(x.diff)].join(';'));
     const erpMaster = byMonth.reduce((s, x) => s.add(x.erpB).add(x.erpC), ZERO);
     const mainRoyalties = sumMap(m.income).sub(sumMap(m.carveNetted));
     const credits = (e?.byKind.get('credit') ?? ZERO).neg(); // a credit is stored with a negative amount
@@ -225,6 +228,8 @@ try {
     join(out, 'base.csv'),
     [cols.join(';'), ...lines.map((l) => [l.key, l.pseudonym ?? l.nicknames.join(' / '), l.nicknameStatus, l.diff.royalties, l.diff.publishing, l.diff.expense, l.diff.ads, l.diff.total, l.absTotal, l.months.length, l.main.financeBalance, l.erp.position ?? ''].join(';'))].join('\n'),
   );
+  // every month of every pseudonym, also the equal ones (the base table keeps only the months that differ)
+  writeFileSync(join(out, 'royalties_by_month.csv'), ['key;pseudonym;month;main;erp_B;erp_C;diff', ...monthRows].join('\n'));
   const over = lines.filter((l) => D(l.diff.total).abs().gt(T) || D(l.absTotal).gt(T));
   const s = (f: (l: (typeof lines)[number]) => string) => money(lines.reduce((a, l) => a.add(D(f(l)).abs()), ZERO));
   console.log(`pseudonyms and nicknames: ${lines.length}; with a difference above 1: ${over.length}`);

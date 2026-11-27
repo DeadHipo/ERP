@@ -23,3 +23,5 @@ creates one `assumption` document in owners and calls `confirmSplit(id, doc)` pe
 knows no pseudonym name, no file and no label; `confirmSplit` refuses a split that already has a document
 (`split_document_set`). Document kinds a split, row or participation may cite: `SPLIT_DOCUMENT_KINDS` in
 `packages/shared/src/document-kinds.ts` (checked by the facade, `label_decision` included).
+
+D-303: `createSplitsService(db, org, wrap?)` / `openSplitsModule(db, org, wrap?)` — the facade may wrap the reads of the repository (`SplitsRepository`). Used only by the development switch `ZERO_SPLITS_FILE` (`facade/zero-splits-source.ts`): the splits of the ISRCs of a zero-erp download come from it, the writes on them are refused (`splits_from_zero`); participations are never wrapped.
