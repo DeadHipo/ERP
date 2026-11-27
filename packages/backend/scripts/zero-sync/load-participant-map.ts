@@ -1,7 +1,10 @@
 /**
  * The map «participant of zero-erp → pseudonym of the ERP» (D-302) from a download of `fetch-splits.ts`.
  *
- *   npx tsx packages/backend/scripts/zero-sync/load-participant-map.ts <splits-heads.json> [--overrides <file.csv>] [--operator <login>] [--apply] [--org <id>]
+ *   npx tsx packages/backend/scripts/zero-sync/load-participant-map.ts <splits-heads.json> [--history <splits-history.jsonl>] [--overrides <file.csv>] [--operator <login>] [--apply] [--org <id>]
+ *
+ * `--history` (D-303): the participants of the older versions too (a participant only in a superseded version has no
+ * row in the heads), the download of `fetch-history.ts`.
  *
  * Reads the download and the ERP (the live pseudonyms, the splits and participations in force this month), proposes
  * the map (`participant-map.ts`) and writes two reports beside the download: `participant_map.csv` (every decision) and
@@ -28,7 +31,8 @@ const valueOf = (flag: string) => {
 };
 const operator = valueOf('--operator') ?? 'loader';
 const overridesFile = valueOf('--overrides');
-const file = args.find((a, i) => !a.startsWith('--') && !['--operator', '--overrides', '--org'].includes(args[i - 1] ?? ''));
+const historyFile = valueOf('--history');
+const file = args.find((a, i) => !a.startsWith('--') && !['--operator', '--overrides', '--org', '--history'].includes(args[i - 1] ?? ''));
 if (!file) {
   console.error('usage: load-participant-map.ts <splits-heads.json> [--overrides <file.csv>] [--operator <login>] [--apply] [--org <id>]');
   process.exit(1);
@@ -53,6 +57,20 @@ const rows: ZeroSplitRow[] = download.rows
     participants: (r.split?.participants ?? []).map((p) => ({ id: p.participantId ?? '', name: p.identity?.participantName ?? '', isLabelShare: p.isLabelShare })),
   }));
 
+if (historyFile) {
+  type Version = { participants: { participantId: string | null; isLabelShare: boolean; identity: { participantName: string } | null }[] };
+  for (const line of readFileSync(resolve(historyFile), 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    const t = JSON.parse(line) as { isrc: string | null; splits: Version[] };
+    if (!t.isrc) continue;
+    for (const v of t.splits)
+      rows.push({
+        isrc: normalizeIsrc(t.isrc),
+        participants: v.participants.map((p) => ({ id: p.participantId ?? '', name: p.identity?.participantName ?? '', isLabelShare: p.isLabelShare })),
+      });
+  }
+}
+
 const overrides = new Map<string, string>();
 if (overridesFile) {
   let header = true;
@@ -66,6 +84,8 @@ if (overridesFile) {
   }
 }
 
+// the map is matched against the module's own splits, never against the splits read from zero-erp (D-303)
+process.env.ZERO_SPLITS_FILE = '';
 const stack = await connectOrg({ dataDir, org: ORG });
 const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
 try {
