@@ -38,7 +38,14 @@ export const STAND = {
   listenHost: '127.0.0.1',
   /** D-304: the ERP API of this machine (the dev API of the ERP), the only address the ERP keys may name. */
   erpUrl: 'http://127.0.0.1:3000',
+  /** D-308: the stand's own dataware (the promo rows of the owner's download), on the same local PostgreSQL. */
+  datawareDatabase: 'royalty_stand_dataware',
+  /** Without `--dataware` the dataware keys name this database on the closed port: nothing answers. */
+  noDatawareDatabase: 'royalty_stand_no_database',
 } as const;
+
+/** D-308: the dataware keys of the zero-erp code; open only with `--dataware`, else closed / empty like any other. */
+export const DATAWARE_KEYS = { host: 'DATAWARE_HOST', port: 'DATAWARE_PORT', database: 'DATAWARE_DATABASE', user: 'DATAWARE_USER', password: 'DATAWARE_PASSWORD' } as const;
 
 /** D-304: the keys of the ERP balance of zero-erp; set only with `--erp`, else closed / empty like any other. */
 export const ERP_KEYS = { url: 'ERP_URL', token: 'ERP_READ_TOKEN' } as const;
@@ -97,7 +104,7 @@ const FIXED: Readonly<Record<string, string>> = {
   S3_FORCE_PATH_STYLE: 'true',
   S3_REGION: 'local',
   S3_BUCKET: 'royalty-stand-no-bucket',
-  DATAWARE_DATABASE: 'royalty_stand_no_database',
+  DATAWARE_DATABASE: STAND.noDatawareDatabase,
   // The code has a real shared-drive id as its default: the stand names one that does not exist.
   CONTRACT_DRIVE_ID: 'royalty-stand-no-drive',
   APP_GIT_SHA: 'royalty-stand',
@@ -160,6 +167,8 @@ export interface StandInput {
   netGuardLog: string;
   /** D-304: the read token of the local ERP API; with it ERP_URL names that API, without it the keys stay closed. */
   erpReadToken?: string;
+  /** D-308: the backend reads the marketing tables from the stand's own dataware `STAND.datawareDatabase`. */
+  dataware?: boolean;
 }
 
 const pgUrl = (user: string, password: string, database: string): string => `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${STAND.postgresPort}/${database}`;
@@ -198,6 +207,15 @@ export function standEnvironment(input: StandInput): Record<string, string> {
     STAND_NET_GUARD_LOG: input.netGuardLog,
   });
   if (input.erpReadToken) Object.assign(env, { [ERP_KEYS.url]: STAND.erpUrl, [ERP_KEYS.token]: input.erpReadToken });
+  if (input.dataware) {
+    Object.assign(env, {
+      [DATAWARE_KEYS.host]: '127.0.0.1',
+      [DATAWARE_KEYS.port]: String(STAND.postgresPort),
+      [DATAWARE_KEYS.database]: STAND.datawareDatabase,
+      [DATAWARE_KEYS.user]: input.pgUser,
+      [DATAWARE_KEYS.password]: input.pgPassword,
+    });
+  }
   return env;
 }
 
@@ -218,7 +236,7 @@ export function maskedEnvironment(env: Readonly<Record<string, string>>): Record
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (value === '') out[key] = '';
-    else if (key === 'JWT_SECRET' || key === 'CLICKHOUSE_PASSWORD' || key === ERP_KEYS.token) out[key] = '***';
+    else if (key === 'JWT_SECRET' || key === 'CLICKHOUSE_PASSWORD' || key === ERP_KEYS.token || key === DATAWARE_KEYS.password) out[key] = '***';
     else out[key] = value.replace(/(:\/\/[^:/@\s]+):[^@\s]+@/g, '$1:***@');
   }
   return out;
@@ -307,8 +325,28 @@ export function standRefusals(env: Readonly<Record<string, string>>, frontend: R
   // D-304: the ERP keys are either closed (as their class says) or name the local ERP API with a token, together
   const erpOn = env[ERP_KEYS.url] === STAND.erpUrl;
   if (erpOn && !env[ERP_KEYS.token]) out.push(`${ERP_KEYS.url} names the ERP without ${ERP_KEYS.token}`);
+  // D-308: the dataware keys are either closed (no database on the closed port) or name the stand's own dataware on
+  // the local PostgreSQL with the same user as DATABASE_URL, all five together
+  const dwOn = env[DATAWARE_KEYS.database] === STAND.datawareDatabase;
+  if (dwOn) {
+    let pgUser = '';
+    let pgPassword = '';
+    try {
+      const url = new URL(env.DATABASE_URL ?? '');
+      pgUser = decodeURIComponent(url.username);
+      pgPassword = decodeURIComponent(url.password);
+    } catch {
+      // refused above as «not a URL»
+    }
+    if (env[DATAWARE_KEYS.host] !== '127.0.0.1') out.push(`${DATAWARE_KEYS.host} must be 127.0.0.1`);
+    if (env[DATAWARE_KEYS.port] !== String(STAND.postgresPort)) out.push(`${DATAWARE_KEYS.port} is not ${STAND.postgresPort} (another local port may be a tunnel)`);
+    if (!env[DATAWARE_KEYS.user] || env[DATAWARE_KEYS.user] !== pgUser) out.push(`${DATAWARE_KEYS.user} is not the user of DATABASE_URL`);
+    if (!env[DATAWARE_KEYS.password] || env[DATAWARE_KEYS.password] !== pgPassword) out.push(`${DATAWARE_KEYS.password} is not the password of DATABASE_URL`);
+  } else if (env[DATAWARE_KEYS.database] !== STAND.noDatawareDatabase) out.push(`${DATAWARE_KEYS.database} is neither ${STAND.noDatawareDatabase} nor ${STAND.datawareDatabase}`);
+  const dwOpen = new Set<string>([DATAWARE_KEYS.port, DATAWARE_KEYS.user, DATAWARE_KEYS.password]);
   for (const key of new Set([...codeKeys, ...ALWAYS_EMPTY_KEYS, ...Object.keys(env)])) {
     if (erpOn && (key === ERP_KEYS.url || key === ERP_KEYS.token)) continue;
+    if (dwOn && dwOpen.has(key)) continue;
     const kind = classOfKey(key);
     const value = env[key];
     if (kind === 'empty' && value !== '') out.push(`${key} must be the empty string${value === undefined ? ' (it is not set)' : ''}`);

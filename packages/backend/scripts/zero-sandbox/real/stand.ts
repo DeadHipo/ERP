@@ -294,7 +294,7 @@ async function stop(quiet = false): Promise<void> {
 
 // ───────────────────────────── start ─────────────────────────────
 
-async function start(view: string, clickhouse: string, backendNode: string, withErp: boolean): Promise<void> {
+async function start(view: string, clickhouse: string, backendNode: string, withErp: boolean, withDataware: boolean): Promise<void> {
   if (!existsSync(backendNode)) throw new Error(`stand: the Node binary ${backendNode} does not exist`);
   const nodeVersion = execFileSync(backendNode, ['--version'], { encoding: 'utf8' }).trim();
   mkdirSync(STAND_DIR, { recursive: true });
@@ -311,7 +311,7 @@ async function start(view: string, clickhouse: string, backendNode: string, with
   const codeKeys = codeKeysOf(WORKTREE);
   writeFileSync(GUARD, NET_GUARD_SOURCE);
   const shared = { path: need('PATH'), home: need('HOME'), netGuard: GUARD, netGuardLog: GUARD_LOG };
-  const env = standEnvironment({ ...shared, pgUser: pg.user, pgPassword: pg.password, viewDatabase: view, clickhouseUser: need('CLICKHOUSE_USERNAME'), clickhousePassword: process.env.CLICKHOUSE_PASSWORD ?? '', clickhouseDatabase: clickhouse, jwtSecret: randomBytes(48).toString('base64url'), codeKeys, erpReadToken: withErp ? need('MCP_READ_TOKEN') : undefined });
+  const env = standEnvironment({ ...shared, pgUser: pg.user, pgPassword: pg.password, viewDatabase: view, clickhouseUser: need('CLICKHOUSE_USERNAME'), clickhousePassword: process.env.CLICKHOUSE_PASSWORD ?? '', clickhouseDatabase: clickhouse, jwtSecret: randomBytes(48).toString('base64url'), codeKeys, erpReadToken: withErp ? need('MCP_READ_TOKEN') : undefined, dataware: withDataware });
   const frontend = standFrontendEnvironment(shared);
   const f = facts();
   assertStand(env, frontend, f, codeKeys);
@@ -322,11 +322,13 @@ async function start(view: string, clickhouse: string, backendNode: string, with
 
   // 2. the two databases exist; nothing of ours is running
   const at = `127.0.0.1:${STAND.postgresPort}`;
-  logCommand(LOG, TAG, `pg ${pg.user}@${at}/postgres: do ${view} and ${STAND.auxDatabase} exist  [read only]`, `${at}/postgres`);
+  const needed = withDataware ? [view, STAND.auxDatabase, STAND.datawareDatabase] : [view, STAND.auxDatabase];
+  logCommand(LOG, TAG, `pg ${pg.user}@${at}/postgres: do ${needed.join(', ')} exist  [read only]`, `${at}/postgres`);
   const maintenance = createPostgres({ ...pg, database: 'postgres', max: 1 });
   try {
-    const have = (await maintenance.pool.query<{ datname: string }>('SELECT datname FROM pg_database WHERE datname = ANY($1::text[])', [[view, STAND.auxDatabase]])).rows.map((r) => r.datname);
-    if (have.length !== 2) throw new Error(`stand: ${view} or ${STAND.auxDatabase} does not exist: run build-view.ts first`);
+    const have = (await maintenance.pool.query<{ datname: string }>('SELECT datname FROM pg_database WHERE datname = ANY($1::text[])', [needed])).rows.map((r) => r.datname);
+    if (!have.includes(view) || !have.includes(STAND.auxDatabase)) throw new Error(`stand: ${view} or ${STAND.auxDatabase} does not exist: run build-view.ts first`);
+    if (withDataware && !have.includes(STAND.datawareDatabase)) throw new Error(`stand: ${STAND.datawareDatabase} does not exist: run load-dataware-promo.ts --apply first`);
   } finally {
     await maintenance.close();
   }
@@ -347,7 +349,7 @@ async function start(view: string, clickhouse: string, backendNode: string, with
 
     // 4. the backend
     writeFileSync(GUARD_LOG, '');
-    logCommand(LOG, TAG, `node dist/main.js (zero-erp backend of the stand worktree; DATABASE_URL=${maskedEnvironment(env).DATABASE_URL}, DIST_/DOCS_/SCOUTS_DATABASE_URL=…/${STAND.auxDatabase}, CLICKHOUSE read only, REDIS 127.0.0.1:${STAND.redisPort})  [WRITE: ${view}, ${STAND.auxDatabase}, the stand's Redis]`, `${at}/${view} + ${at}/${STAND.auxDatabase} + clickhouse 127.0.0.1:${STAND.clickhousePort}/${clickhouse} (read only) + redis 127.0.0.1:${STAND.redisPort}`);
+    logCommand(LOG, TAG, `node dist/main.js (zero-erp backend of the stand worktree; DATABASE_URL=${maskedEnvironment(env).DATABASE_URL}, DIST_/DOCS_/SCOUTS_DATABASE_URL=…/${STAND.auxDatabase}, CLICKHOUSE read only, REDIS 127.0.0.1:${STAND.redisPort}${withDataware ? `, DATAWARE ${at}/${STAND.datawareDatabase}` : ''})  [WRITE: ${view}, ${STAND.auxDatabase}${withDataware ? `, ${STAND.datawareDatabase}` : ''}, the stand's Redis]`, `${at}/${view} + ${at}/${STAND.auxDatabase}${withDataware ? ` + ${at}/${STAND.datawareDatabase}` : ''} + clickhouse 127.0.0.1:${STAND.clickhousePort}/${clickhouse} (read only) + redis 127.0.0.1:${STAND.redisPort}`);
     const backendOut = openSync(BACKEND_LOG, 'w');
     const backend = spawn(backendNode, ['dist/main.js'], { cwd: join(WORKTREE, 'apps/backend'), env, detached: true, stdio: ['ignore', backendOut, backendOut] });
     backend.unref();
@@ -423,7 +425,11 @@ else if (command === 'start') {
   // read token of the ERP's .env; without it the ERP keys stay closed like any outside service
   const erpAt = rest.indexOf('--erp');
   if (erpAt >= 0) rest.splice(erpAt, 1);
-  await start(rest[0] ?? DEFAULT_VIEW_DATABASE, DEFAULT_WORK_DATABASE, resolve(node ?? process.execPath), erpAt >= 0);
+  // `--dataware` (D-308): the marketing screens read the stand's own dataware (STAND.datawareDatabase on the local
+  // PostgreSQL, filled by load-dataware-promo.ts from the owner's download); without it the dataware stays closed
+  const dwAt = rest.indexOf('--dataware');
+  if (dwAt >= 0) rest.splice(dwAt, 1);
+  await start(rest[0] ?? DEFAULT_VIEW_DATABASE, DEFAULT_WORK_DATABASE, resolve(node ?? process.execPath), erpAt >= 0, dwAt >= 0);
 }
 else if (command === 'stop') await stop();
 else if (command === 'status') await status();
@@ -438,6 +444,6 @@ else if (command === 'connections') {
     process.exitCode = 2;
   }
 } else {
-  console.error('usage: [STAND_BRANCH=<branch>] stand.ts prepare | start [parity_view_…] [--node <node binary of the backend>] [--erp] | status | connections <label> | stop');
+  console.error('usage: [STAND_BRANCH=<branch>] stand.ts prepare | start [parity_view_…] [--node <node binary of the backend>] [--erp] [--dataware] | status | connections <label> | stop');
   process.exitCode = 64;
 }

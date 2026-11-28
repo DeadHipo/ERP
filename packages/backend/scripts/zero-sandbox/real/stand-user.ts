@@ -15,9 +15,11 @@
  *
  * Staff accounts that came with the copy are not read (no hash is selected) and not changed.
  *
- * The password is generated here, printed ONCE on the last line of stdout and stored nowhere but as a hash in the
- * copy (the format of zero-erp, `apps/backend/src/auth/password-hash.ts`: `salt:hash`, scrypt, 16 random bytes of
- * salt as hex text, 64 bytes of key). Running the script again resets the password: idempotent otherwise.
+ * The password: D-308, `STAND_USER_PASSWORD` of the ERP's `.env` (git-ignored) when it is set — the same password
+ * after every run and every new copy, never printed; else generated here and printed ONCE on the last line of stdout.
+ * Either way it is stored nowhere else but as a hash in the copy (the format of zero-erp,
+ * `apps/backend/src/auth/password-hash.ts`: `salt:hash`, scrypt, 16 random bytes of salt as hex text, 64 bytes of
+ * key). Running the script again resets the password: idempotent otherwise.
  *
  * Target (`buildTargets(…, 'view')`): 127.0.0.1:5432, a database `parity_view_*`. Every other database is refused;
  * the refusal is covered by `tests/zero-real-guard.test.ts` — never run this script with another address.
@@ -75,7 +77,9 @@ async function main(): Promise<void> {
 
   const targets = buildTargets(postgresConfigFromEnv(), view, 'view');
   const at = `${targets.work.host}:${targets.work.port}`;
-  const password = randomBytes(15).toString('base64url');
+  const fixed = process.env.STAND_USER_PASSWORD?.trim();
+  if (fixed !== undefined && fixed !== '' && fixed.length < 12) throw new Error('stand-user: STAND_USER_PASSWORD is shorter than 12 characters');
+  const password = fixed || randomBytes(15).toString('base64url');
   const hash = zeroPasswordHash(password);
   const who = narrow ? NARROW_USER : STAND_USER;
 
@@ -175,7 +179,8 @@ async function main(): Promise<void> {
     await db.close();
   }
   console.log(`login: ${who.login}`);
-  console.log(`password (shown once, stored nowhere): ${password}`);
+  if (fixed) console.log('password: STAND_USER_PASSWORD of .env (not printed)');
+  else console.log(`password (shown once, stored nowhere): ${password}`);
 }
 
 if (import.meta.filename === resolve(process.argv[1] ?? '')) await main();

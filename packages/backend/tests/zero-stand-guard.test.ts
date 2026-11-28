@@ -269,6 +269,37 @@ describe('the ERP balance keys of the stand (D-304)', () => {
   });
 });
 
+describe('the dataware keys of the stand (D-308)', () => {
+  const withDw = () => ({ env: standEnvironment({ ...INPUT, dataware: true }), frontend: standFrontendEnvironment(INPUT) });
+
+  it('closes them without --dataware: no database on the closed port, no user, no password', () => {
+    const { env } = good();
+    expect([env.DATAWARE_HOST, env.DATAWARE_PORT, env.DATAWARE_DATABASE, env.DATAWARE_USER, env.DATAWARE_PASSWORD]).toEqual(['127.0.0.1', STAND.closedPort, STAND.noDatawareDatabase, '', '']);
+  });
+
+  it("names the stand's own dataware on the local PostgreSQL with --dataware, accepted, and hides the password", () => {
+    const { env, frontend } = withDw();
+    expect([env.DATAWARE_HOST, env.DATAWARE_PORT, env.DATAWARE_DATABASE, env.DATAWARE_USER, env.DATAWARE_PASSWORD]).toEqual(['127.0.0.1', '5432', STAND.datawareDatabase, 'erp', 'local-password']);
+    expect(standRefusals(env, frontend, FACTS, CODE_KEYS)).toEqual([]);
+    expect(maskedEnvironment(env).DATAWARE_PASSWORD).toBe('***');
+  });
+
+  it('refuses another host, a tunnel port, another user, another database, and an open port or user without the database', () => {
+    const { env, frontend } = withDw();
+    const r = (change: Record<string, string>) => standRefusals({ ...env, ...change }, frontend, FACTS, CODE_KEYS);
+    expect(r({ DATAWARE_HOST: '10.0.0.3' })).toEqual(expect.arrayContaining([expect.stringMatching(/DATAWARE_HOST must be 127.0.0.1/), expect.stringMatching(/not local/)]));
+    expect(r({ DATAWARE_PORT: '15432' })).toEqual(expect.arrayContaining([expect.stringMatching(/DATAWARE_PORT is not 5432/), expect.stringMatching(/tunnel port/)]));
+    expect(r({ DATAWARE_PORT: '5433' })).toEqual([expect.stringMatching(/DATAWARE_PORT is not 5432/)]);
+    expect(r({ DATAWARE_USER: 'zero_erp' })).toEqual([expect.stringMatching(/DATAWARE_USER is not the user of DATABASE_URL/)]);
+    expect(r({ DATAWARE_PASSWORD: '' })).toEqual([expect.stringMatching(/DATAWARE_PASSWORD is not the password of DATABASE_URL/)]);
+    expect(r({ DATAWARE_DATABASE: 'default_db' })).toEqual(
+      expect.arrayContaining([expect.stringMatching(/DATAWARE_DATABASE is neither/), expect.stringMatching(/DATAWARE_PORT must be the closed port/), expect.stringMatching(/DATAWARE_USER must be the empty string/)]),
+    );
+    expect(refusals((e) => (e.DATAWARE_PORT = '5432'))).toEqual([expect.stringMatching(/DATAWARE_PORT must be the closed port/)]);
+    expect(refusals((e) => (e.DATAWARE_PASSWORD = 'leaked'))).toEqual([expect.stringMatching(/DATAWARE_PASSWORD must be the empty string/)]);
+  });
+});
+
 describe('helpers of the launcher', () => {
   it('finds the environment keys in source text', () => {
     const text = `const a = process.env.SYNC_WORKER_OWNER; process.env['BELIEVE_SECRETS_KEY']; config.get<string>('S3_ENDPOINT'); config.getOrThrow('JWT_SECRET'); config.get('CLICKHOUSE_PORT', 8123); env.NODE_ENV; envFlag('AI_WORKER_ENABLED'); get('lowercase')`;

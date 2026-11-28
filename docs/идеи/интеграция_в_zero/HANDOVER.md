@@ -155,8 +155,8 @@ npx tsx packages/backend/scripts/zero-sandbox/real/accept-p.ts   # то же п�
 U=packages/backend/scripts/zero-sandbox/real
 npx tsx $U/build-view.ts       # только для чистой копии: стирает прежнюю
 npx tsx $U/stand.ts prepare    # рабочее дерево на голове ветки, установка без сети, сборка
-npx tsx $U/stand-user.ts       # логин royalty-stand, пароль печатается один раз
-npx tsx $U/stand.ts start      # Redis 6390, бэкенд 3002, Vite 5183
+npx tsx $U/stand-user.ts       # логин royalty-stand; пароль = STAND_USER_PASSWORD из .env (D-308), без него печатается один раз
+npx tsx $U/stand.ts start      # Redis 6390, бэкенд 3002, Vite 5183; --erp баланс ERP, --dataware промо (load-dataware-promo.ts, D-308)
 npx tsx $U/stand.ts status
 npx tsx $U/stand.ts stop
 ```
