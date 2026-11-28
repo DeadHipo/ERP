@@ -1688,7 +1688,7 @@ export const zeroParticipantBalanceSchema = z.object({
             id: z.string().describe(D.operationId),
             date,
             kind: z.string().describe('payout, advance, deduction, credit, return, buyout, forgiveness, writeoff, adjustment (D-173)'),
-            area: z.enum(['master', 'publishing']),
+            area: z.enum(['master', 'publishing']).describe('The area of the book (D-173); the history is master'),
             labelId: z.string().nullable().describe(D.labelId),
             amount: money.describe('USD, as stored (an adjustment is signed)'),
             counted: z.boolean().describe('false: active but not counted yet (no proof, document not approved)'),

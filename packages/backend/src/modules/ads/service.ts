@@ -4,7 +4,7 @@ import { assertMonth, monthStart, nowIso } from '../../shared/dates';
 import { Decimal, decimalToCents, parseUsd } from '../../shared/money';
 import type { Db } from '../../shared/pg-db';
 import type { OrgScope } from '../../shared/org-scope';
-import { createAdsRepository, type ExpenseFilter, type ExpenseRow } from './repository';
+import { createAdsRepository, type AdsRepository, type ExpenseFilter, type ExpenseRow } from './repository';
 
 /** Where the recovered part of an expense is recouped from: the whole balance, publishing, or this ISRC (D-155). */
 export type AdScope = 'any' | 'publishing' | 'isrc';
@@ -112,8 +112,10 @@ const toRepoFilter = (f: AdExpenseFilter): ExpenseFilter => ({
  * The ads module records advertising expenses and checks their shape. It computes no money: who bears an expense
  * and what it recoups is decided in the facade (facade/ads.ts), recalculated from scratch.
  */
-export function createAdsService(db: Db, org: OrgScope) {
-  const repo = createAdsRepository(db, org);
+export function createAdsService(db: Db, org: OrgScope, wrap?: (base: AdsRepository) => AdsRepository) {
+  // D-309: a wrapper of the reads (the zero-erp promo, development); none = the module as it is
+  const base = createAdsRepository(db, org);
+  const repo = wrap ? wrap(base) : base;
 
   function validate(input: AdExpenseInput, createdAt: string) {
     const isrc = input.isrc ? assertIsrc(input.isrc) : null;

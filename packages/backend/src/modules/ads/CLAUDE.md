@@ -10,4 +10,4 @@ recalculated from scratch inside `calculate()`. DDL `migrations/postgres/0012_ad
 script `assign-label-books --step ads`. `list({ labelId })` filters by the payer (`null` = without a label). Since D-229 no
 sublabel rule exists; `bearerSublabelId` (D-231, migration 0035) names by hand the sublabel of the register that bears
 the unrecovered part (null = the payer label): the money does not read it (a sublabel has no recipient), the sublabel's
-report takes it off its part.
+report takes it off its part. D-309: `openAdsModule(db, org, wrap)` takes a wrapper of the repository (the zero-erp promo of `facade/zero-ads-source.ts`, development); `list` / `all` of the repository resolve to rows.
