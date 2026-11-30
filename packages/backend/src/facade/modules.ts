@@ -10,14 +10,13 @@ import { openLinksModule } from '../modules/links';
 import { openAuditModule } from '../modules/audit';
 import { openAdsModule } from '../modules/ads';
 import { zeroSplitsWrap } from './zero-splits-source';
-import { zeroAdsConfig, zeroAdsWrap } from './zero-ads-source';
 
 /**
  * The 8 PostgreSQL modules opened under one organization (D-170): every statement of every repository is filtered by
  * `org` (`shared/org-scope.ts`), so a facade over them never sees a row of another organization. The sources module
  * is opened by the caller (`sourcesFor` in `connect-sources.ts`) under the same organization.
  */
-export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string; zeroSplitsFile?: string; zeroPromo?: { promo: string[]; recoup: string[]; from: string } | null }) {
+export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string; zeroSplitsFile?: string }) {
   const owners = openOwnersModule(db, org).service;
   const links = openLinksModule(db, org).service;
   // D-303 (development): the splits of the ISRCs of a zero-erp download are read from it
@@ -27,9 +26,6 @@ export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string
   const zeroFile = zeroRaw ? repoPath(zeroRaw) : undefined;
   const splits = openSplitsModule(db, org, zeroFile ? zeroSplitsWrap(zeroFile, org.id, { links, owners }) : undefined).service;
   const labels = openLabelsModule(db, org).service;
-  // D-309 (development): the advertising of the promo downloads of zero-erp from ZERO_PROMO_FROM on (ZERO_PROMO_FILE,
-  // ZERO_RECOUP_FILE), allocated by the splits above (the zero-erp ones when D-303 is on)
-  const zeroAds = opts.zeroPromo === null ? undefined : (opts.zeroPromo ?? zeroAdsConfig(process.env, repoPath));
   return {
     owners,
     splits,
@@ -38,7 +34,7 @@ export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string
     pubv2: openPubV2Module(db, org, join(opts.publishingDir, 'v2')).service,
     links,
     audit: openAuditModule(db, org).service,
-    ads: openAdsModule(db, org, zeroAds ? zeroAdsWrap(zeroAds, org.id, () => ({ owners, links, labels, splits })) : undefined).service,
+    ads: openAdsModule(db, org).service,
   };
 }
 

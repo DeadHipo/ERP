@@ -7,8 +7,6 @@ import { removeTmp } from './helpers/tmp-root';
 // deleted: `process.loadEnvFile` of the root .env does not override a variable that is set.
 process.env.ZERO_SPLITS_FILE = '';
 // D-309: the same for the zero-erp promo downloads.
-process.env.ZERO_PROMO_FILE = '';
-process.env.ZERO_RECOUP_FILE = '';
 
 // The private PostgreSQL and ClickHouse databases of a test file (created lazily) are dropped after it.
 afterAll(closeTestSources);

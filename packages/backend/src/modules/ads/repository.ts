@@ -41,7 +41,7 @@ export function createAdsRepository(db: Db, org: OrgScope) {
       return out;
     },
     /** Newest month first. */
-    list: async (f: ExpenseFilter = {}): Promise<ExpenseRow[]> =>
+    list: (f: ExpenseFilter = {}) =>
       orm()
         .select(C)
         .from(expenses)
@@ -62,7 +62,7 @@ export function createAdsRepository(db: Db, org: OrgScope) {
           ),
         )
         .orderBy(desc(expenses.month), desc(expenses.createdAt), expenses.id),
-    all: async (): Promise<ExpenseRow[]> => orm().select(C).from(expenses).where(orgWhere(org, expenses)),
+    all: () => orm().select(C).from(expenses).where(orgWhere(org, expenses)),
     update: async (
       id: string,
       set: Partial<Pick<ExpenseRow, 'recoveryPercent' | 'scope' | 'deactivatedAt' | 'deactivatedReason' | 'labelId' | 'bearerSublabelId'>>,
