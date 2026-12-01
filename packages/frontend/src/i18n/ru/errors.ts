@@ -73,6 +73,7 @@ export const errors: Record<string, string> = {
   artist_owner_fixed: 'У псевдонима уже есть владелец',
   artist_without_owner: 'У псевдонима нет владельца',
   owner_is_label: 'Владелец является лейблом: действие невозможно',
+  artist_of_other_owner: 'Псевдоним принадлежит другому владельцу',
   artist_not_of_owner: 'Этот ник не принадлежит владельцу',
   song_split_overlap: 'У песни уже есть версия сплита, которая начинается позже',
   share_invalid: 'Доля должна быть больше 0 и не больше 100',

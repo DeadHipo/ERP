@@ -340,7 +340,20 @@ export const uploadLabelQuery = z.object({
 });
 
 /** The operator's decision (D-183): this songwriter of publishing v2 is this owner. */
-export const pubV2LinkBody = z.object({ songwriterId: z.string().min(1), ownerId: z.string().min(1) });
+export const pubV2LinkBody = z.object({
+  songwriterId: z.string().min(1),
+  ownerId: z.string().min(1),
+  artistId: z
+    .string()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe('D-313: the pseudonym of that owner the songwriter\'s own lines land on; null takes it away; absent = kept'),
+  registrar: z
+    .boolean()
+    .optional()
+    .describe('D-313: the rights-holder is a registrar of the label: its songs take their shares from the master split of their track, else are the label\'s; absent = kept'),
+});
 
 /** A new percent of an owner from a date (D-185): the open term closes. */
 export const pubV2TermBody = z.object({

@@ -1,4 +1,4 @@
-import { date, numeric, pgSchema, text } from 'drizzle-orm/pg-core';
+import { boolean, date, numeric, pgSchema, text } from 'drizzle-orm/pg-core';
 import { isoTimestamp } from '../../shared/pg-db';
 
 // The links between modules (D-183): an operator's decisions that belong to no module, since modules do not know each
@@ -13,6 +13,10 @@ export const songwriterOwner = s.table('songwriter_owner', {
   source: text('source', { enum: ['recommended', 'manual'] }).notNull(),
   decidedBy: text('decided_by').notNull(),
   decidedAt: isoTimestamp('decided_at').notNull(),
+  /** D-313: the rights-holder is a registrar of the label: its songs take their shares from their track, else are the label's. */
+  registrar: boolean('registrar').notNull().default(false),
+  /** D-313: the pseudonym the songwriter's own lines land on when the track of the song names none. */
+  artistId: text('artist_id'),
 });
 
 export const songIsrc = s.table('song_isrc', {

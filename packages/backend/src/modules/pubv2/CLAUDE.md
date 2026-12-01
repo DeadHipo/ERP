@@ -17,3 +17,4 @@ module is gone): `calculate()` reads it only through `facade/publishing-source.t
 - A spelling with the same `normalizeName` is the same songwriter or song, through `songwriter_aliases` / `song_aliases`.
   Another spelling makes a new record: nothing merges them yet.
 - Amounts are pico in `bigint`; `gross` and `withholding` are null where a report does not name them.
+- The source of a song (D-313) is decided above the module (`facade/pubv2-song-source.ts`): the module still knows no owner, no ISRC and no split.

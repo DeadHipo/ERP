@@ -579,6 +579,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         };
       };
       const decided = new Map((await links.songwriterOwners()).map((l) => [l.songwriterId, l]));
+      const artistIndex = await owners.artistIndex();
       const termsOf = new Map<string, { id: string; percent: string; validFrom: string; validTo: string | null; documentId: string | null }[]>();
       for (const t of await links.ownerTerms()) {
         const id = await owners.resolveOwnerId(t.ownerId);
@@ -604,6 +605,9 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
                   source: link.source,
                   decidedBy: link.decidedBy,
                   decidedAt: link.decidedAt,
+                  registrar: link.registrar,
+                  artistId: link.artistId ? (artistIndex.get(link.artistId)?.id ?? link.artistId) : null,
+                  pseudonym: link.artistId ? (artistIndex.get(link.artistId)?.pseudonym ?? null) : null,
                   terms: termsOf.get(linkedOwner) ?? [],
                 }
               : null,
@@ -618,20 +622,43 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
     },
 
     /** The operator's decision: this songwriter is this owner. A publishing owner is a person, never a label. */
-    async linkSongwriter(input: { songwriterId: string; ownerId: string }, decidedBy: string) {
+    /**
+     * D-313: `registrar` marks the rights-holder as a registrar of the label (its songs take their shares from their
+     * track, else are the label's); `artistId` is the pseudonym its own lines land on, a pseudonym of that owner
+     * (null takes it away). A field left out keeps what the link had; a new owner drops the old pseudonym.
+     */
+    async linkSongwriter(input: { songwriterId: string; ownerId: string; artistId?: string | null; registrar?: boolean }, decidedBy: string) {
       const w = await pubv2.songwriter(input.songwriterId);
       const ownerId = await owners.resolveOwnerId(input.ownerId);
       const owner = await owners.getOwner(ownerId);
       if (owner.kind !== 'person') throw new ConflictError('Publishing goes only to a person, not to a label', 'owner_is_label');
       const { isPerson } = await context();
       const hint = await recommend(w.name, w.aliases, isPerson);
+      const was = (await links.songwriterOwners()).find((l) => l.songwriterId === w.id);
+      const index = await owners.artistIndex();
+      const resolveOwner = await owners.ownerResolver();
+      const ownerOf = (artistId: string) => {
+        const o = index.get(artistId)?.ownerId;
+        return o ? resolveOwner(o) : null;
+      };
+      let artistId: string | null;
+      if (input.artistId === undefined) artistId = was?.artistId && ownerOf(was.artistId) === ownerId ? was.artistId : null;
+      else if (input.artistId === null) artistId = null;
+      else {
+        const a = index.get(input.artistId);
+        if (!a) throw new NotFoundError('Artist', input.artistId);
+        if (ownerOf(a.id) !== ownerId) throw new ConflictError(`The pseudonym ${a.pseudonym} is not of this owner`, 'artist_of_other_owner');
+        artistId = a.id;
+      }
       const row = await links.setSongwriterOwner({
         songwriterId: w.id,
         ownerId,
         source: hint?.ownerId === ownerId ? 'recommended' : 'manual',
         decidedBy,
+        registrar: input.registrar ?? was?.registrar ?? false,
+        artistId,
       });
-      return { ...row, ownerName: owner.name };
+      return { ...row, ownerName: owner.name, pseudonym: artistId ? (index.get(artistId)?.pseudonym ?? null) : null };
     },
   };
 }

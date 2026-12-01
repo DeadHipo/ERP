@@ -5,6 +5,7 @@ import type { LinksService } from '../modules/links';
 import type { OwnersService } from '../modules/owners';
 import type { SplitsService } from '../modules/splits';
 import { songArtistOf } from './pubv2-song-artist';
+import { songSourceOf } from './pubv2-song-source';
 import { isrcTermOf, ownerTermAt } from './pubv2-isrc-terms';
 import { DEFAULT_AUTHOR_PERCENT } from './layers/writer-parts';
 import type { PubV2Service } from '../modules/pubv2';
@@ -88,7 +89,11 @@ type Snapshot = { writers: PublishingWriterRow[]; terms: PublishingTermRow[]; li
 export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksService; owners: OwnersService; splits: SplitsService }) {
   const snapshotForCalculation = (o: { lines?: boolean } = {}): Promise<Snapshot> =>
     db.snapshot(async () => {
-      const decided = new Map((await m.links.songwriterOwners()).map((l) => [l.songwriterId, l.ownerId]));
+      const writerLinks = await m.links.songwriterOwners();
+      const decided = new Map(writerLinks.map((l) => [l.songwriterId, l.ownerId]));
+      // D-313: the registrars and the pseudonym a songwriter's own lines land on
+      const registrars = new Set(writerLinks.filter((l) => l.registrar).map((l) => l.songwriterId));
+      const defaultArtist = new Map(writerLinks.flatMap((l) => (l.artistId ? [[l.songwriterId, l.artistId] as const] : [])));
       const writers = (await m.pubv2.listSongwriters()).map((w) => ({
         writerNorm: w.id,
         displayName: w.name,
@@ -111,7 +116,16 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
       const artistIndex = await m.owners.artistIndex();
       const onIsrc = new Map<string, string[]>();
       const put = (isrc: string, artistId: string) => onIsrc.set(isrc, [...(onIsrc.get(isrc) ?? []), artistId]);
-      for (const sp of await m.splits.listSplits()) for (const sh of sp.shares) put(sp.isrc, sh.artistId);
+      // D-313: the versions of the master split of each ISRC (the track of a registrar's song)
+      const mastersOf = new Map<string, Awaited<ReturnType<SplitsService['listSplits']>>>();
+      for (const sp of await m.splits.listSplits()) {
+        for (const sh of sp.shares) put(sp.isrc, sh.artistId);
+        mastersOf.set(sp.isrc, [...(mastersOf.get(sp.isrc) ?? []), sp]);
+      }
+      const masterAt = (isrc: string, date: string) => {
+        const v = mastersOf.get(isrc)?.find((x) => x.validFrom <= date && (x.validTo === null || date < x.validTo));
+        return v ? { splitId: v.id, shares: v.shares } : undefined;
+      };
       for (const pa of await m.splits.listParticipations()) put(pa.isrc, pa.artistId);
       const artistOfSong = new Map<string, string | null>();
       const songArtist = (songId: string, ownerId: string) => {
@@ -121,6 +135,11 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
           artistOfSong.set(k, st.kind === 'artist' ? st.artistId : null);
         }
         return artistOfSong.get(k) ?? null;
+      };
+      /** D-313: the songwriter's own pseudonym, when it is a pseudonym of the owner the line goes to. */
+      const authorArtist = (songwriterId: string, ownerId: string) => {
+        const a = artistIndex.get(defaultArtist.get(songwriterId) ?? '');
+        return a?.ownerId && resolve(a.ownerId) === ownerId ? a.id : null;
       };
       const typed = new Map<string, Term>();
       // D-279: a song with an owner of its own is a writer of its own (`song:<id>`) with that owner; the link of its
@@ -160,35 +179,39 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
         const base = { period: l.period, writerName: l.songwriter, workTitle: l.title, labelId: l.labelId };
         const date = monthStart(quarterEndMonth(l.period));
         const version = splitsOf.get(l.songId)?.find((v) => v.validFrom <= date && (v.validTo === null || date < v.validTo));
-        if (version) {
-          // the rows by the surviving pseudonym (a merge joins two rows), the largest share first
-          const shares = new Map<string, Decimal>();
-          for (const r of version.rows) {
-            const id = artistIndex.get(r.artistId)?.id ?? r.artistId;
-            shares.set(id, (shares.get(id) ?? new Decimal(0)).add(r.share));
-          }
-          const rows = [...shares].map(([artistId, share]) => ({ artistId, share })).sort((a, b) => b.share.cmp(a.share) || a.artistId.localeCompare(b.artistId));
-          const total = rows.reduce((a, r) => a.add(r.share), new Decimal(0));
-          if (rows.length === 0 || total.isZero()) {
-            // the whole song is the label's: the line stays with its holder at 0 % (a holder without an owner waits)
-            if (!linked) return [{ ...base, writerNorm, operationType: null, payablePico: l.payablePico, artistId: null }];
-            const slot = termSlot(linked, l.songId, l.period);
-            const operationType = `split-label:${version.id}:${l.period}`;
-            typed.set(operationType, { id: operationType, ownerId: linked, percent: '0', validFrom: date, validTo: null, documentId: slot.documentId, operationType, createdAt: date });
-            if (own !== undefined && !songWriters.has(writerNorm))
-              songWriters.set(writerNorm, { writerNorm, displayName: l.songwriter, ownerId: own, resolution: 'manual', role: 'holder' });
-            return [{ ...base, writerNorm, operationType, payablePico: l.payablePico, artistId: null }];
-          }
+        const source = songSourceOf({
+          version,
+          hasOwnOwner: own !== undefined,
+          registrar: registrars.has(l.songwriterId),
+          isrcs: isrcsOf.get(l.songId) ?? [],
+          masterAt: (isrc) => masterAt(isrc, date),
+          survivor: (id) => artistIndex.get(id)?.id ?? id,
+        });
+        if (source.kind === 'buyout' || source.kind === 'label') {
+          // the whole song is the label's: the line stays with its holder at 0 % (a holder without an owner waits)
+          if (!linked) return [{ ...base, writerNorm, operationType: null, payablePico: l.payablePico, artistId: null }];
+          const slot = termSlot(linked, l.songId, l.period);
+          const operationType = source.kind === 'buyout' ? `split-label:${source.versionId}:${l.period}` : `registrar-label:${l.songId}:${l.period}`;
+          typed.set(operationType, { id: operationType, ownerId: linked, percent: '0', validFrom: date, validTo: null, documentId: slot.documentId, operationType, createdAt: date });
+          if (own !== undefined && !songWriters.has(writerNorm))
+            songWriters.set(writerNorm, { writerNorm, displayName: l.songwriter, ownerId: own, resolution: 'manual', role: 'holder' });
+          return [{ ...base, writerNorm, operationType, payablePico: l.payablePico, artistId: null }];
+        }
+        if (source.kind === 'manual' || source.kind === 'track') {
+          const { rows } = source;
+          // a track gives the whole pool to its artists; a manual split may leave a part of the song to the label
+          const total = source.kind === 'track' ? new Decimal(100) : rows.reduce((a, r) => a.add(r.share), new Decimal(0));
+          const prefix = source.kind === 'track' ? `track:${l.songId}` : `split:${source.versionId}`;
           // The payable of the line is divided by the shares in whole pico, the remainder to the largest share; the
           // part of the song without a row (the shares sum to less than 100) stays the label's through the percent:
           // a row's percent is its owner's percent × the sum of the shares / 100.
           const micro = (d: Decimal) => BigInt(d.mul(1_000_000).toFixed(0));
-          const totalMicro = micro(total);
+          const totalMicro = rows.reduce((a, r) => a + micro(r.share), 0n);
           const parts = rows.map((r) => (l.payablePico * micro(r.share)) / totalMicro);
           parts[0] = (parts[0] as bigint) + (l.payablePico - parts.reduce((a, x) => a + x, 0n));
           return rows.map((r, i): Line => {
             const ownerId = artistIndex.get(r.artistId)?.ownerId ?? null;
-            const key = `split:${version.id}:${r.artistId}`;
+            const key = `${prefix}:${r.artistId}`;
             if (!songWriters.has(key))
               songWriters.set(key, { writerNorm: key, displayName: l.songwriter, ownerId, resolution: ownerId ? 'manual' : 'unmapped', role: 'holder' });
             let operationType: string | null = null;
@@ -196,7 +219,7 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
               const slot = termSlot(ownerId, l.songId, l.period);
               operationType = slot.operationType;
               if (!total.eq(100)) {
-                operationType = `split:${version.id}:${r.artistId}:${l.period}`;
+                operationType = `${prefix}:${r.artistId}:${l.period}`;
                 const percent = new Decimal(slot.percent).mul(total).div(100).toFixed();
                 typed.set(operationType, { id: operationType, ownerId, percent, validFrom: date, validTo: null, documentId: slot.documentId, operationType, createdAt: date });
               }
@@ -212,7 +235,7 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
             writerNorm,
             operationType: linked ? termSlot(linked, l.songId, l.period).operationType : null,
             payablePico: l.payablePico,
-            artistId: linked ? songArtist(l.songId, resolve(linked)) : null,
+            artistId: linked ? (songArtist(l.songId, resolve(linked)) ?? (own === undefined ? authorArtist(l.songwriterId, resolve(linked)) : null)) : null,
           },
         ];
       });

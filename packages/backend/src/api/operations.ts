@@ -1947,7 +1947,7 @@ const operations: ApiOperation[] = [
     summary: 'Publishing v2 (D-183): the operator confirms that a songwriter is an owner; a new decision replaces the old one. Money is not touched',
     body: S.pubV2LinkBody,
     response: R.pubV2LinkResultSchema,
-    errors: ['404 not_found: songwriter or owner', '409 owner_is_label: the owner is a label'],
+    errors: ['404 not_found: songwriter, owner or pseudonym', '409 owner_is_label: the owner is a label', '409 artist_of_other_owner: the pseudonym is not of this owner'],
   },
   {
     method: 'get',

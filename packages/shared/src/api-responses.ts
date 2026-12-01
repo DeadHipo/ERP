@@ -721,6 +721,9 @@ export const pubV2LinkSchema = z.object({
       source: z.enum(['recommended', 'manual']).describe('recommended = the operator confirmed the suggestion; manual = chose the owner'),
       decidedBy: z.string().describe('The operator who decided'),
       decidedAt: timestamp,
+      registrar: z.boolean().describe('D-313: the rights-holder is a registrar of the label: its songs take their shares from their track, else are the label\'s'),
+      artistId: z.string().nullable().describe('D-313: the pseudonym the songwriter\'s own lines land on; null = none'),
+      pseudonym: z.string().nullable().describe('Name of that pseudonym'),
       terms: z
         .array(
           z.object({
@@ -792,6 +795,9 @@ export const pubV2LinkResultSchema = z.object({
   source: z.enum(['recommended', 'manual']),
   decidedBy: z.string(),
   decidedAt: timestamp,
+  registrar: z.boolean().describe('D-313: the rights-holder is a registrar of the label'),
+  artistId: z.string().nullable().describe('D-313: the pseudonym its own lines land on; null = none'),
+  pseudonym: z.string().nullable().describe('Name of that pseudonym'),
 });
 
 /** D-279: who the money of a song goes to, and through which link. */

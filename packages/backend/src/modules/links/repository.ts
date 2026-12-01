@@ -88,11 +88,11 @@ export function createLinksRepository(db: Db, org: OrgScope) {
     /** One link per songwriter: a new decision takes the place of the old one; the audit keeps the history. */
     setSongwriterOwner: async (r: SongwriterOwnerRow) => {
       await q(
-        `INSERT INTO links.songwriter_owner (org_id, songwriter_id, owner_id, source, decided_by, decided_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO links.songwriter_owner (org_id, songwriter_id, owner_id, source, decided_by, decided_at, registrar, artist_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (org_id, songwriter_id)
-         DO UPDATE SET owner_id = $3, source = $4, decided_by = $5, decided_at = $6`,
-        [r.songwriterId, r.ownerId, r.source, r.decidedBy, r.decidedAt],
+         DO UPDATE SET owner_id = $3, source = $4, decided_by = $5, decided_at = $6, registrar = $7, artist_id = $8`,
+        [r.songwriterId, r.ownerId, r.source, r.decidedBy, r.decidedAt, r.registrar, r.artistId],
       );
     },
     /** D-302: the participants of zero-erp and their pseudonyms. */

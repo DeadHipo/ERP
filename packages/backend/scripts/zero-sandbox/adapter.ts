@@ -949,7 +949,7 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
       // the fields the layout does not read (who decided, the source, a note) have no column: neutral values
       publishing = {
         songwriters: writers,
-        songwriterOwners: writerLinks.map((k) => ({ songwriterId: k.songwriter_id, ownerId: k.performer_id, source: 'manual', decidedBy: '', decidedAt: k.decided })),
+        songwriterOwners: writerLinks.map((k) => ({ songwriterId: k.songwriter_id, ownerId: k.performer_id, source: 'manual', decidedBy: '', decidedAt: k.decided, registrar: false, artistId: null })),
         songOwners: [],
         songIsrcs: [],
         ownerTerms: liveTerms.map((t) => ({
