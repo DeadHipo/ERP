@@ -836,6 +836,28 @@ const pubV2SongArtistSchema = z
   })
   .describe('D-280: where the money of the song lands within its owner');
 
+/** D-313: where the shares of a song come from this month (the rule of the calculation, `pubv2-song-source.ts`). */
+const pubV2SongSourceSchema = z
+  .object({
+    kind: z
+      .enum(['buyout', 'manual', 'owner', 'track', 'label', 'author', 'none'])
+      .describe(
+        'buyout = a song split without rows: the label\'s; manual = a song split with rows; owner = the song\'s own owner; track = a registrar\'s song: the master split of its one ISRC, MC rows out, the pool shared proportionally; label = a registrar\'s song without a source: the label\'s; author = the songwriter\'s link; none = the songwriter has no link: the money waits',
+      ),
+    registrar: z.boolean().describe('The songwriter of the song is a registrar of the label'),
+    isrc: z.string().nullable().describe('track: the ISRC whose master split decides; else null'),
+    rows: z
+      .array(
+        z.object({
+          artistId: z.string().describe(D.artistId),
+          pseudonym: z.string().describe('The pseudonym the share lands on'),
+          share: z.string().describe('The share of the song in percent'),
+        }),
+      )
+      .describe('manual and track: the pseudonyms and their shares this month; else empty'),
+  })
+  .describe('D-313: the source of the shares of the song this month');
+
 /** The links of the songs of publishing v2 to recordings (D-184). */
 export const pubV2SongSchema = z.object({
   songId: z.string().describe('Id of the song of publishing v2'),
@@ -866,6 +888,7 @@ export const pubV2SongSchema = z.object({
     .describe('D-287: the split of the song; while a version is in force the money goes to its pseudonyms and the owner fields above do not decide; null = the song has no split'),
   payable: money.describe('Sum payable by the reports over the loaded files, USD: what came in, not what is owed'),
   isrcs: z.array(z.string()).describe('The ISRCs the operator confirmed for the song'),
+  source: pubV2SongSourceSchema,
   candidates: z.number().int().describe('Tracks of the catalog with this title'),
   ownerCandidates: z.number().int().describe('Of them, tracks whose open split has a pseudonym of the owner of the song'),
   terms: pubV2SongTermsSchema,
@@ -878,6 +901,7 @@ export const pubV2SongCandidatesSchema = z.object({
   songwriter: z.string().describe('The name of the songwriter in the reports'),
   ...pubV2SongOwnerFields,
   songArtist: pubV2SongArtistSchema,
+  source: pubV2SongSourceSchema,
   ownerSuggestions: z
     .object({
       basis: z
@@ -926,6 +950,7 @@ export const pubV2SongCandidatesSchema = z.object({
         isrc: z.string().describe(D.isrc),
         title: z.string(),
         artists: z.array(z.string()).describe('The pseudonyms of the open split of the track'),
+        releaseDate: z.string().nullable().describe('The release date of the track (its meta, D-238); null = unknown. The earliest is the original'),
         reason: z.enum(['owner', 'title']).describe('owner = a pseudonym of the linked owner is in the split; title = only the title matches'),
         coAuthors: z
           .array(z.string())

@@ -987,6 +987,16 @@ describe('the source of a song (D-313)', () => {
       ].sort((a, b) => String(a[2]).localeCompare(String(b[2]))),
     );
     expect((await f.ownerBalance(owner.id)).artists.map((a) => [a.pseudonym, a.position.toString()]).sort()).toEqual([['SYNTH MAIN', '37.5'], ['SYNTH SECOND', '0']]);
+    // the screens read the same rule (D-314): the list and the card name the source and its rows
+    const view = (await f.pubV2Songs()).map((s) => [s.title, s.source.kind, s.source.registrar, s.source.isrc, s.source.rows.map((r) => `${r.pseudonym} ${r.share}`)]);
+    expect(view).toEqual(
+      expect.arrayContaining([
+        ['Song A', 'track', true, I[0], ['SYNTH MAIN 75', 'SYNTH GUEST 25']],
+        ['Song B', 'label', true, null, []],
+      ]),
+    );
+    const card = await f.pubV2SongCandidates(songA.songId);
+    expect([card.source.kind, card.candidates.map((c) => [c.isrc, c.releaseDate])]).toEqual(['track', [[I[0], null], [I[1], null]]]);
     // two ISRCs name no single track: the label's again
     await f.setPubV2SongIsrcs(songA.songId, I, 'tester');
     expect(await songParts(f)).toEqual([['2026-Q2', registrar.id, null, '100', '0', '0', '100']]);

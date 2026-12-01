@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import type { pubV2LinkSchema } from '@erp/shared/api-responses';
 import * as api from '../../../api/client';
 import { useAction } from '../../../api/queries/core';
+import { ownerQueries } from '../../../api/queries/owners';
 import { publishingV2Queries } from '../../../api/queries/publishing';
 import { ActionButton } from '../../../components/ActionButton';
 import { FormDialog } from '../../../components/FormDialog';
@@ -13,6 +14,7 @@ import { Money } from '../../../components/Money';
 import { QueryView } from '../../../components/PageState';
 import { DataGrid } from '../../../components/grid/DataGrid';
 import { EntityPicker } from '../../../components/fields/EntityPicker';
+import { SelectField } from '../../../components/fields/SelectField';
 import { fmt, ru } from '../../../i18n/ru';
 import { useLabel } from '../../../lib/label';
 import { compareDecimal } from '../../../lib/money';
@@ -28,7 +30,16 @@ const linkAction = (name: string) => ({
 
 export function ChooseOwnerDialog(props: { row: Row; onClose: () => void }) {
   const [owner, setOwner] = useState<string | null>(props.row.link?.ownerId ?? props.row.recommendation?.ownerId ?? null);
-  const run = useAction((ownerId: string) => api.publishingV2.link({ songwriterId: props.row.songwriterId, ownerId }), linkAction(props.row.name));
+  // D-313: the pseudonym the songwriter's own lines land on ('none' = none) and the registrar mark
+  const [artist, setArtist] = useState(props.row.link?.artistId ?? 'none');
+  const [registrar, setRegistrar] = useState(props.row.link?.registrar ?? false);
+  const detail = useQuery({ ...ownerQueries.detail(owner ?? ''), enabled: owner !== null });
+  const pseudonyms = (detail.data?.artists ?? []).map((a) => ({ id: a.id, label: a.pseudonym }));
+  // the values travel with the call: the action keeps the function it was given first
+  const run = useAction(
+    (v: { ownerId: string; registrar: boolean; artistId: string | null }) => api.publishingV2.link({ songwriterId: props.row.songwriterId, ...v }),
+    linkAction(props.row.name),
+  );
   return (
     <FormDialog
       isOpen
@@ -42,7 +53,7 @@ export function ChooseOwnerDialog(props: { row: Row; onClose: () => void }) {
           isDisabled={owner === null}
           reason={t.chooseOwner}
           onPress={() => {
-            if (owner) run.mutate(owner, { onSuccess: props.onClose });
+            if (owner) run.mutate({ ownerId: owner, registrar, artistId: pseudonyms.some((a) => a.id === artist) ? artist : null }, { onSuccess: props.onClose });
           }}
         >
           {t.confirm}
@@ -66,7 +77,26 @@ export function ChooseOwnerDialog(props: { row: Row; onClose: () => void }) {
           ))}
         </div>
       ) : null}
-      <EntityPicker name="link-owner" label={t.chooseOwner} kind="owners" value={owner} onChange={(id) => setOwner(id)} />
+      <EntityPicker
+        name="link-owner"
+        label={t.chooseOwner}
+        kind="owners"
+        value={owner}
+        onChange={(id) => {
+          setOwner(id);
+          setArtist('none');
+        }}
+      />
+      {owner !== null && pseudonyms.length > 0 ? (
+        <>
+          <SelectField name="link-artist" label={t.linkArtist} value={artist} onChange={setArtist} options={[{ id: 'none', label: t.linkArtistNone }, ...pseudonyms]} />
+          <p className="text-xs text-muted">{t.linkArtistHint}</p>
+        </>
+      ) : null}
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" data-testid="field-link-registrar" checked={registrar} onChange={(e) => setRegistrar(e.target.checked)} />
+        <span>{t.registrarField}</span>
+      </label>
     </FormDialog>
   );
 }
@@ -125,12 +155,17 @@ export function LinksTab() {
         colId: 'link',
         headerName: t.cols.owner,
         minWidth: 220,
-        valueGetter: (p) => p.data?.link?.ownerName ?? '',
+        // the text carries the pseudonym and the registrar mark too: the grid redraws a cell only when its value changes
+        valueGetter: (p) => (p.data?.link ? [p.data.link.ownerName, p.data.link.pseudonym ?? '', p.data.link.registrar ? t.registrar : ''].filter(Boolean).join(' · ') : ''),
         cellRenderer: (p: { data?: Row }) =>
           p.data?.link ? (
-            <Link className="text-accent hover:underline" to={`/owners/${p.data.link.ownerId}`} title={fmt(t.decided, { by: p.data.link.decidedBy })}>
-              {p.data.link.ownerName}
-            </Link>
+            <span data-testid={`link-owner-${p.data.songwriterId}`} data-registrar={p.data.link.registrar} data-artist={p.data.link.artistId ?? ''}>
+              <Link className="text-accent hover:underline" to={`/owners/${p.data.link.ownerId}`} title={fmt(t.decided, { by: p.data.link.decidedBy })}>
+                {p.data.link.ownerName}
+              </Link>
+              {p.data.link.pseudonym ? <span className="ml-1 text-xs text-success">· {p.data.link.pseudonym}</span> : null}
+              {p.data.link.registrar ? <span className="ml-1 text-xs text-accent">· {t.registrar}</span> : null}
+            </span>
           ) : (
             <span className="text-muted">{t.notLinked}</span>
           ),
