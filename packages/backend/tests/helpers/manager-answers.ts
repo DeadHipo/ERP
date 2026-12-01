@@ -126,6 +126,7 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   // the replacement of a B17 statement (D-173 stage 5 commit 5): approve, the org_admin's only
   'GET /publishing-v2/files': 'L',
   'POST /publishing-v2/files': 'x',
+  'POST /publishing-v2/files/preview': 'x',
   'POST /publishing-v2/files/:id/remove': 'x',
   'GET /publishing-v2/songs': 'L',
   'GET /publishing-v2/songs/:id/candidates': 'L',

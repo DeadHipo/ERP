@@ -14,6 +14,7 @@ import { createFacadeContext, type FacadeConfig } from './context';
 import { splitsApi } from './splits';
 import { sourcesApi } from './sources';
 import { pubV2LinksApi } from './pubv2-links';
+import { pubV2PreviewApi } from './pubv2-preview';
 import { zeroMapApi } from './zero-map';
 import { pubV2Source } from './publishing-source';
 import { reportsApi } from './reports';
@@ -114,6 +115,7 @@ export function openFacade(config: FacadeConfig) {
     ...admissionApi(ctx),
     ...cutsApi(ctx, payoutsPart),
     ...pubV2LinksApi(ctx, { pubv2, links }),
+    ...pubV2PreviewApi(ctx, { pubv2, links }),
     ...sublabelsApi(ctx, { links }),
     ...zeroMapApi(ctx, { links, artistBalance: artistPart.artistBalance }),
     ...sublabelReportApi(ctx, { links }),

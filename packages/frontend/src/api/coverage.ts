@@ -125,7 +125,8 @@ export const OPERATION_COVERAGE = {
   'POST /sources/believe': { page: 'P19', route: '/sources', note: 'field-upload-believe under the label of the switch, closed under «Все» (upload-closed-reason); account_unregistered opens register-account-dialog and repeats (D-169)' },
 
   'GET /publishing-v2/files': { page: 'P32', route: '/publishing-v2', note: 'D-182: the files section' },
-  'POST /publishing-v2/files': { page: 'P32', route: '/publishing-v2', note: 'D-182: upload-publishing-v2 under the label of the switch; 409 period_loaded asks to replace' },
+  'POST /publishing-v2/files': { page: 'P32', route: '/publishing-v2', note: 'D-182, D-312: action-pubv2-load after the preview, with replace and expectReplaces of the preview' },
+  'POST /publishing-v2/files/preview': { page: 'P32', route: '/publishing-v2', note: 'D-312: upload-publishing-v2 «Проверить» → pubv2-preview' },
   'POST /publishing-v2/files/:id/remove': { page: 'P32', route: '/publishing-v2', note: 'D-182: action-remove-file' },
   'GET /publishing-v2/songs': { page: 'P32', route: '/publishing-v2', note: 'D-184: the tab tracks' },
   'GET /publishing-v2/songs/:id/candidates': { page: 'P32', route: '/publishing-v2', note: 'D-184: the dialog of a song' },

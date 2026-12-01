@@ -12,10 +12,28 @@ export function publishingV2Router(facade: Facade, opts: { tmpDir: string }) {
   r.get('/publishing-v2/files', async (req, res) => res.json(await pubv2.listFiles(parse(S.labelQuery, req.query).label)));
   r.post('/publishing-v2/files', async (req, res) => {
     const labelId = await uploadLabel(facade, req); // before the body is received (D-169)
-    const { replace } = parse(S.pubV2UploadQuery, req.query);
+    const { replace, expectReplaces } = parse(S.pubV2UploadQuery, req.query);
     const up = await receiveUpload(req, opts.tmpDir);
     try {
-      res.status(201).json(await pubv2.ingest({ path: up.path, fileName: up.fileName, labelId, replace: replace === '1' }));
+      res.status(201).json(
+        await pubv2.ingest({
+          path: up.path,
+          fileName: up.fileName,
+          labelId,
+          replace: replace === '1',
+          expectReplaces: expectReplaces === undefined ? undefined : expectReplaces.split(',').map((x) => x.trim()).filter(Boolean),
+        }),
+      );
+    } finally {
+      await up.cleanup();
+    }
+  });
+  // D-312: what the load of a file would do; nothing written (the label is checked before the body is received)
+  r.post('/publishing-v2/files/preview', async (req, res) => {
+    const labelId = await uploadLabel(facade, req);
+    const up = await receiveUpload(req, opts.tmpDir);
+    try {
+      res.json(await facade.previewPubV2File({ path: up.path, fileName: up.fileName, labelId }));
     } finally {
       await up.cleanup();
     }

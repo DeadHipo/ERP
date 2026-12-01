@@ -58,6 +58,7 @@ export const errors: Record<string, string> = {
   term_not_last: 'Отменить можно только последнее условие владельца',
   isrc_on_songwriter_song: 'Этот ISRC уже связан с другой песней того же автора',
   period_loaded: 'Этот квартал уже загружен из другого файла',
+  preview_stale: 'С момента проверки файлы квартала изменились: проверьте файл ещё раз',
   duplicate_track: 'Трек с этим ISRC уже есть',
   split_document_set: 'У сплита уже другой документ',
   document_not_attached: 'У документа нет файла: сначала приложите файл',

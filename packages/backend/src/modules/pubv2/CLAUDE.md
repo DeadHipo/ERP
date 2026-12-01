@@ -11,6 +11,9 @@ module is gone): `calculate()` reads it only through `facade/publishing-source.t
   2025 gives cents, the rest full precision.
 - A file is a partition: `accruals.file_id`, reads take only `status = 'loaded'`. A quarter of a loaded file of the same
   label is `409 period_loaded` unless `replace=1`; `removeFile` deletes the partition and restores the files it replaced.
+- The preview (D-312): `preview()` reads the file and matches its rows with the same `match()` the load uses, writing
+  nothing (no copy, no row); the facade (`facade/pubv2-preview.ts`) adds the owners. `ingest({ expectReplaces })` refuses
+  with `409 preview_stale` when the loaded files of the quarter are not the ones the preview named.
 - A spelling with the same `normalizeName` is the same songwriter or song, through `songwriter_aliases` / `song_aliases`.
   Another spelling makes a new record: nothing merges them yet.
 - Amounts are pico in `bigint`; `gross` and `withholding` are null where a report does not name them.

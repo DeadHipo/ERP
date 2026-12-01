@@ -8,7 +8,7 @@ import { picoToString } from '../../shared/money';
 import type { Db } from '../../shared/pg-db';
 import type { OrgScope } from '../../shared/org-scope';
 import { createPubV2Repository, type FileRow } from './repository';
-import { readB17Summary, type SummaryRow } from './summary-format';
+import { readB17Summary, type Summary, type SummaryRow } from './summary-format';
 
 export interface PubV2File {
   id: string;
@@ -47,21 +47,44 @@ const view = (f: FileRow): PubV2File => ({
   uploadedAt: f.uploadedAt,
 });
 
+/** A row of a summary matched to its songwriter and song (D-312); `new*` = not known before this file. */
+export interface RowMatch {
+  songwriterId: string;
+  songId: string;
+  newWriter: boolean;
+  newSong: boolean;
+}
+
+/** What a load of a file would do (D-312), before the facade adds the owners. */
+export interface PubV2Preview {
+  fileName: string;
+  sha256: string;
+  summary: Summary;
+  /** One per row of `summary.rows`, same order. */
+  matches: RowMatch[];
+  /** The loaded file of the same bytes: the load would be `duplicate_file`. */
+  duplicateOf: PubV2File | null;
+  /** The loaded files of the label holding a quarter of the file: the load replaces them (`replace=1`). */
+  replaces: PubV2File[];
+}
+
 const money = (v: string | null): string | null => (v === null ? null : picoToString(BigInt(v)));
 
 /** Publishing v2 (D-182): the files, songwriters, songs and accruals of the report summaries. It computes no share. */
 export function createPubV2Service(db: Db, org: OrgScope, storageDir: string) {
   const repo = createPubV2Repository(db, org);
 
-  /** The songwriters and songs of the rows, created when new; a spelling with the same normal form is the same one. */
-  async function resolve(rows: SummaryRow[]) {
-    const writers = await repo.writerIndex();
-    const songIds = await repo.songIndex();
+  /**
+   * The songwriters and songs of the rows against the indexes, new ones given fresh ids; a spelling with the same normal
+   * form is the same one. Writes nothing: the preview (D-312) and the load share it.
+   */
+  function match(rows: SummaryRow[], writers: Map<string, string>, songIds: Map<string, string>) {
     const newWriters: { id: string; name: string; createdAt: string }[] = [];
     const newWriterAliases: { id: string; songwriterId: string; name: string; nameNorm: string }[] = [];
     const newSongs: { id: string; songwriterId: string; title: string; titleNorm: string }[] = [];
     const newSongAliases: { id: string; songId: string; title: string; titleNorm: string }[] = [];
-    const ids = rows.map((r) => {
+    const fresh = new Set<string>();
+    const ids = rows.map((r): RowMatch => {
       const nameNorm = normalizeName(r.writerName);
       let songwriterId = writers.get(nameNorm);
       if (!songwriterId) {
@@ -69,6 +92,7 @@ export function createPubV2Service(db: Db, org: OrgScope, storageDir: string) {
         writers.set(nameNorm, songwriterId);
         newWriters.push({ id: songwriterId, name: r.writerName, createdAt: nowIso() });
         newWriterAliases.push({ id: newId(), songwriterId, name: r.writerName, nameNorm });
+        fresh.add(songwriterId);
       }
       const titleNorm = normalizeName(r.title);
       const key = `${songwriterId}\0${titleNorm}`;
@@ -78,22 +102,40 @@ export function createPubV2Service(db: Db, org: OrgScope, storageDir: string) {
         songIds.set(key, songId);
         newSongs.push({ id: songId, songwriterId, title: r.title, titleNorm });
         newSongAliases.push({ id: newId(), songId, title: r.title, titleNorm });
+        fresh.add(songId);
       }
-      return { songwriterId, songId };
+      return { songwriterId, songId, newWriter: fresh.has(songwriterId), newSong: fresh.has(songId) };
     });
-    await repo.insertSongwriters(newWriters);
-    await repo.insertSongwriterAliases(newWriterAliases);
-    await repo.insertSongs(newSongs);
-    await repo.insertSongAliases(newSongAliases);
-    return ids;
+    return { ids, newWriters, newWriterAliases, newSongs, newSongAliases };
   }
+
+  /** The songwriters and songs of the rows, created when new. */
+  async function resolve(rows: SummaryRow[]) {
+    const m = match(rows, await repo.writerIndex(), await repo.songIndex());
+    await repo.insertSongwriters(m.newWriters);
+    await repo.insertSongwriterAliases(m.newWriterAliases);
+    await repo.insertSongs(m.newSongs);
+    await repo.insertSongAliases(m.newSongAliases);
+    return m.ids;
+  }
+
+  /** The loaded files of the label holding a quarter of the summary. */
+  const takenBy = async (labelId: string, periods: string[]) =>
+    (await repo.loadedOfLabel(labelId)).filter((f) => f.periods.some((p) => periods.includes(p)));
 
   return {
     /**
      * Loads one report as a partition of its own. The same bytes are `duplicate_file`; a quarter that a loaded file of
      * the label holds is `period_loaded` unless `replace`: then those files become `superseded` and stop counting.
      */
-    async ingest(input: { path: string; fileName: string; labelId: string; replace?: boolean }): Promise<PubV2File> {
+    async ingest(input: {
+      path: string;
+      fileName: string;
+      labelId: string;
+      replace?: boolean;
+      /** D-312: the files the preview said this load replaces; another set is `preview_stale` and nothing is written. */
+      expectReplaces?: string[];
+    }): Promise<PubV2File> {
       const sha256 = await sha256File(input.path);
       const summary = await readB17Summary(input.path, input.fileName);
       await mkdir(storageDir, { recursive: true });
@@ -102,7 +144,15 @@ export function createPubV2Service(db: Db, org: OrgScope, storageDir: string) {
       return repo.transaction(async () => {
         const same = await repo.fileBySha(sha256);
         if (same) throw new ConflictError(`This file was already loaded as ${same.fileName}`, 'duplicate_file');
-        const taken = (await repo.loadedOfLabel(input.labelId)).filter((f) => f.periods.some((p) => summary.periods.includes(p)));
+        const taken = await takenBy(input.labelId, summary.periods);
+        if (input.expectReplaces) {
+          const expected = [...new Set(input.expectReplaces)].sort();
+          const actual = taken.map((f) => f.id).sort();
+          if (expected.join() !== actual.join())
+            throw new ConflictError('The loaded files of the quarter changed since the preview: preview again', 'preview_stale', {
+              files: actual,
+            });
+        }
         if (taken.length > 0 && !input.replace)
           throw new ConflictError(`The quarters are already loaded from ${taken.map((f) => f.fileName).join(', ')}`, 'period_loaded', {
             files: taken.map((f) => f.id),
@@ -140,6 +190,26 @@ export function createPubV2Service(db: Db, org: OrgScope, storageDir: string) {
         if (taken.length > 0) await repo.supersede(taken.map((f) => f.id), id);
         return view((await repo.file(id)) as FileRow);
       });
+    },
+
+    /**
+     * D-312: what `ingest` would do with the file, nothing written (no copy, no row): the summary, the matching of its
+     * rows to the songwriters and songs (new or known), the file of the same bytes and the files of the quarter.
+     */
+    async preview(input: { path: string; fileName: string; labelId: string }): Promise<PubV2Preview> {
+      const sha256 = await sha256File(input.path);
+      const summary = await readB17Summary(input.path, input.fileName);
+      const same = await repo.fileBySha(sha256);
+      const replaces = await takenBy(input.labelId, summary.periods);
+      const { ids } = match(summary.rows, await repo.writerIndex(), await repo.songIndex());
+      return {
+        fileName: input.fileName,
+        sha256,
+        summary,
+        matches: ids,
+        duplicateOf: same ? view(same) : null,
+        replaces: replaces.map(view),
+      };
     },
 
     /** Removes the partition of a file; the files it had replaced count again. Songwriters and songs stay. */

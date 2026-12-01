@@ -133,6 +133,78 @@ describe('the partition of a file (D-182)', () => {
   });
 });
 
+describe('the preview of a file (D-312)', () => {
+  const label = async (f: Awaited<ReturnType<typeof newFacade>>) =>
+    ((await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string }).id;
+  const two = (a: number, name: string): Cell[][] => [
+    ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
+    ['SONGWRITER: Writer One', a, 0, a],
+    ['  Song A', a, 0, a],
+    ['SONGWRITER: Writer Two', 4, 0, 4],
+    ['  Song C', 3, 0, 3],
+    [`  ${name}`, 1, 0, 1],
+  ];
+  const fileName = '0to8_Q22026_Publishing_Statement.xlsx';
+
+  it('reads, matches and writes nothing; after a load it names the known writers, their links and what waits', async () => {
+    const f = await newFacade();
+    const labelId = await label(f);
+    const path = await workbook('pv1.xlsx', { 'Songwriter Breakdown': two(10, 'Song D') });
+    const first = await f.previewPubV2File({ path, fileName, labelId });
+    expect([first.periods, first.rowCount, first.payable, first.declaredPayable, first.difference]).toEqual([['2026-Q2'], 3, '14', '14', '0']);
+    expect([first.duplicateOf, first.replaces, first.songwriters, first.songs, first.waiting]).toEqual([
+      null,
+      [],
+      { total: 2, new: 2, unlinked: 2 },
+      { total: 3, new: 3 },
+      '14',
+    ]);
+    expect(first.writers.map((w) => [w.name, w.songwriterId, w.rows, w.songs, w.newSongs, w.payable, w.waiting])).toEqual([
+      ['Writer One', null, 1, 1, 1, '10', '10'],
+      ['Writer Two', null, 2, 2, 2, '4', '4'],
+    ]);
+    expect([await f.modules.pubv2.listFiles(), await f.modules.pubv2.listSongwriters()]).toEqual([[], []]);
+
+    const loaded = await f.modules.pubv2.ingest({ path, fileName, labelId });
+    expect((await f.previewPubV2File({ path, fileName, labelId })).duplicateOf?.id).toBe(loaded.id);
+    const owner = await f.modules.owners.createOwner({ name: 'Writer Synth One', kind: 'person', origin: 'test' });
+    const songOwner = await f.modules.owners.createOwner({ name: 'Song Synth Owner', kind: 'person', origin: 'test' });
+    const writers = await f.modules.pubv2.listSongwriters();
+    const one = writers.find((w) => w.name === 'Writer One') as { id: string };
+    await f.linkSongwriter({ songwriterId: one.id, ownerId: owner.id }, 'tester');
+    const songC = (await f.pubV2Songs()).find((s) => s.title === 'Song C') as { songId: string };
+    await f.setPubV2SongOwner(songC.songId, songOwner.id, 'tester');
+
+    const next = await f.previewPubV2File({ path: await workbook('pv2.xlsx', { 'Songwriter Breakdown': two(20, 'Song E') }), fileName, labelId });
+    expect([next.duplicateOf, next.replaces.map((x) => x.id), next.songwriters, next.songs, next.waiting]).toEqual([
+      null,
+      [loaded.id],
+      { total: 2, new: 0, unlinked: 1 },
+      { total: 3, new: 1 },
+      '1',
+    ]);
+    expect(next.writers.map((w) => [w.name, w.songwriterId, w.ownerId, w.ownerName, w.newSongs, w.payable, w.waiting])).toEqual([
+      ['Writer One', one.id, owner.id, 'Writer Synth One', 0, '20', '0'],
+      ['Writer Two', expect.any(String), null, null, 1, '4', '1'],
+    ]);
+  });
+
+  it('a load names the files it expects to replace: another set is preview_stale and writes nothing', async () => {
+    const f = await newFacade();
+    const labelId = await label(f);
+    const first = await f.modules.pubv2.ingest({ path: await workbook('pe1.xlsx', { 'Songwriter Breakdown': two(10, 'Song D') }), fileName, labelId });
+    const path = await workbook('pe2.xlsx', { 'Songwriter Breakdown': two(20, 'Song E') });
+    await expect(f.modules.pubv2.ingest({ path, fileName, labelId, replace: true, expectReplaces: [] })).rejects.toMatchObject({
+      code: 'preview_stale',
+      details: { files: [first.id] },
+    });
+    expect((await f.modules.pubv2.listFiles()).map((x) => x.id)).toEqual([first.id]);
+    expect((await f.pubV2Songs()).some((s) => s.title === 'Song E')).toBe(false);
+    const second = await f.modules.pubv2.ingest({ path, fileName, labelId, replace: true, expectReplaces: [first.id] });
+    expect((await f.modules.pubv2.getFile(first.id)).replacedBy).toBe(second.id);
+  });
+});
+
 describe('the links of songwriters to owners (D-183)', () => {
   const upload = async (f: Awaited<ReturnType<typeof newFacade>>, writer: string) => {
     const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };

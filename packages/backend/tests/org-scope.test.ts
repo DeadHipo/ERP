@@ -535,6 +535,8 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'POST /owners',
     'POST /sources/believe',
     'POST /publishing-v2/files',
+    // D-312: the preview reads a file against A's songwriters, songs and links (the module filters by the organization)
+    'POST /publishing-v2/files/preview',
     'POST /splits/import',
     // D-195: the preview reads a file; the apply writes rows of A keyed by UPC under the label the guard checked
     'POST /releases/preview',

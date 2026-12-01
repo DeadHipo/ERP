@@ -395,9 +395,17 @@ export const sublabels = {
 
 export const publishingV2 = {
   files: (query: z.input<typeof S.labelQuery> = {}) => call('GET', '/publishing-v2/files', { query, schema: list(R.pubV2FileSchema) }),
-  upload: (file: File, labelId: string, replace: boolean) =>
+  /** D-312: what the load would do; nothing written. */
+  preview: (file: File, labelId: string) =>
+    call('POST', '/publishing-v2/files/preview', { query: uploadQuery(labelId), body: fileForm(file), schema: R.pubV2PreviewSchema }),
+  /** The load; `expectReplaces` = the ids the preview listed in `replaces` (another set is 409 preview_stale). */
+  upload: (file: File, labelId: string, replace: boolean, expectReplaces?: string[]) =>
     call('POST', '/publishing-v2/files', {
-      query: { ...uploadQuery(labelId), replace: replace ? '1' : '0' },
+      query: {
+        ...uploadQuery(labelId),
+        replace: replace ? '1' : '0',
+        ...(expectReplaces === undefined ? {} : { expectReplaces: expectReplaces.join(',') }),
+      },
       body: fileForm(file),
       schema: R.pubV2FileSchema,
     }),

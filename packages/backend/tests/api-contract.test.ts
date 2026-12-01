@@ -538,7 +538,14 @@ const OPERATOR = 'contract-test';
     await pubV2Book.xlsx.writeFile(pubV2Path);
     const pubV2Upload = { path: pubV2Path, fileName: '0to8_Q22026_Publishing_Statement.xlsx' };
     expect((await refused('/api/v1/publishing-v2/files', {}, pubV2Upload)).error.code).toBe('label_required');
-    const pubV2File = await call('post', '/publishing-v2/files', { query: { label: zero.id }, file: pubV2Upload });
+    // D-312: the preview writes nothing and leaves no audit row; the load names the files it expects to replace
+    expect((await refused('/api/v1/publishing-v2/files/preview', {}, pubV2Upload)).error.code).toBe('label_required');
+    const auditBefore = (await call('get', '/audit', { query: { limit: '1' } }))[0]?.id;
+    const pubV2Preview = await call('post', '/publishing-v2/files/preview', { query: { label: zero.id }, file: pubV2Upload });
+    expect([pubV2Preview.payable, pubV2Preview.replaces, pubV2Preview.songwriters]).toEqual(['2', [], { total: 1, new: 1, unlinked: 1 }]);
+    expect((await call('get', '/audit', { query: { limit: '1' } }))[0]?.id).toBe(auditBefore);
+    expect(pubV2Preview.duplicateOf).toBeNull();
+    const pubV2File = await call('post', '/publishing-v2/files', { query: { label: zero.id, expectReplaces: '' }, file: pubV2Upload });
     expect(pubV2File.payable).toBe('2');
     expect((await call('get', '/publishing-v2/files')).map((x: { id: string }) => x.id)).toContain(pubV2File.id);
     const pubV2Writers = await call('get', '/publishing-v2/songwriters', { query: { label: zero.id } });
@@ -1169,10 +1176,17 @@ describe('API contract: the ability of every operation (D-171)', () => {
     }
   });
 
-  it('a preview mode (D-172) only on the imports (splits; operations, D-173) and the terms of a sublabel (D-218), with dryRun in its query; the release preview is a route of its own (D-195)', () => {
+  it('a preview mode (D-172) only on the imports (splits; operations, D-173) and the terms of a sublabel (D-218), with dryRun in its query; the release preview (D-195) and the B17 preview (D-312) are routes of their own', () => {
     const previews = API_OPERATIONS.filter((o) => o.preview);
-    expect(previews.map(operationKey).sort()).toEqual(['POST /releases/preview', 'POST /settlements/operations/import', 'POST /splits/import', 'POST /sublabels/:id/terms']);
-    for (const o of previews.filter((x) => x.path !== '/releases/preview')) expect(o.query && 'dryRun' in o.query.shape, operationKey(o)).toBe(true);
+    const ownRoutes = ['/releases/preview', '/publishing-v2/files/preview'];
+    expect(previews.map(operationKey).sort()).toEqual([
+      'POST /publishing-v2/files/preview',
+      'POST /releases/preview',
+      'POST /settlements/operations/import',
+      'POST /splits/import',
+      'POST /sublabels/:id/terms',
+    ]);
+    for (const o of previews.filter((x) => !ownRoutes.includes(x.path))) expect(o.query && 'dryRun' in o.query.shape, operationKey(o)).toBe(true);
   });
 
   it('(d) a GET never writes, approves, pays or administers; only reading the users, the support grants and the organization checklist is admin', () => {

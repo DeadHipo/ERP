@@ -388,6 +388,12 @@ export const pubV2UploadQuery = uploadLabelQuery.extend({
     .enum(['0', '1'])
     .default('0')
     .describe('1 = the quarters already loaded under the label are replaced by this file; 0 = 409 period_loaded'),
+  expectReplaces: z
+    .string()
+    .optional()
+    .describe(
+      'D-312: the ids (comma-separated, empty = none) of the files the preview said this load replaces (`replaces` of POST /publishing-v2/files/preview); when the loaded files of the quarter differ, 409 preview_stale and nothing is written. Omitted = no check',
+    ),
 });
 
 /**

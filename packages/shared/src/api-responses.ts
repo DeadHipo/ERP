@@ -625,6 +625,46 @@ export const pubV2FileSchema = z.object({
   uploadedAt: timestamp,
 });
 
+/** D-312: what a load of a B17 file would do; nothing is written. */
+export const pubV2PreviewSchema = z.object({
+  fileName: z.string(),
+  sha256: z.string(),
+  format: z.string().describe('Which layout was read: periods, blocks or flat'),
+  periods: z.array(z.string()).describe('The quarters of the file, like 2026-Q3'),
+  rowCount: z.number().int().describe('Rows read from the summary: one per songwriter, song and quarter'),
+  payable: money.describe('Sum of the rows read, USD'),
+  declaredPayable: money.nullable().describe('The total the file names itself, USD; null = it names none'),
+  difference: money.nullable().describe('payable minus declaredPayable, USD; null = no declared total'),
+  duplicateOf: pubV2FileSchema.nullable().describe('The loaded file of the same bytes: the load would answer 409 duplicate_file'),
+  replaces: z
+    .array(pubV2FileSchema)
+    .describe('The loaded files of the label holding a quarter of this file: the load needs replace=1 and expectReplaces with their ids'),
+  songwriters: z.object({
+    total: z.number().int(),
+    new: z.number().int().describe('Not known before this file: the load creates them'),
+    unlinked: z.number().int().describe('Without an owner link: their money waits unless a song has its own owner or split'),
+  }),
+  songs: z.object({ total: z.number().int(), new: z.number().int() }),
+  waiting: money.describe(
+    'Σ payable of the rows with no owner: neither the song has its own owner or a split in force, nor its songwriter a link (C until linked), USD',
+  ),
+  writers: z
+    .array(
+      z.object({
+        name: z.string().describe('The spelling of the file'),
+        songwriterId: z.string().nullable().describe('The known songwriter; null = new, the load creates it'),
+        ownerId: z.string().nullable().describe('The owner of the songwriter link; null = no link'),
+        ownerName: z.string().nullable(),
+        rows: z.number().int(),
+        songs: z.number().int(),
+        newSongs: z.number().int(),
+        payable: money,
+        waiting: money.describe('The part of payable with no owner (see waiting)'),
+      }),
+    )
+    .describe('One per songwriter of the file, the largest payable first'),
+});
+
 export const pubV2RemovedSchema = z.object({ id: z.string() });
 
 export const pubV2SongwriterSchema = z.object({

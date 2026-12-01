@@ -1897,6 +1897,25 @@ const operations: ApiOperation[] = [
       '400 validation_error: no summary in the file, or its quarter is unknown',
       '409 duplicate_file: the same bytes are already loaded',
       '409 period_loaded: a quarter is held by a loaded file of the label (details { files }); replace=1 takes it over',
+      '409 preview_stale: expectReplaces differs from the loaded files of the quarter (details { files }): preview again',
+    ],
+  },
+  {
+    method: 'post',
+    path: '/publishing-v2/files/preview',
+    access: 'org',
+    ability: { action: 'approve', subject: 'publishing', scope: 'label' },
+    tag: 'publishing',
+    summary:
+      'Publishing v2 (D-312): what POST /publishing-v2/files would do with a report (xlsx) under an own label; nothing is written, no audit row. The summary read (rows, sum against the declared total), the file of the same bytes, the loaded files of the quarter it replaces, and per songwriter: new or known, its owner link, its rows, songs (new) and payable, with the part that would wait without an owner (the song\'s own owner, a song split in force, else the songwriter\'s link). The label is checked before the body is received',
+    query: S.uploadLabelQuery,
+    upload: true,
+    preview: true,
+    response: R.pubV2PreviewSchema,
+    errors: [
+      '400 label_required: no label=',
+      '404 not_found: label',
+      '400 validation_error: no summary in the file, or its quarter is unknown',
     ],
   },
   {

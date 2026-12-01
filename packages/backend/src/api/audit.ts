@@ -179,6 +179,15 @@ export const RESPONSE_SUMMARY_ROUTES: ReadonlyMap<
     },
   ],
   [
+    // the preview of a B17 file (D-312): writes nothing, leaves no row
+    'POST /publishing-v2/files/preview',
+    {
+      preview: () => true,
+      summary: () => ({}),
+      ids: () => [],
+    },
+  ],
+  [
     'POST /releases/preview/apply',
     {
       preview: () => false,
