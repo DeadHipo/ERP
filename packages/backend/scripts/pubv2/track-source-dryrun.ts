@@ -2,7 +2,7 @@
  * Stage 0 of `docs/идеи/паблишинг_источник_долей/план.md`: the publishing per pseudonym as it is and by the target
  * scheme (a registrar's song takes its shares from the master split of its main ISRC at the report date, MC rows
  * left out, the pool shared proportionally; a registrar's song without a source is the label's). Read-only: nothing
- * is written to the stores, the result goes to `--out`.
+ * is written to the stores, the result goes to `--out` (`plan.json` there is the input of `apply-track-source.ts`).
  *
  *   npx tsx packages/backend/scripts/pubv2/track-source-dryrun.ts --registrars <songwriterId,…> --out <dir> [--org <id>]
  *
@@ -248,6 +248,21 @@ try {
   for (const [id, a] of index) if (id === a.id && a.ownerId) perOwner.set(resolveOwner(a.ownerId), new Set([...(perOwner.get(resolveOwner(a.ownerId)) ?? []), id]));
   const authors = links.filter((l) => !registrars.has(l.songwriterId)).map((l) => perOwner.get(resolveOwner(l.ownerId))?.size ?? 0);
   console.log(`authors linked: ${authors.length}; one pseudonym ${authors.filter((x) => x === 1).length}, several ${authors.filter((x) => x > 1).length}, none ${authors.filter((x) => x === 0).length}`);
+  // the input of `apply-track-source.ts` (stage 3): what the careful variant writes
+  const exact = [...songs.entries()].flatMap(([songId, x]) => {
+    const c = classOf.get(songId);
+    return c?.cls === 'exact' && c.main ? [{ songId, title: x.title, isrc: c.main.isrc }] : [];
+  });
+  const exactIds = new Set(exact.map((x) => x.songId));
+  const earliest = (list: string[]) => [...list].sort((a, b) => (released.get(a) ?? '9999').localeCompare(released.get(b) ?? '9999') || a.localeCompare(b))[0] as string;
+  const several = [...linked.entries()].filter(([songId, list]) => list.length > 1 && !exactIds.has(songId)).map(([songId, list]) => ({ songId, keep: earliest(list), of: list.length }));
+  const pseudonymOf = links.flatMap((l) => {
+    const own = perOwner.get(resolveOwner(l.ownerId));
+    return !registrars.has(l.songwriterId) && !l.artistId && own?.size === 1 ? [{ songwriterId: l.songwriterId, ownerId: resolveOwner(l.ownerId), artistId: [...own][0] as string }] : [];
+  });
+  const registrarLinks = links.filter((l) => registrars.has(l.songwriterId)).map((l) => ({ songwriterId: l.songwriterId, ownerId: resolveOwner(l.ownerId) }));
+  writeFileSync(join(out, 'plan.json'), JSON.stringify({ registrars: registrarLinks, exact, several, authors: pseudonymOf }, null, 1));
+  console.log(`plan.json: registrars ${registrarLinks.length}, songs to their track ${exact.length}, songs to one ISRC ${several.length}, authors to a pseudonym ${pseudonymOf.length}`);
 } finally {
   await stack.close();
 }
