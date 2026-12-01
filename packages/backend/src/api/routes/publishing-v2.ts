@@ -60,6 +60,9 @@ export function publishingV2Router(facade: Facade, opts: { tmpDir: string }) {
   r.post('/publishing-v2/songs/:id/owner', async (req, res) =>
     res.json(await facade.setPubV2SongOwner(param(req, 'id'), parse(S.pubV2SongOwnerBody, req.body).ownerId, res.locals.operator as string)),
   );
+  r.post('/publishing-v2/songs/:id/source', async (req, res) =>
+    res.json(await facade.setPubV2SongSource(param(req, 'id'), parse(S.pubV2SongSourceBody, req.body), res.locals.operator as string)),
+  );
   r.get('/publishing-v2/songs/:id/split', async (req, res) => {
     parse(S.labelQuery, req.query);
     res.json(await facade.pubV2SongSplit(param(req, 'id')));

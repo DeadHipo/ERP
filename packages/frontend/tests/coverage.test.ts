@@ -40,6 +40,9 @@ describe('operation coverage', () => {
         'GET /releases/registry',
         'GET /tracks/:isrc/explain',
         'GET /zero/participants/:id/balance', // D-304: read by zero-erp, not a screen
+        'POST /publishing-v2/songs/:id/isrcs', // D-317: the panel of a song sets its source through …/source
+        'POST /publishing-v2/songs/:id/owner', // D-317
+        'POST /publishing-v2/songs/:id/split', // D-317
       ].sort(),
     );
     for (const r of refusals) expect(r.reason.length).toBeGreaterThan(15);

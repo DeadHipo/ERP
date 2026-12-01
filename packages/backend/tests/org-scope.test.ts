@@ -459,6 +459,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'GET /publishing-v2/songs/:id/candidates': (x) => ({ params: { id: x.song } }),
     'POST /publishing-v2/songs/:id/isrcs': (x) => ({ params: { id: x.song }, body: { isrcs: [] } }),
     'POST /publishing-v2/songs/:id/owner': (x) => ({ params: { id: x.song }, body: { ownerId: null } }),
+    'POST /publishing-v2/songs/:id/source': (x) => ({ params: { id: x.song }, body: { kind: 'default' } }),
     'GET /publishing-v2/songs/:id/split': (x) => ({ params: { id: x.song } }),
     'POST /publishing-v2/songs/:id/split': (x) => ({ params: { id: x.song }, body: { rows: null } }),
     'POST /publishing-v2/terms/:id/cancel': (x) => ({ params: { id: x.pubFile }, body: { reason: 'scope check' } }),

@@ -858,6 +858,12 @@ const pubV2SongSourceSchema = z
   })
   .describe('D-313: the source of the shares of the song this month');
 
+/** D-317: the answer of setting the source of a song. */
+export const pubV2SongSourceResultSchema = z.object({
+  songId: z.string().describe('Id of the song of publishing v2'),
+  source: pubV2SongSourceSchema,
+});
+
 /** The links of the songs of publishing v2 to recordings (D-184). */
 export const pubV2SongSchema = z.object({
   songId: z.string().describe('Id of the song of publishing v2'),
@@ -951,6 +957,9 @@ export const pubV2SongCandidatesSchema = z.object({
         title: z.string(),
         artists: z.array(z.string()).describe('The pseudonyms of the open split of the track'),
         releaseDate: z.string().nullable().describe('The release date of the track (its meta, D-238); null = unknown. The earliest is the original'),
+        trackRows: z
+          .array(z.object({ pseudonym: z.string().describe('The pseudonym the share lands on'), share: z.string().describe('The share of the song in percent') }))
+          .describe('D-317: who would share the song by the master split of this track this month (MC rows out, the pool proportionally); empty = nobody: the label'),
         reason: z.enum(['owner', 'title']).describe('owner = a pseudonym of the linked owner is in the split; title = only the title matches'),
         coAuthors: z
           .array(z.string())
@@ -964,6 +973,9 @@ export const pubV2SongCandidatesSchema = z.object({
         isrc: z.string().describe(D.isrc),
         title: z.string(),
         source: z.enum(['recommended', 'manual']).describe('recommended = taken from the candidates; manual = entered by the operator'),
+        trackRows: z
+          .array(z.object({ pseudonym: z.string().describe('The pseudonym the share lands on'), share: z.string().describe('The share of the song in percent') }))
+          .describe('D-317: who shares the song by the master split of this track this month; empty = nobody: the label'),
       }),
     )
     .describe('The ISRCs the operator confirmed'),

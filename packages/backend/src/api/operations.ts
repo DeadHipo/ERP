@@ -1998,6 +1998,23 @@ const operations: ApiOperation[] = [
     errors: ['404 not_found: song or owner', '409 owner_is_label: the owner is a label'],
   },
   {
+    method: 'post',
+    path: '/publishing-v2/songs/:id/source',
+    access: 'org',
+    ability: { action: 'approve', subject: 'publishing', scope: 'org' },
+    tag: 'publishing',
+    summary:
+      'Publishing v2 (D-317): the operator sets the source of the shares of one song as one decision: track (a registrar\'s song follows the master split of this one ISRC; its stored splits and own owner go), manual (a song split from a month), buyout (the whole song is the label\'s from a month), default (nothing of its own: the songwriter\'s link, or the label for a registrar\'s song)',
+    body: S.pubV2SongSourceBody,
+    response: R.pubV2SongSourceResultSchema,
+    errors: [
+      '404 not_found: song, track or pseudonym',
+      '400 isrc_required | rows_required | valid_from_required | share_invalid | artist_twice | shares_over_100',
+      '409 not_registrar_song: a track decides only for a song of a registrar',
+      '409 isrc_on_songwriter_song | song_split_overlap | artist_without_owner | owner_is_label',
+    ],
+  },
+  {
     method: 'get',
     path: '/publishing-v2/songs/:id/split',
     access: 'org',

@@ -432,8 +432,24 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       const raw = candidates(song.title, ownerId);
       // D-313: the release date of each candidate (the meta of the track): the earliest is the original
       const released = new Map((await owners.trackMeta.of(raw.map((c) => c.isrc))).map((x) => [x.isrc, x.releaseDate ?? null]));
+      // D-317: what each candidate would give as the track of the song (the rule of a registrar's song)
+      const month = monthStart(todayIso().slice(0, 7));
+      const masters = await splits.listSplits({ isrcs: [...new Set([...raw.map((c) => c.isrc), ...decided.map((d) => d.isrc)])] });
+      const index = await owners.artistIndex();
+      const trackRows = (isrc: string) => {
+        const master = masters.find((x) => x.isrc === isrc && x.validFrom <= month && (x.validTo === null || month < x.validTo));
+        const source = songSourceOf({
+          version: undefined,
+          hasOwnOwner: false,
+          registrar: true,
+          isrcs: [isrc],
+          masterAt: () => (master ? { splitId: master.id, shares: master.shares } : undefined),
+          survivor: (id) => index.get(id)?.id ?? id,
+        });
+        return source.kind === 'track' ? source.rows.map((r) => ({ pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: r.share.toDecimalPlaces(4).toFixed() })) : [];
+      };
       const found = raw
-        .map((c) => ({ ...c, releaseDate: released.get(c.isrc) ?? null, coAuthors: [...(coAuthors.get(c.isrc) ?? [])].filter(Boolean).sort() }))
+        .map((c) => ({ ...c, releaseDate: released.get(c.isrc) ?? null, trackRows: trackRows(c.isrc), coAuthors: [...(coAuthors.get(c.isrc) ?? [])].filter(Boolean).sort() }))
         .sort((a, b) => rank(a) - rank(b) || a.isrc.localeCompare(b.isrc));
       return {
         songId,
@@ -447,7 +463,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         terms: states.of(songId, ownerId),
         isrcTerms,
         candidates: found,
-        isrcs: decided.map((d) => ({ isrc: d.isrc, title: titles.get(d.isrc) ?? '', source: d.source })),
+        isrcs: decided.map((d) => ({ isrc: d.isrc, title: titles.get(d.isrc) ?? '', source: d.source, trackRows: trackRows(d.isrc) })),
       };
     },
 
@@ -555,6 +571,43 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         decidedBy,
       );
       return this.pubV2SongSplit(songId);
+    },
+
+    /**
+     * D-317: the source of one song as one decision of the operator, all or nothing. `track`: the song gets this one
+     * ISRC and every stored split and its own owner go, so the master split of the track decides (a registrar's song
+     * only); `manual` / `buyout`: a new version of the song split from a month (a buyout has no rows); `default`:
+     * the stored splits and the own owner go, and a registrar's song loses its track (it is the label's), an
+     * author's song keeps it (it only names the pseudonym).
+     */
+    async setPubV2SongSource(
+      songId: string,
+      input: { kind: 'track' | 'manual' | 'buyout' | 'default'; isrc?: string; validFrom?: string; rows?: { artistId: string; share: string }[]; note?: string },
+      decidedBy: string,
+    ) {
+      return ctx.db.transaction(async () => {
+        const song = await pubv2.getSong(songId);
+        const registrar = (await links.songwriterOwners()).find((l) => l.songwriterId === song.songwriterId)?.registrar ?? false;
+        const dropOwn = async () => {
+          if (await links.songOwner(songId)) await links.setSongOwner({ songId, songwriterId: song.songwriterId }, null, decidedBy);
+        };
+        if (input.kind === 'track') {
+          if (!registrar) throw new ConflictError('Only a song of a registrar follows a track', 'not_registrar_song');
+          if (!input.isrc) throw new ValidationError('isrc is required', undefined, 'isrc_required');
+          await links.clearSongSplits(songId);
+          await dropOwn();
+          await this.setPubV2SongIsrcs(songId, [input.isrc], decidedBy);
+        } else if (input.kind === 'manual' || input.kind === 'buyout') {
+          const rows = input.kind === 'buyout' ? [] : (input.rows ?? []);
+          if (input.kind === 'manual' && rows.length === 0) throw new ValidationError('rows are required', undefined, 'rows_required');
+          await this.setPubV2SongSplit(songId, { validFrom: input.validFrom, rows, note: input.note ?? null }, decidedBy);
+        } else {
+          await links.clearSongSplits(songId);
+          await dropOwn();
+          if (registrar) await this.setPubV2SongIsrcs(songId, [], decidedBy);
+        }
+        return { songId, source: (await songSources())({ id: songId, songwriterId: song.songwriterId }) };
+      });
     },
 
     /**

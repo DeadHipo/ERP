@@ -598,6 +598,10 @@ const OPERATOR = 'contract-test';
     ]);
     expect((await call('get', '/publishing-v2/songs/:id/split', { params: { id: pubV2Song.songId } })).versions).toHaveLength(1);
     expect((await call('post', '/publishing-v2/songs/:id/split', { params: { id: pubV2Song.songId }, body: { rows: null } })).versions).toEqual([]);
+    // D-317: the source of a song as one decision: a buyout from a month, then nothing of its own; a track only for a registrar
+    const bought = await call('post', '/publishing-v2/songs/:id/source', { params: { id: pubV2Song.songId }, body: { kind: 'buyout', validFrom: '2026-01-01' } });
+    expect([bought.songId, bought.source.kind]).toEqual([pubV2Song.songId, 'buyout']);
+    expect((await call('post', '/publishing-v2/songs/:id/source', { params: { id: pubV2Song.songId }, body: { kind: 'default' } })).source.kind).not.toBe('buyout');
     await call('post', '/publishing-v2/files/:id/remove', { params: { id: pubV2File.id } });
     // the split import (D-172): a refusal, the preview (no audit row), the apply
     const importFile = tmpPath('contract-splits.csv');

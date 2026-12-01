@@ -416,6 +416,9 @@ export const publishingV2 = {
     call('GET', `/publishing-v2/songs/${id(songId)}/candidates`, { schema: R.pubV2SongCandidatesSchema }),
   setSongIsrcs: (songId: string, isrcs: string[]) =>
     call('POST', `/publishing-v2/songs/${id(songId)}/isrcs`, { body: { isrcs }, schema: R.pubV2SongIsrcsResultSchema }),
+  /** D-317: the source of the shares of one song, as one decision. */
+  setSongSource: (songId: string, body: z.input<typeof S.pubV2SongSourceBody>) =>
+    call('POST', `/publishing-v2/songs/${id(songId)}/source`, { body, schema: R.pubV2SongSourceResultSchema }),
   /** D-279: the owner of one song; null takes the song's own link away. */
   setSongOwner: (songId: string, ownerId: string | null) =>
     call('POST', `/publishing-v2/songs/${id(songId)}/owner`, { body: { ownerId }, schema: R.pubV2SongOwnerResultSchema }),

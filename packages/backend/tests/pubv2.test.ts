@@ -1051,6 +1051,31 @@ describe('the source of a song (D-313)', () => {
     expect([row?.link?.registrar, row?.link?.artistId]).toEqual([false, null]);
   });
 
+  it('the source of a song is set as one decision (D-317): track, manual, buyout, default', async () => {
+    const { f, registrar, owner, guestOwner, main, guest, songA } = await world();
+    // a manual split first; choosing the track removes it and links the one ISRC
+    await f.setPubV2SongSource(songA.songId, { kind: 'manual', validFrom: '2025-01-01', rows: [{ artistId: guest.id, share: '40' }] }, 'tester');
+    expect(await songParts(f)).toEqual([['2026-Q2', guestOwner.id, guest.id, '100', '24', '24', '76']]);
+    const track = await f.setPubV2SongSource(songA.songId, { kind: 'track', isrc: I[0] as string }, 'tester');
+    expect([track.source.kind, track.source.isrc, track.source.rows.map((r) => `${r.pseudonym} ${r.share}`)]).toEqual(['track', I[0], ['SYNTH MAIN 75', 'SYNTH GUEST 25']]);
+    expect((await f.pubV2SongSplit(songA.songId)).versions).toEqual([]);
+    expect((await songParts(f)).map((p) => p[2]).sort()).toEqual([guest.id, main.id].sort());
+    // the card names what each candidate would give as the track
+    const card = await f.pubV2SongCandidates(songA.songId);
+    expect(card.candidates.map((c) => [c.isrc, c.trackRows.map((r) => `${r.pseudonym} ${r.share}`)])).toEqual([[I[0], ['SYNTH MAIN 75', 'SYNTH GUEST 25']], [I[1], ['SYNTH SECOND 100']]]);
+    // a buyout from a month, then nothing of its own: the label's, the track taken away
+    expect((await f.setPubV2SongSource(songA.songId, { kind: 'buyout', validFrom: '2025-03-01' }, 'tester')).source.kind).toBe('buyout');
+    const none = await f.setPubV2SongSource(songA.songId, { kind: 'default' }, 'tester');
+    expect([none.source.kind, (await f.pubV2Songs()).find((s) => s.songId === songA.songId)?.isrcs]).toEqual(['label', []]);
+    expect(await songParts(f)).toEqual([['2026-Q2', registrar.id, null, '100', '0', '0', '100']]);
+    // refusals write nothing: a track needs its ISRC, a manual split its rows, and only a registrar's song follows a track
+    await expect(f.setPubV2SongSource(songA.songId, { kind: 'track' }, 'tester')).rejects.toMatchObject({ code: 'isrc_required' });
+    await expect(f.setPubV2SongSource(songA.songId, { kind: 'manual', validFrom: '2025-01-01' }, 'tester')).rejects.toMatchObject({ code: 'rows_required' });
+    const writer = (await f.pubV2Links()).find((l) => l.name === 'Registrar Synth') as { songwriterId: string };
+    await f.linkSongwriter({ songwriterId: writer.songwriterId, ownerId: owner.id, registrar: false }, 'tester');
+    await expect(f.setPubV2SongSource(songA.songId, { kind: 'track', isrc: I[0] as string }, 'tester')).rejects.toMatchObject({ code: 'not_registrar_song' });
+  });
+
   it('songSourceOf: thirds keep the whole pool, merged pseudonyms join, the order of the rule', () => {
     const third = { splitId: 's', shares: [{ artistId: 'a', percent: '16.67' }, { artistId: 'b', percent: '16.67' }, { artistId: 'c', percent: '16.66' }] };
     const base = { version: undefined, hasOwnOwner: false, registrar: true, isrcs: ['X'], masterAt: () => third, survivor: (id: string) => (id === 'c' ? 'b' : id) };

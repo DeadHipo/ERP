@@ -395,6 +395,27 @@ export const pubV2SongSplitBody = z.object({
   note: z.string().optional(),
 });
 
+/**
+ * D-317: the source of the shares of one song, set as one decision. `track` = the song follows the master split of
+ * this ISRC (a registrar's song only); `manual` = a song split from a month; `buyout` = the whole song is the label's
+ * from a month; `default` = nothing of its own: the songwriter's link, or the label for a registrar's song.
+ */
+export const pubV2SongSourceBody = z.object({
+  kind: z.enum(['track', 'manual', 'buyout', 'default']),
+  isrc: z.string().min(1).optional().describe('track: the one ISRC of the song (its original release)'),
+  validFrom: date.optional().describe('manual and buyout: the first month the version acts in (floored to the month start)'),
+  rows: z
+    .array(
+      z.object({
+        artistId: z.string().min(1).describe('Id of a pseudonym whose owner is a person'),
+        share: z.string().min(1).describe('The share of the song in percent: above 0, up to 100'),
+      }),
+    )
+    .optional()
+    .describe('manual: the pseudonyms and their shares (sum up to 100, the rest is the label\'s)'),
+  note: z.string().optional(),
+});
+
 /** The upload of a report summary (D-182): `replace=1` takes the quarters over from the loaded files of the label. */
 export const pubV2UploadQuery = uploadLabelQuery.extend({
   replace: z
