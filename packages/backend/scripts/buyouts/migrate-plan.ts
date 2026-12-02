@@ -39,6 +39,8 @@
  *    takes whole (answer 10: the parts of DJ ZENITE and Habazane are mismatches of the numbers, not real parts; the
  *    eight DJ Ikeraus parts of answer 3 fall here too). A part of the registry alone (`registry_only`) is not touched by
  *    this rule.
+ *  - `registry_only_whole`: a part of the registry alone (`registry_only`: no fall in the ERP's versions) — the owner's
+ *    answer 11 (DJ TUUV, qaraqshy, DJ FZ DA ZN, prodbydxm, DJ FRIZER: the 42 parts left after the rules above).
  * Every part left is listed (`partial_items_left`, a question to the owner); a part stays possible in the model.
  */
 import { Decimal } from '../../src/shared/money';
@@ -191,7 +193,7 @@ export interface PlanItem {
   note: string;
 }
 
-export type WholeRule = 'registry_covers_share' | 'processor_takes_whole';
+export type WholeRule = 'registry_covers_share' | 'processor_takes_whole' | 'registry_only_whole';
 
 export interface PlanDeal {
   /** `doc:<documentId>` or `waiting:<ownerId>`. */
@@ -648,6 +650,8 @@ export function buildPlan(inp: PlanInputs): Plan {
       i.coversInactiveOnly = !covers(active) && covers(inactive);
     }
     else if (SOURCE_1.includes(i.cls) && processorPairs.has(key)) i.wholeBy = 'processor_takes_whole';
+    // the owner's answer 11: a part of the registry alone (no fall in the ERP's versions) is the whole share
+    else if (i.cls === 'registry_only') i.wholeBy = 'registry_only_whole';
     if (i.wholeBy) {
       i.boughtPoints = null;
       i.note = [i.note, `вся доля (${i.wholeBy}): прочитано ${i.boughtRead ?? ''}`].filter(Boolean).join('; ');
@@ -835,7 +839,7 @@ export function buildPlan(inp: PlanInputs): Plan {
       whole: final.filter((i) => i.boughtPoints === null).length,
       partial: final.filter((i) => i.boughtPoints !== null).length,
       made_whole: Object.fromEntries(
-        (['registry_covers_share', 'processor_takes_whole'] as WholeRule[]).map((r) => {
+        (['registry_covers_share', 'processor_takes_whole', 'registry_only_whole'] as WholeRule[]).map((r) => {
           const hit = final.filter((i) => i.wholeBy === r);
           const by: Record<string, number> = {};
           for (const i of hit) by[nickOf(i.artistId)] = (by[nickOf(i.artistId)] ?? 0) + 1;

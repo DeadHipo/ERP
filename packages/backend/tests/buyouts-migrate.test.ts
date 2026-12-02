@@ -88,7 +88,8 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
         [I(1), 'erp_full', null, '1970-01-01', '2026-01-15', `doc:${w.N.id}`],
         // the registry names 20 = A's share before the fall: the whole share (the owner's answer 4), 15 were read
         [I(2), 'erp_partial', null, '1970-01-01', '2026-01-15', `doc:${w.N.id}`],
-        [I(3), 'registry_only', '25', '1970-01-01', '2026-03-10', `doc:${w.NC.id}`],
+        // a part of the registry alone is the whole share (the owner's answer 11)
+        [I(3), 'registry_only', null, '1970-01-01', '2026-03-10', `doc:${w.NC.id}`],
         [I(5), 'processor_from_start', null, '1970-01-01', '2026-12-01', `waiting:${w.owners.P}`],
       ].sort(),
     );
@@ -259,7 +260,7 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
         // the contract is earlier than the month of the version: the buyout date is the month of the version
         ['erp_row_document', I(3), null, '1970-01-01', '2026-02-01', '2026-02-01'],
         ['registry_zero_from_start', I(4), null, '1970-01-01', '2026-03-10', '2025-01-01'],
-        ['registry_only', I(5), '25', '1970-01-01', '2026-03-10', '2026-03-10'],
+        ['registry_only', I(5), null, '1970-01-01', '2026-03-10', '2026-03-10'],
         ['processor_from_start', I(6), null, '1970-01-01', '2026-12-01', '1970-01-01'],
       ].sort(),
     );
@@ -371,13 +372,12 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
       expect(plan.summary.items).toMatchObject({ registry_covers_inactive_split: 1 });
     });
 
-    it('a real part and a part of the registry alone stay; both are listed with the seller\'s share; the registry below the share is listed', () => {
+    it('a real part stays and is listed with the seller\'s share; a part of the registry alone is whole (answer 11); the registry below the share is listed', () => {
       expect(of(4).map((i) => [i.boughtPoints, i.wholeBy])).toEqual([['10', null]]);
-      expect(of(5).map((i) => [i.cls, i.boughtPoints, i.wholeBy])).toEqual([['registry_only', '12.5', null]]);
+      expect(of(5).map((i) => [i.cls, i.boughtPoints, i.boughtRead, i.wholeBy])).toEqual([['registry_only', null, '12.5', 'registry_only_whole']]);
       expect(plan.report.partial_items_left?.map((r) => [r.isrc, r.bought_points, r.seller_share_in_split, r.in_processor_list]).sort()).toEqual(
         [
           [I(4), '10', '30', false],
-          [I(5), '12.5', 'нет в сплите', true],
           [I(7), '10', '40', false],
           [I(8), '10', '30', false],
           [I(8), '10', '30', false],
@@ -389,7 +389,7 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
           [I(2), 'registry_covers_share'],
           [I(3), 'processor_takes_whole'],
           [I(4), null],
-          [I(5), null],
+          [I(5), 'registry_only_whole'],
           [I(7), null],
           [I(8), null],
           [I(8), null],
@@ -403,9 +403,13 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
         [I(8), '20', 'part'],
       ]);
       expect(plan.summary.items).toMatchObject({
-        partial: 5,
-        made_whole: { registry_covers_share: { total: 3, by_pseudonym: { QZSELLA: 3 } }, processor_takes_whole: { total: 1, by_pseudonym: { QZSELLA: 1 } } },
-        partial_left_by_pseudonym: { QZSELLA: { isrcs: 5, bought_vs_share: { '10 of 30': 3, '12.5 of нет в сплите': 1, '10 of 40': 1 } } },
+        partial: 4,
+        made_whole: {
+          registry_covers_share: { total: 3, by_pseudonym: { QZSELLA: 3 } },
+          processor_takes_whole: { total: 1, by_pseudonym: { QZSELLA: 1 } },
+          registry_only_whole: { total: 1, by_pseudonym: { QZSELLA: 1 } },
+        },
+        partial_left_by_pseudonym: { QZSELLA: { isrcs: 4, bought_vs_share: { '10 of 30': 3, '10 of 40': 1 } } },
       });
     });
   });
