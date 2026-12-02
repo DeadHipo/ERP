@@ -334,6 +334,11 @@ k4 (G01 base, Owner A-314 payable 50): deduction 10 (in, artist A, approved adju
 
 Dialogs carry "даты правил начинаются с первого числа месяца"; the toast shows the stored date (2026-03-01, 2026-05-01).
 
+D-322: the buy-out of S25 is a deal of the registry made from the Rules tab («Выкуп»: seller A-251, the document «buyout 251»,
+the buyout date 2026-05-10, toast «Сделка создана»); the split stays as signed: the row of A shows `share-buyout-<A>` «по сплиту
+25 % · выкуплено с 10.05.2026» and `track-bought`, «Изменить сплит с месяца» pre-fills 25; the same item again is 409
+`buyout_item_exists`. The money of the table is unchanged.
+
 **S26 Assignment (G13; G17 read-only).** k1: row A 50, units 05, 06; change from 2026-06-01 to A2 50 (doc `other`).
 Before: A 50 both months; A earned `100`, A2 `0`. After: 05 A 50, 06 A2 50, ours 50; A `50`, A2 `50`. k2 (G17): 05 A
 50, ours 50; 06 DU 100, ours 0.
@@ -643,6 +648,7 @@ branches). Within a file the tests run in order (`serial` where they share state
 | 49 | `49-sublabels.spec.ts` | S58 (P36 / P37, D-220: a sublabel, a term with a preview and an error row, the report = the API, the csv, a document attached, the cancel) | acts (a sublabel «S58 Sublabel e2e» stays, its term cancelled; the money does not read the terms) |
 | 53 | `53-pubv2-preview.spec.ts` | S61 (P32, D-312: «Проверить» a synthetic B17 summary of 2031-Q4 = the totals and a new songwriter without an owner, nothing written; «Загрузить»; the same file again = `pubv2-preview-duplicate`, the load closed) | acts (A: the file is removed at the end; its songwriter `Preview Writer 53` and two songs stay, without money) |
 | 54 | `54-song-source.spec.ts` | S62 (P32, D-313 / D-314 / D-317: the songwriter W1 of S18 marked a registrar on «Связи» = its song T-A-181 is the label's (`song-source-<id>` `data-kind=label`), W1 earns 0; the filter by the source; in the panel of the song «Трек» + the ISRC of S11 found in the catalog = `data-kind=track`, the whole song to the pseudonym of that split; restored: «Лейбл» in the panel, the mark removed) |
+| 55 | `55-buyouts.spec.ts` | S63 (P38 / P39, D-321 / D-322: an owner of its own `Owner S63 e2e`, the pseudonym `S63 Seller e2e` with 40 % on `QZTST2600063` and a `buyout` document «S63 buyout», all made by the spec through the API; a deal created on «Выкупы» = `waiting_document`, an item of 10 points from 2026-04-20 (`buyout-item-*` `data-state`, the split 40 %, 20.04.2026), the document attached = `active`; on P6 «Правила» the effective 30 %, «по сплиту 40 % · выкуплено с 20.04.2026» linking to the deal, `track-bought`, the change form pre-fills 40; the cancel needs a reason, the deal stays `cancelled`, the mark and the badge are gone) | acts (A: its own owner, pseudonym, track, split and a cancelled deal stay; nothing seeded changes) |
 | – | `smoke.spec.ts` | the shell (the sidebar = `navFor` of `me.abilities`: an `org_admin` sees every section and «Организация»), the user menu (`e2e-operator`, organization A), the operator field with the login off (mocked `/auth/me`), every route renders (also `/users`) | reads |
 | – | `states.spec.ts` | SS1–SS7 on `/dev/states` with mocks (`/auth/me` mocked as the login off, D-170) | no seed |
 

@@ -277,8 +277,6 @@ export const catalog = {
       validFrom: 'Действует с',
       validTo: 'Действует до (необязательно, не включая)',
       from: 'Изменить с даты',
-      effectiveFrom: 'Выкуп с даты',
-      seller: 'Продавец (строка сплита)',
       artist: 'Псевдоним',
       percent: 'Процент',
       rowDocument: 'Свой документ строки (необязательно)',
@@ -305,13 +303,6 @@ export const catalog = {
         `Документ: ${document}`,
         'даты правил начинаются с первого числа месяца; сохранённая дата придёт в уведомлении',
       ],
-      buyoutTitle: 'Выкуп доли',
-      buyoutLines: (isrc: string, seller: string, from: string, document: string) => [
-        `ISRC: ${isrc}`,
-        `Продавец: ${seller}; его доля становится 0 с ${from} во всех затронутых сплитах`,
-        `Документ: ${document}`,
-        'даты правил начинаются с первого числа месяца; сохранённая дата придёт в уведомлении',
-      ],
       closeTitle: 'Закрыть участие',
       closeLines: (what: string, to: string) => [
         what,
@@ -322,8 +313,6 @@ export const catalog = {
     toast: {
       splitCreated: 'Сплит создан с {from}',
       splitChanged: 'Сплит изменён: новые строки с {from}',
-      buyout: 'Выкуп сохранён: затронуто сплитов {n}, с {from}',
-      buyoutNone: 'Выкуп ничего не изменил: доля продавца уже 0',
       participationCreated: 'Участие создано с {from}',
       participationClosed: 'Участие закрыто с {to}',
       rounded: 'начало округлено до {date}',

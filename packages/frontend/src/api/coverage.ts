@@ -104,7 +104,6 @@ export const OPERATION_COVERAGE = {
   'GET /splits': { page: 'P15', route: '/splits', note: 'D-283: the split history panel of an ISRC (P15, P12)' },
   'POST /splits': { page: 'P15', route: '/splits', note: 'create asks for an ISRC first; also the rules tab of P6' },
   'POST /splits/change': { page: 'P6', route: '/tracks/:isrc', note: 'rules tab' },
-  'POST /splits/buyout': { page: 'P6', route: '/tracks/:isrc', note: 'rules tab; also P15' },
   'POST /splits/:id/confirm': { page: 'P14', route: '/documents/:id', note: 'action-confirm-split; also the queue and the rules tab of P6' },
   'POST /splits/import': { page: 'P28', route: '/splits/import', note: 'D-172: dryRun=1 = action-split-import-preview (field-split-import-file on the shared UploadForm), dryRun=0 = action-split-import-apply (closed with import-blocked-reason while errors > 0); entered from P15 action-split-import only, no sidebar item (О11); the template is a Blob of SPLIT_IMPORT_COLUMNS (action-split-import-template), no operation' },
   'POST /splits/assume': { page: 'P15', route: '/splits', note: 'D-172: action-assume-<splitId> → AssumeDialog (field-assume-label, field-assume-reason, action-assume-submit); also P6 action-assume-isrc (every split of the ISRC)' },
@@ -138,6 +137,14 @@ export const OPERATION_COVERAGE = {
   'POST /publishing-v2/terms/:id/cancel': { page: 'P32', route: '/publishing-v2', note: 'D-188: action-cancel-term in the dialog «Сплит»' },
   'POST /publishing-v2/terms': { page: 'P32', route: '/publishing-v2', note: 'D-185: action-term-submit' },
 
+  // the buyout registry of the master (D-321, D-322): P38 / P39; the marks of the split reads on P6, P15
+  'GET /buyouts': { page: 'P38', route: '/buyouts', note: 'D-322: the deals (buyout-deal-<id>, data-state), the filters field-buyouts-state / field-buyouts-owner; also the pick of «добавить в существующую» of the button «Выкуп» on P6 (field-buyout-deal)' },
+  'GET /buyouts/:id': { page: 'P39', route: '/buyouts/:id', note: 'D-322: the deal card: buyout-deal, buyout-item-<id> (data-state), the price operations buyout-price-<opId>' },
+  'POST /buyouts': { page: 'P38', route: '/buyouts', note: 'D-322: action-create-buyout → field-buyout-owner, field-buyout-document, field-buyout-note, action-buyout-create-submit; P6 and the split panel «Выкуп» (action-buyout → field-buyout-seller, field-buyout-mode, action-buyout-submit) creates with the ISRC of the track' },
+  'PATCH /buyouts/:id': { page: 'P39', route: '/buyouts/:id', note: 'D-322: action-edit-buyout → field-buyout-buyer-label, field-buyout-document, field-buyout-clear-document, field-buyout-note, action-buyout-edit-submit' },
+  'POST /buyouts/:id/items': { page: 'P39', route: '/buyouts/:id', note: 'D-322: action-add-buyout-items → field-buyout-items (rows field-buyout-isrc-<i>, field-buyout-seller-<i>, field-buyout-points-<i>), field-buyout-date, field-buyout-from-start, action-buyout-items-submit; P6 «Выкуп» → «в существующую сделку»' },
+  'POST /buyouts/:id/cancel': { page: 'P39', route: '/buyouts/:id', note: 'D-322: action-cancel-buyout → field-cancel-reason, confirm' },
+  'POST /buyouts/items/:id/cancel': { page: 'P39', route: '/buyouts/:id', note: 'D-322: action-cancel-buyout-item-<id> → field-cancel-reason, confirm' },
   // the sublabels (D-217…D-220): P36 / P37
   'GET /sublabels': { page: 'P36', route: '/sublabels', note: 'D-220: the tab list (sublabel-<id>, data-tracks-now, data-without-document); P37 reads it for the name' },
   'POST /sublabels': { page: 'P36', route: '/sublabels', note: 'D-220: action-create-sublabel → field-sublabel-name, action-sublabel-name-submit' },

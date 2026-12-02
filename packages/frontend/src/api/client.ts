@@ -304,6 +304,22 @@ export const documents = {
     call('POST', '/contracts', { body, schema: R.createdContractSchema }),
 };
 
+/** The buyout registry of the master (D-321, D-322): deals and items; the split reads carry the marks. */
+export const buyouts = {
+  list: (query: z.input<typeof S.buyoutsQuery> = {}) =>
+    call('GET', '/buyouts', { query, schema: R.buyoutDealListSchema }),
+  get: (dealId: string) => call('GET', `/buyouts/${id(dealId)}`, { schema: R.buyoutDealSchema }),
+  create: (body: z.input<typeof S.createBuyoutBody>) => call('POST', '/buyouts', { body, schema: R.buyoutWriteSchema }),
+  update: (dealId: string, body: z.input<typeof S.updateBuyoutBody>) =>
+    call('PATCH', `/buyouts/${id(dealId)}`, { body, schema: R.buyoutDealSchema }),
+  addItems: (dealId: string, body: z.input<typeof S.addBuyoutItemsBody>) =>
+    call('POST', `/buyouts/${id(dealId)}/items`, { body, schema: R.buyoutWriteSchema }),
+  cancel: (dealId: string, body: z.input<typeof S.cancelBuyoutBody>) =>
+    call('POST', `/buyouts/${id(dealId)}/cancel`, { body, schema: R.buyoutDealSchema }),
+  cancelItem: (itemId: string, body: z.input<typeof S.cancelBuyoutBody>) =>
+    call('POST', `/buyouts/items/${id(itemId)}/cancel`, { body, schema: R.buyoutDealSchema }),
+};
+
 export const splits = {
   list: (query: z.input<typeof S.listQuery> = {}) =>
     call('GET', '/splits', { query, schema: R.splitListSchema }),
@@ -317,8 +333,6 @@ export const splits = {
     call('POST', '/splits', { body, schema: R.splitSchema }),
   change: (body: z.input<typeof S.changeSplitBody>) =>
     call('POST', '/splits/change', { body, schema: R.splitSchema }),
-  buyout: (body: z.input<typeof S.buyoutBody>) =>
-    call('POST', '/splits/buyout', { body, schema: list(R.splitSchema) }),
   confirm: (splitId: string, body: z.input<typeof S.confirmSplitBody>) =>
     call('POST', `/splits/${id(splitId)}/confirm`, { body, schema: R.splitSchema }),
   /** The split import (D-172, P28): `dryRun` true = the preview (nothing written), false = the apply (all or nothing). */

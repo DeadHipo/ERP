@@ -6,6 +6,7 @@ import type { FacadeContext } from './context';
 import type { ShareSpec, SplitWriteOpts } from './context';
 import { ALL_VIEWER, assertViewerHolds, assertViewerLabel, type Viewer } from './viewer';
 import { refuseSyntheticWrite } from './buyouts-overlay';
+import type { BuyoutMarks } from './buyouts-api';
 
 /** Entry rule (M52): a rule date is the first day of its month, the whole month goes to the new holder. */
 const floorToMonth = (d: string) => monthStart(monthOf(assertDate(d)));
@@ -27,7 +28,7 @@ function floorEnd(validFrom: string, validTo: string | null | undefined): string
   return to;
 }
 
-export function splitsApi(ctx: FacadeContext) {
+export function splitsApi(ctx: FacadeContext, marks: BuyoutMarks) {
   // D-321: `splitsRaw` = the signed shares (every write and the reads a write decides on); `splits` = with the buyout
   // overlay (the read screens). A piece of a version cut by a buyout (`<id>~<YYYY-MM>`) is never written: 409.
   const { db, owners, splits, splitsRaw, labels, checkSplitDocument, resolveShares, scopeOf, assertOwnLabel } = ctx;
@@ -274,7 +275,8 @@ export function splitsApi(ctx: FacadeContext) {
       const isrcs = [...new Set(isrcsRaw.map(assertIsrc))].sort().filter((i) => mayTouch(i));
       if (isrcs.length === 0) return { items: [] };
       return db.snapshot(async () => {
-        const list = await splits.listSplits({ isrcs });
+        // D-322: the effective shares with the buyout marks (the signed share) and the stored version of a piece
+        const list = await marks(await splits.listSplits({ isrcs }));
         const parts = await splits.listParticipations({ isrcs });
         const idx = await owners.artistIndex();
         const statuses = await owners.documentStatuses([
@@ -342,7 +344,10 @@ export function splitsApi(ctx: FacadeContext) {
             ? withStatus.filter((x) => x.documentStatus !== 'approved')
             : withStatus;
         const from = filter.offset ?? 0;
-        const pageRows = kept.slice(from, from + (filter.limit ?? 200));
+        // D-322: the marks of the rows of the page (the signed share of a bought row, the stored version of a piece)
+        const page = kept.slice(from, from + (filter.limit ?? 200));
+        const marked = await marks(page.map((x) => x.s));
+        const pageRows = page.map((x, i) => ({ s: marked[i] as (typeof marked)[number], documentStatus: x.documentStatus }));
         return {
           total: kept.length,
           items: pageRows.map(({ s, documentStatus }) => ({

@@ -6,7 +6,8 @@ import { FormDialog } from '../../../components/FormDialog';
 import { EntityPicker } from '../../../components/fields/EntityPicker';
 import { ru } from '../../../i18n/ru';
 import { CreateParticipationDialog } from '../../catalog/track/ParticipationDialogs';
-import { BuyoutDialog, SplitDialog } from '../../catalog/track/SplitDialogs';
+import { SplitDialog } from '../../catalog/track/SplitDialogs';
+import { TrackBuyoutDialog } from '../buyouts/dialogs';
 
 const t = ru.reference.splits;
 
@@ -28,7 +29,7 @@ function useSplits(isrc: string) {
 
 export type IsrcAction = { kind: 'change' | 'buyout'; isrc: string };
 
-/** «Изменить с даты» / «Выкуп» for one ISRC, with the catalog dialogs. */
+/** «Изменить с даты» / «Выкуп» (an item of the buyout registry, D-322) for one ISRC, with the catalog dialogs. */
 export function IsrcActionDialog({ action, onClose }: { action: IsrcAction; onClose: () => void }) {
   return (
     <WithSplits isrc={action.isrc}>
@@ -36,7 +37,12 @@ export function IsrcActionDialog({ action, onClose }: { action: IsrcAction; onCl
         action.kind === 'change' ? (
           <SplitDialog mode="change" isrc={action.isrc} splits={splits} onClose={onClose} />
         ) : (
-          <BuyoutDialog isrc={action.isrc} splits={splits} onClose={onClose} />
+          // D-322: a buyout is an item of the registry; the sellers are the rows of the splits of the ISRC
+          <TrackBuyoutDialog
+            isrc={action.isrc}
+            sellers={[...new Map(splits.flatMap((s) => s.shares.map((sh) => [sh.artistId, { artistId: sh.artistId, pseudonym: sh.pseudonym, ownerId: sh.ownerId }] as const))).values()]}
+            onClose={onClose}
+          />
         )
       }
     </WithSplits>

@@ -90,19 +90,28 @@ test('S25 buy-out (G09): change from 2026-03-15 → A 25, then buy-out from 2026
   });
   expect(again.status).toBe(201);
 
+  // D-322: «Выкуп» is an item of the registry (a new deal of the seller's owner), never a split edit
   await page.getByTestId('action-buyout').click();
   await choose(page, 'buyout-seller', 'A-251');
-  await dialog.getByTestId('field-buyout-from').fill('2026-05-10');
-  await existingDocument(page, 'buyout 251');
+  await pick(page, 'buyout-document', 'buyout 251');
+  await dialog.getByTestId('field-buyout-date').fill('2026-05-10');
   await dialog.getByTestId('action-buyout-submit').click();
-  await expect(page.getByTestId('confirm-dialog')).toContainText('Продавец: A-251');
-  await confirm(page);
-  await toastOk(page, /Выкуп сохранён: затронуто сплитов \d+, с 2026-05-01 \(начало округлено до 2026-05-01\)/);
+  await toastOk(page, 'Сделка создана');
   await settled(page);
+  // the split stays as signed: the row shows the effective 0 % and the signed 25 %, «выкуплено с 10.05.2026» → the deal
+  const mark = page.getByTestId(`share-buyout-${k.artists.A}`).last();
+  await expect(mark).toContainText('по сплиту 25 %');
+  await expect(mark).toContainText('выкуплено с 10.05.2026');
+  await expect(page.getByTestId('track-bought')).toBeVisible();
+  // the change form pre-fills the share as signed (25), never the effective 0
+  await page.getByTestId('action-change-split').click();
+  await expect(dialog.getByTestId('field-split-percent-0')).toHaveValue('25');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
   await toTab(page, 'money');
   await expectMonth(page, 25, 1, '2026-02', ['A-251 50'], '50');
   await expectMonth(page, 25, 1, '2026-03', ['A-251 25'], '75');
-  // the buy-out keeps the seller's row at 0 % and a 0 % row is not allocated
+  // the buyout takes the seller's whole share from the month of its date
   await expectMonth(page, 25, 1, '2026-05', [], '100');
   await p1(page, 25, 1, [
     ['2026-02', '100 / 50 / 0 / 50'],
@@ -110,15 +119,14 @@ test('S25 buy-out (G09): change from 2026-03-15 → A 25, then buy-out from 2026
     ['2026-05', '100 / 0 / 0 / 100'],
   ]);
   await expectOwner(page, owner, { earned: '75' });
-  // second press: the seller is already 0 in every affected split, nothing changes
-  const second = await apiPost(request, '/splits/buyout', {
-    isrcs: [i],
-    sellerArtistId: k.artists.A,
-    effectiveFrom: '2026-05-01',
-    documentId: k.documents.buyout,
+  // second press: the same item again is refused (a live item of that ISRC, pseudonym and date exists)
+  const deals = await request.get(`/api/v1/buyouts?isrc=${i}`);
+  const dealId = ((await deals.json()) as { items: { id: string }[] }).items[0]?.id ?? '';
+  const second = await apiPost(request, `/buyouts/${dealId}/items`, {
+    items: [{ isrc: i, artistId: k.artists.A, buyoutDate: '2026-05-10' }],
   });
-  expect([200, 201]).toContain(second.status);
-  expect(second.body).toEqual([]);
+  expect(second.status).toBe(409);
+  expect(second.code).toBe('buyout_item_exists');
 });
 
 test('S26 assignment (G13): from 2026-06-01 the row of A goes to A2; G17 read-only', async ({ page }) => {

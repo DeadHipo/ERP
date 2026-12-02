@@ -11,12 +11,16 @@ import { SublabelsPage } from '../pages/reference/sublabels/SublabelsPage';
 import { ParticipationsPage } from '../pages/reference/splits/ParticipationsPage';
 import { SplitsPage } from '../pages/reference/splits/SplitsPage';
 import { SplitImportPage } from '../pages/reference/splits/import/SplitImportPage';
+import { BuyoutsPage } from '../pages/reference/buyouts/BuyoutsPage';
+import { BuyoutPage } from '../pages/reference/buyouts/BuyoutPage';
 
 /** Правила: splits, participations, labels, publishing, documents. */
 export const rulesRoutes = [
   <Route key="splits" path={ROUTE_PATHS.splits} element={<SplitsPage />} />,
   <Route key="split-import" path={ROUTE_PATHS.splitImport} element={<SplitImportPage />} />,
   <Route key="participations" path={ROUTE_PATHS.participations} element={<ParticipationsPage />} />,
+  <Route key="buyouts" path={ROUTE_PATHS.buyouts} element={<BuyoutsPage />} />,
+  <Route key="buyout" path={ROUTE_PATHS.buyout} element={<BuyoutPage />} />,
   <Route key="labels" path={ROUTE_PATHS.labels} element={<LabelsPage />} />,
   <Route key="label" path={ROUTE_PATHS.label} element={<LabelPage />} />,
   <Route key="sublabels" path={ROUTE_PATHS.sublabels} element={<SublabelsPage />} />,

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { Chip } from '@heroui/react';
 import type { TrackMoney } from '@erp/shared/api-responses';
 import * as api from '../../../api/client';
 import { useAction } from '../../../api/queries/core';
@@ -15,6 +16,7 @@ import { Money } from '../../../components/Money';
 import { QueryView } from '../../../components/PageState';
 import { TextField } from '../../../components/fields/TextField';
 import { fmt, ru } from '../../../i18n/ru';
+import { hasActingBuyout } from '../../../lib/buyouts';
 import { CReasonList } from '../../../components/CReasonList';
 import { MetaTab } from './MetaTab';
 import { MoneyTab } from './MoneyTab';
@@ -54,6 +56,12 @@ function TrackCard({ isrc, data }: { isrc: string; data: TrackMoney }) {
           <TrackCover isrc={isrc} />
           <span data-testid="track-title">{data.title || isrc}</span>
           <TrackVersion isrc={isrc} />
+          {/* D-322: a row of a seller is under an acting buyout of the registry */}
+          {hasActingBuyout(data.splits) ? (
+            <Chip size="sm" variant="soft" color="accent" data-testid="track-bought">
+              {ru.buyouts.rules.badge}
+            </Chip>
+          ) : null}
         </span>
       }
       subtitle={

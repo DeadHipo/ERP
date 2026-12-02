@@ -77,7 +77,8 @@ export const RESPONSE_SUMMARY_ROUTES: ReadonlyMap<
     preview: (query: Record<string, unknown>) => boolean;
     /** `body` = the request body (D-173: the reason of a relabel). */
     summary: (response: unknown, body: Record<string, unknown>) => Record<string, unknown>;
-    ids: (response: unknown) => string[];
+    /** `body` = the request body (D-322: the items of a buyout deal). */
+    ids: (response: unknown, body: Record<string, unknown>) => string[];
   }
 > = new Map([
   [
@@ -213,6 +214,33 @@ export const RESPONSE_SUMMARY_ROUTES: ReadonlyMap<
     },
   ],
   [
+    // a buyout deal (D-322): the deal, its document and label from the body; the counts of items and warnings; the ids
+    // of the deal, of its items, their ISRCs and sellers (never the free-text note)
+    'POST /buyouts',
+    {
+      preview: () => false,
+      summary: (response: unknown, body: Record<string, unknown>) => ({
+        documentId: body.documentId ?? null,
+        buyerLabelId: body.buyerLabelId ?? null,
+        items: Array.isArray(body.items) ? body.items.length : 0,
+        warnings: Array.isArray(asRecord(response).warnings) ? (asRecord(response).warnings as unknown[]).length : 0,
+      }),
+      ids: (response: unknown) => buyoutItemIds(response, undefined),
+    },
+  ],
+  [
+    // items added to a deal (D-322): the counts; the deal, the new items (matched by ISRC and buyout date), their ISRCs and sellers
+    'POST /buyouts/:id/items',
+    {
+      preview: () => false,
+      summary: (response: unknown, body: Record<string, unknown>) => ({
+        items: Array.isArray(body.items) ? body.items.length : 0,
+        warnings: Array.isArray(asRecord(response).warnings) ? (asRecord(response).warnings as unknown[]).length : 0,
+      }),
+      ids: (response: unknown, body: Record<string, unknown>) => buyoutItemIds(response, Array.isArray(body.items) ? body.items.map(asRecord) : []),
+    },
+  ],
+  [
     // the operation import (D-173 §1.5): the counts and the sums by kind from the response, the created ids
     'POST /settlements/operations/import',
     {
@@ -232,6 +260,18 @@ export const RESPONSE_SUMMARY_ROUTES: ReadonlyMap<
 ]);
 
 const nonEmpty = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+
+/**
+ * The ids of a buyout write (D-322): the deal, and its items with their ISRCs and sellers; with `added` (the items of
+ * the request) only the live items of the same ISRC and buyout date.
+ */
+function buyoutItemIds(response: unknown, added: Record<string, unknown>[] | undefined): string[] {
+  const deal = asRecord(response);
+  const items = (Array.isArray(deal.items) ? deal.items.map(asRecord) : []).filter((i) => i.cancelledAt === null || i.cancelledAt === undefined);
+  const keys = added ? new Set(added.map((a) => `${String(a.isrc ?? '')}|${String(a.buyoutDate ?? '')}`)) : undefined;
+  const mine = keys ? items.filter((i) => keys.has(`${String(i.isrc ?? '')}|${String(i.buyoutDate ?? '')}`)) : items;
+  return [deal.id, ...mine.flatMap((i) => [i.id, i.isrc, i.artistId])].filter((x): x is string => typeof x === 'string' && x !== '');
+}
 
 /**
  * The own label of a write (D-169), in this order: `?label=` → `body.labelId` → the one distinct `labelId` of
@@ -386,7 +426,7 @@ export function operatorTrace(facade: Facade): RequestHandler {
       if (fromResponse.preview(asRecord(req.query))) return null; // a preview writes nothing and leaves no row
       return {
         facade,
-        entityIds: [...new Set([...entityIdsOf(params, reqBody), ...fromResponse.ids(body)])],
+        entityIds: [...new Set([...entityIdsOf(params, reqBody), ...fromResponse.ids(body, reqBody)])],
         summary: { params, body: fromResponse.summary(body, reqBody), ...(bySupport(res) ? { support: true as const } : {}) },
         labelId: labelOfWrite(`${req.method} ${route}`, asRecord(req.query), reqBody, body),
       };

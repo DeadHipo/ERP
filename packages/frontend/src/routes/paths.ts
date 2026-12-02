@@ -22,6 +22,9 @@ export const ROUTE_PATHS = {
   /** P28 (D-172): entered from P15 only, no sidebar item (О11). */
   splitImport: 'splits/import',
   participations: 'participations',
+  /** P38, P39 (D-322): the buyout deals of the master and one deal with its items. */
+  buyouts: 'buyouts',
+  buyout: 'buyouts/:id',
   labels: 'labels',
   label: 'labels/:id',
   /** P36 (D-220): the register of sublabels, their tracks and the hints. */

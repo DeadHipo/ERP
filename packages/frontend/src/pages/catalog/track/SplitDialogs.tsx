@@ -6,12 +6,12 @@ import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { FormDialog } from '../../../components/FormDialog';
 import { DateField } from '../../../components/fields/DateField';
 import { EntityPicker } from '../../../components/fields/EntityPicker';
-import { SelectField } from '../../../components/fields/SelectField';
 import { TextField } from '../../../components/fields/TextField';
 import { fmt, ru } from '../../../i18n/ru';
 import { DocumentStep, type ReadyDocument } from '../../work/actions/DocumentStep';
 import { periodText, splitAt, type Split } from './types';
-import { BUYOUT_STEP_KINDS, SPLIT_STEP_KINDS } from '../../../lib/document-kinds';
+import { SPLIT_STEP_KINDS } from '../../../lib/document-kinds';
+import { signedPercent } from '../../../lib/buyouts';
 
 const r = ru.catalog.rules;
 const f = r.fields;
@@ -28,7 +28,8 @@ const rowsOf = (s: Split | undefined): Row[] =>
         key: sh.artistId,
         artistId: sh.artistId,
         label: sh.pseudonym,
-        percent: sh.percent,
+        // D-322: the share as signed; the effective share after a buyout of the registry is never saved into the split
+        percent: signedPercent(sh),
         documentId: sh.documentId,
         isMc: sh.isMc,
         fixed: true,
@@ -149,7 +150,7 @@ export function SplitDialog(props: { mode: 'create' | 'change'; isrc: string; sp
   const current = from ? splitAt(props.splits, from) : newest;
   // The new rows end where the next split of the ISRC starts (19 §4); read from the list, no date arithmetic.
   const next = from ? props.splits.map((x) => x.validFrom).filter((d) => d > from).sort()[0] : undefined;
-  const closes = current ? `${periodText(current.validFrom, current.validTo, r.open)}: ${current.shares.map((s) => `${s.pseudonym} ${s.percent} %${s.isMc ? ` (${r.mc})` : ''}`).join(', ')}` : '—';
+  const closes = current ? `${periodText(current.validFrom, current.validTo, r.open)}: ${current.shares.map((s) => `${s.pseudonym} ${signedPercent(s)} %${s.isMc ? ` (${r.mc})` : ''}`).join(', ')}` : '—';
   return (
     <>
       <FormDialog
@@ -186,70 +187,6 @@ export function SplitDialog(props: { mode: 'create' | 'change'; isrc: string; sp
           ...r.confirm.changeLines(props.isrc, closes, from, rowsText(rows), doc?.title ?? ''),
           next ? fmt(ru.actions.confirm.changeUntil, { to: next }) : ru.actions.confirm.changeOpen,
         ]}
-        isPending={run.isPending}
-        onConfirm={() => run.mutate(undefined, { onSuccess: props.onClose, onSettled: () => setConfirm(false) })}
-      />
-    </>
-  );
-}
-
-/** «Выкуп» (`POST /splits/buyout` for this ISRC): the seller's share becomes 0 from the date in every affected split. */
-export function BuyoutDialog(props: { isrc: string; splits: readonly Split[]; onClose: () => void }) {
-  const sellers = [...new Map(props.splits.flatMap((s) => s.shares.map((sh) => [sh.artistId, sh.pseudonym] as const))).entries()];
-  const [seller, setSeller] = useState<string | null>(null);
-  const [from, setFrom] = useState('');
-  const [doc, setDoc] = useState<ReadyDocument | null>(null);
-  const [confirm, setConfirm] = useState(false);
-  const sellerName = sellers.find(([id]) => id === seller)?.[1] ?? '';
-  const run = useAction(
-    () => api.splits.buyout({ isrcs: [props.isrc], sellerArtistId: seller ?? '', effectiveFrom: from, documentId: doc?.id ?? '' }),
-    {
-      invalidate: 'all',
-      success: (list) => {
-        const first = list[0];
-        if (!first) return r.toast.buyoutNone;
-        return fmt(r.toast.buyout, { n: list.length, from: first.validFrom }) + roundedNote(from, first.validFrom);
-      },
-    },
-  );
-  const filled = seller !== null && from !== '';
-  return (
-    <>
-      <FormDialog
-        isOpen
-        onOpenChange={(o) => (o ? null : props.onClose())}
-        title={r.buyout}
-        subtitle={ru.actions.hints.monthRule}
-        footer={
-          <ActionButton
-            name="buyout-submit" op="POST /splits/buyout"
-            isPending={run.isPending}
-            isDisabled={!filled || !doc}
-            reason={!filled ? ru.actions.hints.fillFields : ru.actions.hints.pickFirst}
-            onPress={() => setConfirm(true)}
-          >
-            {r.buyout}
-          </ActionButton>
-        }
-      >
-        <div className="text-sm">
-          ISRC <b>{props.isrc}</b>
-        </div>
-        <SelectField
-          name="buyout-seller"
-          label={f.seller}
-          value={seller}
-          onChange={setSeller}
-          options={sellers.map(([id, name]) => ({ id, label: name }))}
-        />
-        <DateField name="buyout-from" label={f.effectiveFrom} value={from} onChange={setFrom} isRequired />
-        <DocumentStep kinds={BUYOUT_STEP_KINDS} defaultTitle={`Выкуп ${props.isrc}`} ready={doc} onReady={setDoc} />
-      </FormDialog>
-      <ConfirmDialog
-        isOpen={confirm}
-        onOpenChange={setConfirm}
-        title={r.confirm.buyoutTitle}
-        lines={[...r.confirm.buyoutLines(props.isrc, sellerName, from, doc?.title ?? '')]}
         isPending={run.isPending}
         onConfirm={() => run.mutate(undefined, { onSuccess: props.onClose, onSettled: () => setConfirm(false) })}
       />

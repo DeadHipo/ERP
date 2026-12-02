@@ -3,6 +3,7 @@ import { TRACK_PLATFORMS, TRACK_PLATFORM_STATUSES } from './track-platforms';
 import { RELEASE_TYPES } from './release-types';
 import { DOCUMENT_KINDS } from './document-kinds';
 import { LABEL_SOURCES, OPERATION_KINDS } from './operation-kinds';
+import { BUYOUT_DEAL_STATES } from './buyouts';
 
 // Request schemas of the JSON API. Shared by the Express routes (validation) and the React client (typed calls).
 // This file must only depend on zod (and the plain lists of this package) so the browser bundle can import it.
@@ -136,12 +137,41 @@ export const changeSplitBody = z.object({
   note: z.string().nullish(),
 });
 
-export const buyoutBody = z.object({
-  isrcs: z.array(z.string()).min(1),
-  sellerArtistId: z.string(),
-  effectiveFrom: date,
-  documentId: z.string(),
+// ---- the buyout registry of the master (D-321, D-322) ----
+
+export const buyoutsQuery = z.object({
+  ownerId: z.string().optional().describe('The deals of this owner (the party of the contract)'),
+  artistId: z.string().optional().describe('The deals with an item of this pseudonym (live or cancelled)'),
+  isrc: z.string().optional().describe('The deals with an item on this ISRC (live or cancelled)'),
+  state: z.enum(BUYOUT_DEAL_STATES).optional().describe('The computed state of the deal'),
 });
+
+/** One pair ISRC × the seller's pseudonym of a deal. */
+export const buyoutItemSpec = z.object({
+  isrc: z.string().min(1),
+  artistId: z.string().min(1).describe('The pseudonym of the seller: of the owner of the deal'),
+  boughtPoints: percent.nullish().describe('Points of the seller\'s share bought (0 < p ≤ 100, up to 6 decimals); absent / null = the whole share'),
+  buyoutDate: date.describe('The date of the buyout (any day)'),
+  startDate: date.nullish().describe('From when it acts (the money takes its whole month); default the buyout date; 1970-01-01 = «с самого начала»; never after the buyout date'),
+});
+
+export const createBuyoutBody = z.object({
+  ownerId: z.string().min(1).describe('The owner who sells: the party of the contract'),
+  buyerLabelId: z.string().nullish().describe('The buying own label (not the label the request acts under: the registry is of the organization)'),
+  documentId: z.string().nullish().describe('A document of kind buyout of the same owner or of no owner; absent = «ждёт договора»'),
+  note: z.string().nullish(),
+  items: z.array(buyoutItemSpec).optional().describe('Items added with the deal (all or nothing)'),
+});
+
+export const updateBuyoutBody = z.object({
+  documentId: z.string().nullish().describe('null = «ждёт договора» again'),
+  note: z.string().nullish(),
+  buyerLabelId: z.string().nullish().describe('The buying own label; null clears it'),
+});
+
+export const addBuyoutItemsBody = z.object({ items: z.array(buyoutItemSpec).min(1) });
+
+export const cancelBuyoutBody = z.object({ reason: z.string().trim().min(1).describe('Why it is cancelled (required)') });
 
 export const confirmSplitBody = z.object({ documentId: z.string().min(1) });
 

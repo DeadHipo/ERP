@@ -19,8 +19,8 @@ describe('operation coverage', () => {
     expect(bad).toEqual([]);
   });
 
-  it('uses only page ids P1..P37 or shell', () => {
-    const bad = withPage.filter((e) => e.page !== 'shell' && !/^P([1-9]|1\d|2\d|3[0-7])$/.test(e.page)).map((e) => `${e.key}: ${e.page}`);
+  it('uses only page ids P1..P39 or shell', () => {
+    const bad = withPage.filter((e) => e.page !== 'shell' && !/^P([1-9]|1\d|2\d|3[0-9])$/.test(e.page)).map((e) => `${e.key}: ${e.page}`);
     expect(bad).toEqual([]);
   });
 

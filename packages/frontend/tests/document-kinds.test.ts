@@ -34,7 +34,9 @@ describe('document kinds of the dialogs (D-172)', () => {
 
   it('keeps no hard-coded kind list in the six dialogs and the documents page', () => {
     const files = {
-      'src/pages/catalog/track/SplitDialogs.tsx': ['SPLIT_STEP_KINDS', 'BUYOUT_STEP_KINDS'],
+      // D-322: the buyout dialog of the splits left for the registry (`pages/reference/buyouts`, a document of kind «выкуп»)
+      'src/pages/catalog/track/SplitDialogs.tsx': ['SPLIT_STEP_KINDS'],
+      'src/pages/reference/buyouts/dialogs.tsx': [],
       'src/pages/catalog/track/ParticipationDialogs.tsx': ['SPLIT_STEP_KINDS'],
       'src/pages/work/actions/dialogs.tsx': ['SPLIT_STEP_KINDS'],
       'src/pages/reference/artists/CreateSplitForArtistDialog.tsx': ['SPLIT_STEP_KINDS'],

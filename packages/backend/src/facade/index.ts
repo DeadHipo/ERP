@@ -40,6 +40,7 @@ import { releaseMetaApi } from './release-meta';
 import { releasesDirectoryApi } from './releases-directory';
 import { tracksApi } from './tracks';
 import { moneyApi } from './money';
+import { buyoutMarks, buyoutsApi } from './buyouts-api';
 
 export type { FacadeConfig, ShareSpec } from './context';
 
@@ -86,7 +87,8 @@ export function openFacade(config: FacadeConfig) {
     ads,
   });
 
-  const splitsPart = splitsApi(ctx);
+  // D-322: the split reads carry the buyout marks of the registry (the signed share of a bought row, the stored version of a piece)
+  const splitsPart = splitsApi(ctx, buyoutMarks(ctx, buyouts));
   const payoutsPart = payoutsApi(ctx);
   const artistPart = artistViewApi(ctx, splitsPart);
   return {
@@ -123,6 +125,7 @@ export function openFacade(config: FacadeConfig) {
     ...sublabelsApi(ctx, { links }),
     ...zeroMapApi(ctx, { links, artistBalance: artistPart.artistBalance }),
     ...sublabelReportApi(ctx, { links }),
+    ...buyoutsApi(ctx, buyouts),
   };
 }
 

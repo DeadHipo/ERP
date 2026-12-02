@@ -76,7 +76,7 @@ statement). Daily and weekly jobs below are [I]: they follow from the open items
 | MC or sample from the pool at a fixed label share (M3, M11) | participation `(net, artist_pool)` | RP MC Reports Hub | participation |
 | Remixer off the top (M4) | participation `(net, top)` | RP tasks | participation |
 | Sublabel half (M5), representative (M6, M7), imprint alias (M8) | rule per label string with recipient pseudonym and date; alias | RP Sublabels Reports, `RULES.md` | label rule; alias |
-| Buy-out full or partial (M9), assignment (M10), sale (M28) | split change from a month with the buy-out document | Annex Sch3C; RP `task_184` audit | `splits/change`, `splits/buyout` |
+| Buy-out full or partial (M9), assignment (M10), sale (M28) | split change from a month (assignment, sale); a buy-out is an item of a deal of the registry (D-322) | Annex Sch3C; RP `task_184` audit | `splits/change`, `/buyouts` |
 | A&R, collaborator, share of the artist's share (M12, M13), settlement 15 % (M35) | participation with base and funding | Annex Sch3A | participation |
 | Advance with scope (M19) | operation `out` with scope, basis document, payment proof | Main Expense/Advance; Annex Sch3B | operation (recoupable payout) |
 | One-off fee, bonus, buy-out price (M20) | document only, or a non-recoupable payout | Main (30 rows, 282 k document only) | document; migration payout |
@@ -244,7 +244,7 @@ D-119 and `packages/frontend/CLAUDE.md`).
 
 Exposed by a page today: 35. **No page (16):** `POST /owners/merge`; `GET /artists/:id`; `POST /artists/:id/owner`
 (every "artist without owner" fix is API-only); `GET /tracks`; `PATCH /tracks/:id` (the client has the call, no page
-uses it); `GET /tracks/:isrc/explain`; `POST /splits/buyout`; `POST /splits/:id/confirm`; `GET /publishing/writers`;
+uses it); `GET /tracks/:isrc/explain`; `POST /buyouts` (the buyout registry, D-322); `POST /splits/:id/confirm`; `GET /publishing/writers`;
 `POST /publishing/writers/:norm/map`; `POST /publishing/writers/resolve`; `POST /settlements/operations/:id/deferred`,
 `/deactivate`, `/return`; `GET /settlements/operations/:id/snapshot`; `GET /health` (not needed on a page).
 

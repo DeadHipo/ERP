@@ -412,9 +412,36 @@ const OPERATOR = 'contract-test';
       params: { id: unconfirmed.id },
       body: { documentId: appendix.id },
     });
-    await call('post', '/splits/buyout', {
-      body: { isrcs: [I2], sellerArtistId: a1.id, effectiveFrom: '2026-06-01', documentId: buyoutDoc.id },
+    // D-322: a buyout is a deal of the registry (POST /splits/buyout is gone): a1 sells the whole share on I2 from June
+    const deal = await call('post', '/buyouts', {
+      body: { ownerId: owner.id, documentId: buyoutDoc.id, note: 'contract', items: [{ isrc: I2, artistId: a1.id, buyoutDate: '2026-06-15' }] },
     });
+    expect(deal.items.map((i: Record<string, unknown>) => [i.isrc, i.artistId, i.buyoutDate, i.startDate, i.boughtPoints, i.splitPercent, i.state])).toEqual([
+      [I2, a1.id, '2026-06-15', '2026-06-15', null, '10', 'active'],
+    ]);
+    expect([deal.state, deal.warnings]).toEqual(['active', []]);
+    // the split reads: the version of I2 is cut in June (a piece), the row of a1 is 0 there with its signed share
+    const marked = (await call('get', '/splits', { query: { isrc: I2 } })).items as { id: string; baseSplitId: string; validFrom: string; shares: Record<string, unknown>[] }[];
+    expect(marked.map((x) => [x.id, x.baseSplitId, x.validFrom])).toEqual([
+      [unconfirmed.id, unconfirmed.id, '2026-01-01'],
+      [`${unconfirmed.id}~2026-06`, unconfirmed.id, '2026-06-01'],
+    ]);
+    expect(marked[0]?.shares[0]).not.toHaveProperty('buyout');
+    expect(marked[1]?.shares[0]).toMatchObject({ artistId: a1.id, percent: '0', buyout: { dealId: deal.id, signedPercent: '10', startDate: '2026-06-15', state: 'active' } });
+    // a second deal without a document («ждёт договора»): an item from the start whose seller has no row (a warning), then the cancels
+    const waiting = await call('post', '/buyouts', { body: { ownerId: other.id } });
+    expect([waiting.state, waiting.items]).toEqual(['waiting_document', []]);
+    const addedItems = await call('post', '/buyouts/:id/items', {
+      params: { id: waiting.id },
+      body: { items: [{ isrc: I1, artistId: a2.id, buyoutDate: '2026-03-01', startDate: '1970-01-01', boughtPoints: '5' }] },
+    });
+    expect(addedItems.warnings).toEqual([{ code: 'seller_not_in_split', isrc: I1, artistId: a2.id }]);
+    expect(addedItems.items[0]).toMatchObject({ state: 'seller_not_in_split', boughtPoints: '5', startDate: '1970-01-01' });
+    expect((await call('patch', '/buyouts/:id', { params: { id: waiting.id }, body: { note: 'checked' } })).note).toBe('checked');
+    const listed = await call('get', '/buyouts', { query: { ownerId: other.id } });
+    expect(listed.items.map((d: Record<string, unknown>) => [d.id, d.activeItemCount, d.isrcs])).toEqual([[waiting.id, 1, [I1]]]);
+    expect((await call('post', '/buyouts/items/:id/cancel', { params: { id: addedItems.items[0].id }, body: { reason: 'wrong pair' } })).items[0].state).toBe('cancelled');
+    expect((await call('post', '/buyouts/:id/cancel', { params: { id: waiting.id }, body: { reason: 'no deal' } })).state).toBe('cancelled');
     await call('get', '/splits', { query: { isrc: I1 } });
     await call('get', '/splits', { query: { status: 'unconfirmed', limit: '1', offset: '0' } });
     await call('post', '/splits', {
@@ -828,6 +855,9 @@ const OPERATOR = 'contract-test';
       labelId: zero.id,
     });
     expect([buyoutOp.kind, buyoutOp.area]).toEqual(['buyout', 'master']);
+    // D-322: the price of the deal is the operation of kind buyout citing its document
+    const priced = await call('get', '/buyouts/:id', { params: { id: deal.id } });
+    expect([priced.priceCents, priced.priceOperations.map((o: { id: string }) => o.id)]).toEqual([1000, [buyoutOp.id]]);
     const adjustmentOp = await call('post', '/settlements/operations', {
       body: { kind: 'adjustment', direction: 'in', amount: '-1.50', ownerId: owner.id, date: '2026-08-01', documentId: adjustBasis.id, comment: 'adjustment', labelId: zero.id },
       labelId: zero.id,

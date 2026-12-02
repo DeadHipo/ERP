@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import type { ParticipationListItem, SplitListItem } from '@erp/shared/api-responses';
 import { splitQueries } from '../../../api/queries/splits';
 import { useTracks } from '../../../api/queries/tracks';
@@ -10,6 +11,7 @@ import { EntityLink, entityPath } from '../../../components/EntityLink';
 import { QueryView } from '../../../components/PageState';
 import { EntityPanel } from '../../../components/preview/EntityPanel';
 import { displayTitle } from '../../../lib/track-title';
+import { actionSplitId, dayText, fromStart } from '../../../lib/buyouts';
 import { fmt, ru } from '../../../i18n/ru';
 import { ConfirmSplitDialog } from '../../work/actions/dialogs';
 import { CloseParticipationDialog, CreateParticipationDialog } from '../../catalog/track/ParticipationDialogs';
@@ -131,7 +133,7 @@ export function SplitHistoryPanel(props: {
           </ActionButton>
           <ActionButton
             name="buyout"
-            op="POST /splits/buyout"
+            op="POST /buyouts"
             variant="secondary"
             isDisabled={(splits.data?.items.length ?? 0) === 0}
             reason={r.noCurrent}
@@ -195,7 +197,23 @@ export function SplitHistoryPanel(props: {
                                 </span>
                               ) : null}
                             </span>
-                            <span className="whitespace-nowrap">{sh.percent} %</span>
+                            <span className="whitespace-nowrap">
+                              {sh.percent} %
+                              {/* D-322: the share as signed beside the effective one, the deal behind the link */}
+                              {sh.buyout ? (
+                                <Link
+                                  to={`/buyouts/${encodeURIComponent(sh.buyout.dealId)}`}
+                                  className="ml-1 text-xs text-accent underline"
+                                  data-testid={`history-share-buyout-${s.id}-${sh.artistId}`}
+                                  title={fmt(ru.buyouts.rules.signed, { percent: sh.buyout.signedPercent })}
+                                >
+                                  {fromStart(sh.buyout.startDate)
+                                    ? ru.buyouts.rules.boughtFromStart
+                                    : fmt(ru.buyouts.rules.boughtSince, { date: dayText(sh.buyout.buyoutDate) })}
+                                  {` (${fmt(ru.buyouts.rules.signed, { percent: sh.buyout.signedPercent })})`}
+                                </Link>
+                              ) : null}
+                            </span>
                           </li>
                         ))}
                         <li className="flex justify-between gap-2 text-muted" data-col="ourShare">
@@ -301,11 +319,11 @@ export function SplitHistoryPanel(props: {
       ) : null}
       {dialog?.kind === 'close' ? <CloseParticipationDialog part={dialog.part} onClose={close} /> : null}
       {dialog?.kind === 'confirm' ? (
-        <ConfirmSplitDialog splitId={dialog.split.id} isrc={isrc} onClose={close} />
+        <ConfirmSplitDialog splitId={actionSplitId(dialog.split)} isrc={isrc} onClose={close} />
       ) : null}
       {dialog?.kind === 'assume' ? (
         <AssumeDialog
-          group={{ splitIds: [dialog.split.id] }}
+          group={{ splitIds: [actionSplitId(dialog.split)] }}
           candidates={1}
           title={`ISRC ${isrc}`}
           onClose={close}

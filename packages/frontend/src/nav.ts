@@ -10,6 +10,7 @@ import {
   ClockIcon,
   DocumentTextIcon,
   ScissorsIcon,
+  ShoppingCartIcon,
   FolderOpenIcon,
   MegaphoneIcon,
   MusicalNoteIcon,
@@ -78,6 +79,7 @@ export const NAV: readonly NavSection[] = [
     items: [
       { id: 'splits', label: items.splits, icon: ScaleIcon, path: '/splits', op: 'GET /splits' },
       { id: 'participations', label: items.participations, icon: ReceiptPercentIcon, path: '/participations', op: 'GET /participations' },
+      { id: 'buyouts', label: items.buyouts, icon: ShoppingCartIcon, path: '/buyouts', op: 'GET /buyouts' },
       { id: 'labels', label: items.labels, icon: TagIcon, path: '/labels', op: 'GET /labels' },
       { id: 'sublabels', label: items.sublabels, icon: TagIcon, path: '/sublabels', op: 'GET /sublabels' },
       { id: 'publishingV2', label: items.publishingV2, icon: BuildingLibraryIcon, path: '/publishing-v2', op: 'GET /publishing-v2/songwriters' },

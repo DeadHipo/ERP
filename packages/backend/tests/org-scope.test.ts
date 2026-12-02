@@ -243,6 +243,9 @@ describe('two organizations behind the login: the API (D-170)', () => {
     pubFile: string;
     songwriter: string;
     song: string;
+    /** D-322: a buyout deal and one of its items */
+    deal: string;
+    buyoutItem: string;
     /** D-176: a contract, a payee, a hold, an answer */
     contract: string;
     payee: string;
@@ -359,13 +362,15 @@ describe('two organizations behind the login: the API (D-170)', () => {
       .query({ dryRun: '0' })
       .send({ percent: '50', validFrom: '2026-01', documentId: db_.id, items: [{ isrc: ISRC_B }] });
     expect(sublTermsB.status, JSON.stringify(sublTermsB.body)).toBe(201);
+    // D-322: B's buyout deal with an item (the seller of B's split)
+    const dealB = await ok('b', 'post', '/buyouts', { ownerId: ob.id, documentId: null, items: [{ isrc: ISRC_B, artistId: ab.id, buyoutDate: '2026-03-01' }] });
     // D-304: B's participant of zero-erp (the map has no API: written through B's facade)
     await (await orgs.get(orgB)).facade.setZeroParticipants([{ zeroParticipantId: `zp-b-${sfx}`, zeroName: 'B Zero Secret', artistId: ab.id, source: 'manual' }], 'tests');
     B = {
       owner: ob.id, artist: ab.id, artist2: ab2.id, track: tb.id, document: db_.id, split: spb.id, participation: pb.id,
       label: lb.id, sublabel: sb.id, file: fb.body.id, operation: opb.id, zeroParticipant: `zp-b-${sfx}`,
       ad: adb.created[0].id, isrc: ISRC_B, upc: UPC_B, account: '2799555', pubFile: pubFile.body.id, songwriter: pubWriters[0]?.id as string, song: pubSongs[0]?.songId as string,
-      contract: cb.id, payee: payeeB.id, hold: holdB.id, answer: answerB.id,
+      contract: cb.id, payee: payeeB.id, hold: holdB.id, answer: answerB.id, deal: dealB.id, buyoutItem: dealB.items[0].id,
       subl: sublB.id, sublTerm: sublTermsB.body.termIds[0], platform: platformB.id, releasePlatform: releasePlatformB.id,
       cut: (await ok('b', 'post', '/settlements/cuts', { labelId: lb.id, name: 'B cut Secret', cutDate: '2026-08-15' })).id,
       // D-171: a member of B and a (revoked) support grant of B
@@ -380,7 +385,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     return {
       owner: u(), artist: u(), artist2: u(), track: u(), document: u(), split: u(), participation: u(), label: u(),
       sublabel: u(), file: u(), operation: u(), zeroParticipant: u(), ad: u(), isrc: 'QZTST2698888',
-      upc: '2698800000001', account: '2799666', member: u(), grant: u(), pubFile: u(), songwriter: u(), song: u(), contract: u(), payee: u(), hold: u(), answer: u(), cut: u(), subl: u(), sublTerm: u(), platform: u(), releasePlatform: u(),
+      upc: '2698800000001', account: '2799666', member: u(), grant: u(), pubFile: u(), songwriter: u(), song: u(), contract: u(), payee: u(), hold: u(), answer: u(), deal: u(), buyoutItem: u(), cut: u(), subl: u(), sublTerm: u(), platform: u(), releasePlatform: u(),
     };
   };
 
@@ -440,7 +445,14 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'GET /splits': (x) => ({ query: { isrc: x.isrc } }),
     'POST /splits': (x) => ({ body: { isrc: 'QZTST2697777', validFrom: '2026-01-01', shares: [{ artistId: x.artist, percent: '10' }], documentId: A.document } }),
     'POST /splits/change': (x) => ({ body: { isrc: 'QZTST2697777', from: '2026-09-01', shares: [{ artistId: x.artist, percent: '10' }], documentId: A.document } }),
-    'POST /splits/buyout': (x) => ({ body: { isrcs: [x.isrc], sellerArtistId: x.artist, effectiveFrom: '2026-06-01', documentId: A.buyout } }),
+    // D-322: the buyout registry (replaces POST /splits/buyout): B's deal, item, owner and pseudonym are unknown under a
+    'GET /buyouts': (x) => ({ query: { ownerId: x.owner, artistId: x.artist, isrc: x.isrc } }),
+    'GET /buyouts/:id': (x) => ({ params: { id: x.deal } }),
+    'POST /buyouts': (x) => ({ body: { ownerId: x.owner, documentId: A.buyout, items: [{ isrc: x.isrc, artistId: x.artist, buyoutDate: '2026-06-01' }] } }),
+    'PATCH /buyouts/:id': (x) => ({ params: { id: x.deal }, body: { note: 'n' } }),
+    'POST /buyouts/:id/items': (x) => ({ params: { id: x.deal }, body: { items: [{ isrc: x.isrc, artistId: A.artist, buyoutDate: '2026-06-01' }] } }),
+    'POST /buyouts/:id/cancel': (x) => ({ params: { id: x.deal }, body: { reason: 'r' } }),
+    'POST /buyouts/items/:id/cancel': (x) => ({ params: { id: x.buyoutItem }, body: { reason: 'r' } }),
     'POST /splits/:id/confirm': (x) => ({ params: { id: x.split }, body: { documentId: A.document } }),
     'GET /participations': (x) => ({ query: { isrc: x.isrc } }),
     'POST /participations': (x) => ({ body: { isrc: 'QZTST2697777', artistId: x.artist, percent: '5', base: 'net', fundedFrom: 'top', validFrom: '2026-01-01', documentId: A.document } }),

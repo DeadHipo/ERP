@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { SPLIT_IMPORT_ACTIONS, SPLIT_IMPORT_ISSUE_CODES, type SplitImportIssueCode } from './split-import';
 import { LABEL_SOURCES, OPERATION_KINDS } from './operation-kinds';
 import { OPERATION_IMPORT_ACTIONS, OPERATION_IMPORT_ISSUE_CODES, type OperationImportIssueCode } from './operation-import';
+import { BUYOUT_DEAL_STATES, BUYOUT_ITEM_STATES } from './buyouts';
 
 // Response bodies of the JSON API (the contract of /api/v1). Shared by the server (OpenAPI, contract tests) and the
 // React client (types). Money and percents are exact decimal strings; dates are YYYY-MM-DD, months YYYY-MM.
@@ -389,16 +390,35 @@ export const labelSchema = z.object({
 export const labelListItemSchema = labelSchema;
 export type LabelListItem = z.infer<typeof labelListItemSchema>;
 
+/**
+ * The buyout mark of a split row (D-322): the item of the registry over the row of the seller. `percent` of the row is
+ * the effective share (after the buyout); `signedPercent` is the share as signed: an edit form pre-fills and sends it.
+ */
+export const buyoutMarkSchema = z.object({
+  dealId: z.string().describe('The deal of the item'),
+  itemId: z.string().describe('The item of the registry'),
+  buyoutDate: date.describe('The date of the buyout'),
+  startDate: date.describe('From when it acts (the money takes its whole month); 1970-01-01 = from the start'),
+  boughtPoints: z.string().nullable().describe('Points bought; null = the whole share'),
+  signedPercent: z.string().describe('The share of the row as signed (the stored split, no buyout): what an edit form keeps'),
+  state: z.enum(BUYOUT_ITEM_STATES).describe('The state of the item (active / waiting_document act; inactive_document does not)'),
+});
+export type BuyoutMark = z.infer<typeof buyoutMarkSchema>;
+
 export const splitListItemSchema = splitSchema.extend({
+  baseSplitId: z
+    .string()
+    .describe('The stored version: equal to id, except on a piece of a version cut by a buyout (id `<version>~<YYYY-MM>`, D-321): every action (confirm, assume, change) names this one'),
   documentStatus: z.string().describe('not_attached | not_approved | approved | missing'),
   shares: z.array(
     z.object({
       artistId: z.string().describe(D.artistId),
-      percent: z.string().describe('The share of net'),
+      percent: z.string().describe('The share of net in force (after a buyout of the registry, D-321)'),
       documentId: z.string().nullable().describe(D.documentId),
       isMc: z.boolean().describe(D.isMc),
       pseudonym: z.string().describe(D.pseudonym),
       ownerId: z.string().nullable().describe(D.ownerId),
+      buyout: buyoutMarkSchema.optional().describe('D-322: the buyout of the registry over this row of the seller; absent = none'),
     }),
   ),
 });
@@ -1927,6 +1947,73 @@ export const operationSchema = z.object({
     .optional()
     .describe('Present on GET /settlements/operations (N14); null when the operation has no artist'),
 });
+
+// ---- the buyout registry of the master (D-321, D-322) ----
+
+const buyoutDealBase = {
+  id: z.string(),
+  ownerId: z.string().describe('The owner who sells: the party of the contract'),
+  ownerName: z.string().nullable().describe(D.ownerName),
+  buyerLabelId: z.string().nullable().describe('The buying own label'),
+  documentId: z.string().nullable().describe('A document of kind buyout; null = «ждёт договора» (the items act, marked)'),
+  documentTitle: z.string().nullable().describe('The title of the document of the deal; null = no document'),
+  documentStatus: z.enum(['not_attached', 'not_approved', 'approved', 'missing']).nullable().describe('null = no document'),
+  note: z.string().nullable(),
+  state: z.enum(BUYOUT_DEAL_STATES).describe('Computed: waiting_document and active act, inactive_document does not, cancelled'),
+  createdAt: timestamp,
+  createdBy: z.string().describe('The operator who created the deal'),
+  cancelledAt: timestamp.nullable(),
+  cancelledBy: z.string().nullable().describe('The operator who cancelled the deal; null = live'),
+  cancelReason: z.string().nullable().describe('Why the deal was cancelled; null = live'),
+  priceCents: z.number().int().describe('Σ of the active operations of kind buyout citing the document of the deal (0 without a document)'),
+};
+
+export const buyoutDealListItemSchema = z.object({
+  ...buyoutDealBase,
+  itemCount: z.number().int().describe('Every item (cancelled too)'),
+  activeItemCount: z.number().int().describe('The items not cancelled'),
+  isrcs: z.array(z.string()).describe('The ISRCs of the live items'),
+  pseudonyms: z.array(z.string()).describe('The pseudonyms of the sellers of the live items'),
+});
+export type BuyoutDealListItem = z.infer<typeof buyoutDealListItemSchema>;
+export const buyoutDealListSchema = z.object({ items: z.array(buyoutDealListItemSchema) });
+
+export const buyoutItemSchema = z.object({
+  id: z.string(),
+  dealId: z.string().describe('The deal of the item'),
+  isrc: z.string().describe(D.isrc),
+  title: z.string().nullable().describe('The title of the track (meta or catalog), null = unknown'),
+  artistId: z.string().describe('The pseudonym of the seller'),
+  pseudonym: z.string().describe(D.pseudonym),
+  boughtPoints: z.string().nullable().describe('Points bought; null = the whole share'),
+  splitPercent: z.string().nullable().describe('The share of the seller by the signed split at the start of the item (the version in force then, else the first one after); null = no row'),
+  buyoutDate: date,
+  startDate: date.describe('From when it acts (whole month); 1970-01-01 = from the start'),
+  source: z.enum(['manual', 'migration']).describe('manual = added on the screen or the API; migration = carried over from the split versions of the old buyouts'),
+  state: z.enum(BUYOUT_ITEM_STATES).describe('Computed for the screen'),
+  createdAt: timestamp,
+  createdBy: z.string().describe('The operator who added the item'),
+  cancelledAt: timestamp.nullable(),
+  cancelledBy: z.string().nullable().describe('The operator who cancelled the item (or its deal); null = live'),
+  cancelReason: z.string().nullable().describe('Why the item (or its deal) was cancelled; null = live'),
+});
+export type BuyoutItem = z.infer<typeof buyoutItemSchema>;
+
+export const buyoutWarningSchema = z.object({
+  code: z.enum(['no_split', 'seller_not_in_split']).describe('no_split: the ISRC has no split (the item acts once one appears); seller_not_in_split: no row of the seller from the start'),
+  isrc: z.string().describe(D.isrc),
+  artistId: z.string().describe(D.artistId),
+});
+
+export const buyoutDealSchema = z.object({
+  ...buyoutDealBase,
+  items: z.array(buyoutItemSchema),
+  priceOperations: z.array(operationSchema).describe('The operations of kind buyout citing the document of the deal (the price, D-173)'),
+});
+export type BuyoutDeal = z.infer<typeof buyoutDealSchema>;
+
+/** `POST /buyouts` and `POST /buyouts/:id/items`: the deal after the write and the warnings of the items added. */
+export const buyoutWriteSchema = buyoutDealSchema.extend({ warnings: z.array(buyoutWarningSchema) });
 export type Operation = z.infer<typeof operationSchema>;
 
 // ---- audit (D-140) ----

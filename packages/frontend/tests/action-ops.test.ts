@@ -10,6 +10,8 @@ const WITHOUT_OP = [
   'ads-apply',
   'ads-reset',
   'breakdown',
+  'buyout-add-row',
+  'buyout-remove-row-${i}',
   'create-pick-next',
   'duplicate-same',
   'edit-note',

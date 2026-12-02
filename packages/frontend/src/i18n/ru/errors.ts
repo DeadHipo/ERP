@@ -136,6 +136,17 @@ export const errors: Record<string, string> = {
   writeoff_exceeds: 'Сумма списания больше доступного паблишинга',
   has_forgiveness: 'Сначала отмените прощение этого аванса',
   reason_required: 'Укажите причину',
+  // D-321, D-322: the buyout registry of the master and the pieces of a version cut by a buyout
+  split_id_synthetic: 'Это часть версии сплита, разрезанной выкупом: действие относится ко всей версии',
+  buyout_funds_participation: 'Из доли продавца после начала выкупа финансируется участие: сначала закройте его',
+  buyout_document_kind: 'Сделка выкупа принимает только документ вида «выкуп»',
+  buyout_document_owner: 'Документ выкупа принадлежит другому владельцу',
+  buyout_document_used: 'Этот документ уже основание другой сделки выкупа',
+  buyout_item_exists: 'Такая позиция (ISRC, псевдоним, дата выкупа) уже есть',
+  buyout_cancelled: 'Сделка или позиция уже отменена',
+  start_after_buyout: '«Действует с» не может быть позже даты выкупа',
+  invalid_points: 'Выкупленная доля: число больше 0 и не больше 100, до 6 знаков после запятой',
+  items_required: 'Добавьте хотя бы одну позицию',
 };
 
 /** The Russian text of an API error code, or `undefined` for a code the dictionary does not know. */

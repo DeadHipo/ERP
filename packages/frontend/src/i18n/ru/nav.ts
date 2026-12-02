@@ -19,6 +19,7 @@ export const nav = {
     artists: 'Псевдонимы',
     splits: 'Сплиты',
     participations: 'Участия',
+    buyouts: 'Выкупы',
     labels: 'Лейблы',
     sublabels: 'Саблейблы',
     publishing: 'Паблишинг',

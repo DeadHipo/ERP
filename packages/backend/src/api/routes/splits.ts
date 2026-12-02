@@ -59,9 +59,7 @@ export function splitsRouter(facade: Facade, opts: { tmpDir: string }) {
   r.post('/splits/assume', async (req, res) =>
     res.status(201).json(await facade.assumeSplits(parse(S.assumeSplitsBody, req.body), viewerOf(res))),
   );
-  r.post('/splits/buyout', async (req, res) =>
-    res.status(201).json(await facade.buyout(parse(S.buyoutBody, req.body), viewerOf(res))),
-  );
+  // D-322: `POST /splits/buyout` removed: a buyout is a deal of the registry (`/buyouts`)
   r.post('/splits/:id/confirm', async (req, res) =>
     res.json(await facade.confirmSplit(param(req, 'id'), parse(S.confirmSplitBody, req.body).documentId, viewerOf(res))),
   );

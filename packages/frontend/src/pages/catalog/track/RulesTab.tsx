@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { TrackMoney } from '@erp/shared/api-responses';
 import { ActionButton } from '../../../components/ActionButton';
 import { EntityLink } from '../../../components/EntityLink';
@@ -6,7 +7,9 @@ import { StatusChip } from '../../../components/StatusChip';
 import { fmt, ru } from '../../../i18n/ru';
 import { ConfirmSplitDialog } from '../../work/actions/dialogs';
 import { SimpleTable, Td } from '../../../components/MoneyTable';
-import { BuyoutDialog, SplitDialog } from './SplitDialogs';
+import { SplitDialog } from './SplitDialogs';
+import { TrackBuyoutDialog } from '../../reference/buyouts/dialogs';
+import { actionSplitId, buyoutActs, dayText, fromStart } from '../../../lib/buyouts';
 import { CloseParticipationDialog, CreateParticipationDialog } from './ParticipationDialogs';
 import { periodText, type Participation, type Split } from './types';
 import { AssumeDialog } from '../../reference/splits/AssumeDialog';
@@ -28,7 +31,11 @@ export function RulesTab({ isrc, data }: { isrc: string; data: TrackMoney }) {
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
   const splits = [...data.splits].sort((a, b) => (a.validFrom < b.validFrom ? -1 : a.validFrom > b.validFrom ? 1 : 0));
-  const undocumented = splits.filter((s) => s.documentId === null).length;
+  // pieces of one version cut by a buyout (D-321) share their stored version: count it once
+  const undocumented = new Set(splits.filter((s) => s.documentId === null).map(actionSplitId)).size;
+  const sellers = [
+    ...new Map(splits.flatMap((s) => s.shares.map((sh) => [sh.artistId, { artistId: sh.artistId, pseudonym: sh.pseudonym, ownerId: sh.ownerId }] as const))).values(),
+  ];
   return (
     <div className="flex flex-col gap-6" data-testid="rules-tab">
       <div className="flex flex-wrap gap-2">
@@ -43,7 +50,8 @@ export function RulesTab({ isrc, data }: { isrc: string; data: TrackMoney }) {
         >
           {r.changeSplit}
         </ActionButton>
-        <ActionButton name="buyout" op="POST /splits/buyout" isDisabled={splits.length === 0} reason={r.noCurrent} onPress={() => setOpen({ kind: 'buyout' })}>
+        {/* D-322: a buyout is an item of the registry (a new deal of the seller's owner or a live one), never a split edit */}
+        <ActionButton name="buyout" op="POST /buyouts" isDisabled={sellers.length === 0} reason={r.noCurrent} onPress={() => setOpen({ kind: 'buyout' })}>
           {r.buyout}
         </ActionButton>
         <ActionButton name="create-participation" op="POST /participations" onPress={() => setOpen({ kind: 'create-participation' })}>
@@ -77,6 +85,7 @@ export function RulesTab({ isrc, data }: { isrc: string; data: TrackMoney }) {
                     {s.shares.map((sh) => (
                       <li key={sh.artistId} data-testid={`share-${sh.artistId}`}>
                         <EntityLink kind="artist" id={sh.artistId} label={sh.pseudonym} /> {sh.percent} %
+                        {sh.buyout ? <BuyoutMarkText mark={sh.buyout} artistId={sh.artistId} /> : null}
                         {sh.isMc ? (
                           <span className="ml-1 rounded bg-default px-1 text-xs" data-testid={`share-mc-${sh.artistId}`} title={r.mcHint}>
                             {r.mc}
@@ -151,8 +160,8 @@ export function RulesTab({ isrc, data }: { isrc: string; data: TrackMoney }) {
       </section>
       {open?.kind === 'create-split' ? <SplitDialog mode="create" isrc={isrc} splits={splits} onClose={close} /> : null}
       {open?.kind === 'change-split' ? <SplitDialog mode="change" isrc={isrc} splits={splits} onClose={close} /> : null}
-      {open?.kind === 'buyout' ? <BuyoutDialog isrc={isrc} splits={splits} onClose={close} /> : null}
-      {open?.kind === 'confirm-split' ? <ConfirmSplitDialog splitId={open.split.id} isrc={isrc} onClose={close} /> : null}
+      {open?.kind === 'buyout' ? <TrackBuyoutDialog isrc={isrc} sellers={sellers} onClose={close} /> : null}
+      {open?.kind === 'confirm-split' ? <ConfirmSplitDialog splitId={actionSplitId(open.split)} isrc={isrc} onClose={close} /> : null}
       {open?.kind === 'create-participation' ? <CreateParticipationDialog isrc={isrc} splits={splits} onClose={close} /> : null}
       {open?.kind === 'close-participation' ? <CloseParticipationDialog part={open.part} onClose={close} /> : null}
       {open?.kind === 'assume' ? (
@@ -162,3 +171,21 @@ export function RulesTab({ isrc, data }: { isrc: string; data: TrackMoney }) {
   );
 }
 
+
+/**
+ * The mark of a row of a seller (D-322): the share as signed and «выкуплено с ДД.ММ.ГГГГ» linking to the deal; a buyout
+ * that does not act (its document is not approved) says so. The effective share stands before it, as the API gives it.
+ */
+function BuyoutMarkText({ mark, artistId }: { mark: NonNullable<Split['shares'][number]['buyout']>; artistId: string }) {
+  const b = ru.buyouts.rules;
+  const since = fromStart(mark.startDate) ? b.boughtFromStart : fmt(b.boughtSince, { date: dayText(mark.buyoutDate) });
+  return (
+    <span className="ml-1 text-xs text-muted" data-testid={`share-buyout-${artistId}`} data-state={mark.state}>
+      ({fmt(b.signed, { percent: mark.signedPercent })} ·{' '}
+      <Link to={`/buyouts/${encodeURIComponent(mark.dealId)}`} className="text-accent underline" data-testid={`share-buyout-link-${artistId}`}>
+        {since}
+      </Link>
+      {buyoutActs(mark.state) ? null : ` · ${fmt(b.notActing, { state: ru.buyouts.itemState[mark.state] })}`})
+    </span>
+  );
+}
