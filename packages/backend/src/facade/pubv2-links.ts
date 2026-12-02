@@ -192,7 +192,8 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       links.songwriterOwners(),
       links.songSplits(),
       links.songIsrcs(),
-      splits.listSplits(),
+      // the signed master split, as the money reads it (a master buyout never moves publishing)
+      ctx.splitsRaw.listSplits(),
       owners.artistIndex(),
       links.songOwners(),
     ]);
@@ -434,7 +435,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       const released = new Map((await owners.trackMeta.of(raw.map((c) => c.isrc))).map((x) => [x.isrc, x.releaseDate ?? null]));
       // D-317: what each candidate would give as the track of the song (the rule of a registrar's song)
       const month = monthStart(todayIso().slice(0, 7));
-      const masters = await splits.listSplits({ isrcs: [...new Set([...raw.map((c) => c.isrc), ...decided.map((d) => d.isrc)])] });
+      const masters = await ctx.splitsRaw.listSplits({ isrcs: [...new Set([...raw.map((c) => c.isrc), ...decided.map((d) => d.isrc)])] });
       const index = await owners.artistIndex();
       const trackRows = (isrc: string) => {
         const master = masters.find((x) => x.isrc === isrc && x.validFrom <= month && (x.validTo === null || month < x.validTo));

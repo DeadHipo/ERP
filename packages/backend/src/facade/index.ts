@@ -73,8 +73,10 @@ export function openFacade(config: FacadeConfig) {
   const links: LinksService = opened.links;
   const audit: AuditService = opened.audit;
   const ads: AdsService = opened.ads;
-  // D-234: the publishing of the money is the report summaries of v2 and the links (the old module is gone)
-  const publishing = pubV2Source(db, { pubv2, links, owners, splits });
+  // D-234: the publishing of the money is the report summaries of v2 and the links (the old module is gone).
+  // A song whose source is its track (D-313) follows the signed master split: a master buyout never moves publishing
+  // (the owner's answer 7 of the buyouts), so the publishing source reads `splitsRaw`, not the overlaid `splits`.
+  const publishing = pubV2Source(db, { pubv2, links, owners, splits: splitsRaw });
   const ctx = createFacadeContext(config, {
     db,
     owners,

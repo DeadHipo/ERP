@@ -11,6 +11,9 @@ import { openModules } from '../src/facade/modules';
 import { orgScope } from '../src/shared/org-scope';
 import { ZERO_SPLITS_DOCUMENT_TITLE } from '../src/facade/zero-splits-source';
 import { BUYOUT_FROM_START, type BuyoutItemInput } from '../src/modules/buyouts';
+import { pubV2Source } from '../src/facade/publishing-source';
+import { tmpPath } from './helpers/fixtures';
+import ExcelJS from 'exceljs';
 
 // D-321: the buyout registry laid over the splits when they are read (SPEC B3). The money of the seller's share goes to
 // the label from the month of the start date; the split in the database stays as it was signed. Hand-computed,
@@ -483,5 +486,97 @@ describe('the buyouts module (D-321)', () => {
     expect(await fb.modules.buyouts.activeItems()).toEqual([]);
     await expect(fb.modules.buyouts.addItems(deal.id, [{ isrc: I(2), artistId: c.id('A'), buyoutDate: '2026-01-01' }], 'tester')).rejects.toMatchObject({ code: 'not_found' });
     expect((await c.f.modules.buyouts.listDeals()).map((d) => d.id)).toEqual([deal.id]);
+  });
+});
+
+describe('the owner\'s answers 7 and 8 of the buyouts', () => {
+  it('answer 7: a registrar\'s song whose source is its track keeps its publishing byte for byte when the seller is bought on the track; the master money changes', async () => {
+    const c = await world(async (c) => {
+      await c.person('Registrar');
+      await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });
+    });
+    // a B17 summary of Q2 2026: the registrar holds «Song A», whose source is its track I(1)
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Songwriter Breakdown');
+    for (const r of [['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'], ['SONGWRITER: Owner Registrar', 100, 0, 100], ['  Song A', 100, 0, 100]]) ws.addRow(r);
+    const path = tmpPath('buyouts-answer-7.xlsx');
+    await wb.xlsx.writeFile(path);
+    await c.f.modules.pubv2.ingest({ path, fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: c.f.testLabels['0to8'] });
+    const writer = (await c.f.pubV2Links()).find((l) => l.name === 'Owner Registrar') as { songwriterId: string };
+    await c.f.linkSongwriter({ songwriterId: writer.songwriterId, ownerId: c.owners.get('Registrar') as string, registrar: true }, 'tester');
+    const song = (await c.f.pubV2Songs()).find((x) => x.title === 'Song A') as { songId: string };
+    await c.f.setPubV2SongIsrcs(song.songId, [I(1)], 'tester');
+
+    const m = c.f.modules;
+    // the publishing of the facade (`m.publishing`, over the signed splits)
+    const publishing = async () => (await calculate({ ...m, db: c.f.db })).publishing;
+    const parts = (p: Calculation['publishing']) => p.map((x) => [x.artistId ? c.names.get(x.artistId) : null, x.payable.toFixed()]).sort();
+    const before = await publishing();
+    expect(parts(before)).toEqual([['A', '50'], ['B', '50']]);
+    expect((await c.amounts(I(1), '2026-02')).amounts).toEqual({ A: '25', B: '25' });
+
+    await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2026-03-01', startDate: BUYOUT_FROM_START }]);
+    // the master money: A 0 in every month, the label takes A's 25
+    expect(await perMonth(c)).toEqual({ '2026-02': { B: '25' }, '2026-03': { B: '25' }, '2026-04': { B: '25' } });
+    expect((await c.row('2026-02')).ours).toBe('75');
+    // the publishing of the song: byte for byte the one before the buyout (the source reads the signed split)
+    const after = await publishing();
+    expect(text(after)).toBe(text(before));
+    expect((await c.f.pubV2Songs()).find((x) => x.songId === song.songId)?.source.rows.map((r) => `${r.pseudonym} ${r.share}`).sort()).toEqual(['A 50', 'B 50']);
+    // what the overlaid split would have given (the behaviour before the answer): the whole song to B
+    const overlaid = (await calculate({ ...m, db: c.f.db, publishing: pubV2Source(c.f.db, { ...m, splits: m.splits }) })).publishing;
+    expect(parts(overlaid)).toEqual([['B', '100']]);
+    await c.verify();
+  });
+
+  it('answer 8: A bought whole, A 25 / B 25; a later version A 20 / B 20 / MC 10: A 0, B 20, MC 10, the label its 50 and A\'s 20', async () => {
+    const c = await world(async (c) => {
+      await c.person('M');
+      await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });
+    });
+    await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2025-06-01', startDate: '2025-06-01' }]);
+    await c.f.changeSplit({
+      isrc: I(1),
+      from: '2026-04-01',
+      shares: [
+        { artistId: c.id('A'), percent: '20' },
+        { artistId: c.id('B'), percent: '20' },
+        { artistId: c.id('M'), percent: '10', isMc: true },
+      ],
+      documentId: c.appendix,
+    });
+    expect(await perMonth(c)).toEqual({
+      '2026-02': { B: '25' },
+      '2026-03': { B: '25' },
+      '2026-04': { B: '20', M: '10' },
+    });
+    // the label's own 50 of the version and the 20 of A bought
+    expect((await c.row('2026-04')).ours).toBe('70');
+    // the signed version keeps A 20 (the overlay never writes)
+    const raw = await c.f.modules.splitsRaw.listSplits({ isrc: I(1) });
+    expect(raw.map((s) => [s.validFrom, s.shares.map((x) => [c.names.get(x.artistId), x.percent])])).toEqual([
+      ['2025-01-01', [['A', '25'], ['B', '25']]],
+      ['2026-04-01', [['A', '20'], ['B', '20'], ['M', '10']]],
+    ]);
+    await c.verify();
+    // the same with the item from the start (a new world: the stack is reset)
+    const c2 = await world(async (c) => {
+      await c.person('M');
+      await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });
+      await c.f.changeSplit({
+        isrc: I(1),
+        from: '2026-04-01',
+        shares: [
+          { artistId: c.id('A'), percent: '20' },
+          { artistId: c.id('B'), percent: '20' },
+          { artistId: c.id('M'), percent: '10', isMc: true },
+        ],
+        documentId: c.appendix,
+      });
+    });
+    await buy(c2, 'A', [{ isrc: I(1), buyoutDate: '2025-06-01', startDate: BUYOUT_FROM_START }]);
+    expect((await c2.amounts(I(1), '2026-04')).amounts).toEqual({ B: '20', M: '10' });
+    expect((await c2.row('2026-04')).ours).toBe('70');
+    await c2.verify();
   });
 });

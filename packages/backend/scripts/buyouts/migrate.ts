@@ -15,16 +15,22 @@
  * needs no schema `buyouts` in the store. `--apply` writes the deals and items (schema `buyouts` only,
  * `source = 'migration'`, one transaction, idempotent by the key of an item) and refuses a store without the schema.
  * `ZERO_SPLITS_FILE` / `ZERO_BUYOUTS_FILE` are read from the environment (`.env`); a relative path is of the repo root.
+ * The money difference is attributed per pair (pseudonym × ISRC) to a cause (`money_by_cause.csv`).
+ * `--publishing` (dry run only) also compares the publishing money of the old source (a registrar's song following its
+ * track over the overlaid splits, HEAD before the owner's answer 7) with the new one (over the signed splits): (a) in
+ * today's settings (with `ZERO_BUYOUTS_FILE`, no item in the store) and (b) in the world after `--apply` (the items in
+ * memory, no `ZERO_BUYOUTS_FILE`); `publishing_diff_{today,after_apply}.csv`.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { openFacade } from '../../src/facade';
 import { calculate } from '../../src/facade/calculation';
+import { pubV2Source } from '../../src/facade/publishing-source';
 import { connectOrg, takeOrgArgument } from '../../src/connect-sources';
 import { Decimal } from '../../src/shared/money';
 import type { ActiveBuyoutItem } from '../../src/modules/buyouts';
 import { applyPlan, buildPlan, planActiveItems, type Plan } from './migrate-plan';
-import { readProcessor, readRegistry, readStoreInputs } from './migrate-inputs';
+import { readProcessor, readRegistry, readStoreInputs, readZeroVersions } from './migrate-inputs';
 
 const args = process.argv.slice(2);
 const ORG = takeOrgArgument(args);
@@ -79,7 +85,17 @@ try {
   const registry = await readRegistry(resolve(registryPath));
   const processor = readProcessor(resolve(rpPath));
   const store = await readStoreInputs(own, processor.map((p) => p.isrc));
-  const plan = buildPlan({ ...store, ...registry, processor, processorDate });
+  // the versions of zero-erp (without the buyout list of D-320): the seller's share a part is compared with
+  const zeroFile = envPath('ZERO_SPLITS_FILE');
+  const zeroVersions = zeroFile
+    ? await readZeroVersions(facadeWith({ zeroSplitsFile: zeroFile, zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve([]) }), [
+        ...store.versions.map((v) => v.isrc),
+        ...registry.sales.map((x) => x.isrc),
+        ...processor.map((p) => p.isrc),
+      ])
+    : [];
+  if (!zeroFile) console.warn('ZERO_SPLITS_FILE is not set: a part is compared with the ERP share only');
+  const plan = buildPlan({ ...store, ...registry, processor, processorDate, zeroVersions });
   mkdirSync(out, { recursive: true });
   for (const [name, rows] of Object.entries(plan.report)) writeCsv(name, rows);
   const summary: Record<string, unknown> = { date: today, org: stack.orgId, registryFile: registryPath, processorFile: rpPath, processorDate, apply, ...plan.summary };
@@ -90,7 +106,8 @@ try {
     summary.applied = res;
     console.log(`applied: ${JSON.stringify(res)}`);
   } else if (!flag('--no-money')) {
-    summary.money = await compareMoney(plan);
+    summary.money = await compareMoney(plan, processor, new Set(zeroVersions.map((v) => v.isrc)));
+    if (flag('--publishing')) summary.publishing = await comparePublishing(plan);
   }
   writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
   console.log(`report: ${out}`);
@@ -130,7 +147,7 @@ async function moneyOf(f: ReturnType<typeof facadeWith>) {
   return { byArtistMonth, byArtistIsrc, label, nick };
 }
 
-async function compareMoney(plan: Plan) {
+async function compareMoney(plan: Plan, processor: { isrc: string; artistId: string }[], zeroIsrcs: ReadonlySet<string>) {
   const zeroSplits = envPath('ZERO_SPLITS_FILE');
   const zeroBuyouts = envPath('ZERO_BUYOUTS_FILE');
   if (!zeroSplits) console.warn('ZERO_SPLITS_FILE is not set: both worlds read the ERP versions, and ZERO_BUYOUTS_FILE does not act (D-320)');
@@ -223,6 +240,40 @@ async function compareMoney(plan: Plan) {
   );
   const classes = [...byClass].map(([cls, v]) => ({ class: cls, pairs: v.pairs.size, before_buyout_month: v.beforeStart.toFixed(2), from_buyout_month: v.fromStart.toFixed(2) }));
   writeCsv('money_by_item_class', classes);
+  // the cause of each pair's difference against today (today = ZERO_BUYOUTS_FILE: the processor's list drops the
+  // seller's row on the ISRCs of the zero-erp download only)
+  const index0 = await nwFacade.modules.owners.artistIndex();
+  const inList = new Set(processor.map((p) => `${index0.get(p.artistId)?.id ?? p.artistId}|${p.isrc}`));
+  const itemsOfPair = new Map<string, Plan['items']>();
+  for (const i of plan.items) itemsOfPair.set(`${i.artistId}|${i.isrc}`, [...(itemsOfPair.get(`${i.artistId}|${i.isrc}`) ?? []), i]);
+  const causeOf = (id: string, isrc: string): string => {
+    const its = itemsOfPair.get(`${id}|${isrc}`) ?? [];
+    const listed = inList.has(`${id}|${isrc}`);
+    const where = zeroIsrcs.has(isrc) ? 'zero-erp ISRC' : 'ERP-own ISRC';
+    if (its.length === 0) return listed ? `list pair without an item (report only), ${where}` : 'no item of this pseudonym on the ISRC (co-authors, pools)';
+    if (its.some((i) => i.cls === 'processor_from_start')) return `processor item, ${where}`;
+    if (its.some((i) => i.boughtPoints !== null)) return `part left (${listed ? 'in the list' : 'not in the list'}), ${where}`;
+    const ruled = its.some((i) => i.wholeBy) ? ' (a part made whole)' : '';
+    return `whole item${ruled}, pair ${listed ? 'in the list' : 'not in the list'}, ${where}`;
+  };
+  const byCause = new Map<string, { diff: Decimal; pairs: number; nicks: Map<string, Decimal> }>();
+  for (const r of pairs) {
+    const k = causeOf(r.artist_id, r.isrc);
+    const c = byCause.get(k) ?? { diff: ZERO, pairs: 0, nicks: new Map<string, Decimal>() };
+    c.diff = c.diff.add(r.diff);
+    c.pairs++;
+    c.nicks.set(r.pseudonym, (c.nicks.get(r.pseudonym) ?? ZERO).add(r.diff));
+    byCause.set(k, c);
+  }
+  const causes = [...byCause]
+    .map(([cause, c]) => ({
+      cause,
+      diff: c.diff.toFixed(2),
+      pairs: c.pairs,
+      top: [...c.nicks].sort((x, y) => y[1].abs().cmp(x[1].abs())).slice(0, 8).map(([n, d]) => `${n} ${d.toFixed(2)}`).join('; '),
+    }))
+    .sort((x, y) => new Decimal(y.diff).abs().cmp(new Decimal(x.diff).abs()));
+  writeCsv('money_by_cause', causes);
   // a part bought on an ISRC whose versions are the ERP's own: those versions hold the share after the fall already
   const partial = plan.items.filter((i) => i.boughtPoints !== null);
   const partialIsrcs = [...new Set(partial.map((i) => i.isrc))];
@@ -259,6 +310,7 @@ async function compareMoney(plan: Plan) {
   });
   writeCsv('partial_base_differs', baseDiffers);
   const res = {
+    note: 'by_cause: the causes sum to artists_total_diff up to the cent rounding of the pair rows',
     zeroSplitsFile: zeroSplits || null,
     zeroBuyoutsFile: zeroBuyouts || null,
     items: items.length,
@@ -268,6 +320,7 @@ async function compareMoney(plan: Plan) {
     pseudonyms_changed: artists.length,
     pseudonym_months_changed: rows.length,
     by_item_class: classes,
+    by_cause: causes,
     top10: artists.slice(0, 10),
     months_changed: months.filter((m) => m.artists_abs_diff !== '0.00').map((m) => ({ month: m.month, artists_diff: m.artists_diff, abs: m.artists_abs_diff, ours_diff: m.ours_diff })),
     partial_items_on_erp_versions: onOwn.length,
@@ -275,4 +328,79 @@ async function compareMoney(plan: Plan) {
   };
   console.log(JSON.stringify(res, null, 2));
   return res;
+}
+
+/** Σ of the publishing per pseudonym (`owner:<id>` for the owner's own lines) and the label's part. */
+function publishingOf(calc: Awaited<ReturnType<typeof calculate>>) {
+  const by = new Map<string, Decimal>();
+  let label = new Decimal(0);
+  for (const p of calc.publishing) {
+    const k = p.artistId ?? `owner:${p.ownerId ?? '-'}`;
+    by.set(k, (by.get(k) ?? new Decimal(0)).add(p.authorAmount));
+    label = label.add(p.labelAmount);
+  }
+  return { by, label };
+}
+
+/**
+ * The publishing money: the old source (over the overlaid splits) against the new one (over the signed splits), in one
+ * world (one facade): only `m.publishing` differs. `world`: today (`ZERO_BUYOUTS_FILE`, the store's items) or after
+ * `--apply` (the items in memory, no `ZERO_BUYOUTS_FILE`).
+ */
+async function comparePublishing(plan: Plan) {
+  const zeroSplits = envPath('ZERO_SPLITS_FILE');
+  const zeroBuyouts = envPath('ZERO_BUYOUTS_FILE');
+  const ZERO = new Decimal(0);
+  let index: Awaited<ReturnType<ReturnType<typeof facadeWith>['modules']['owners']['artistIndex']>> = new Map();
+  const nick = (k: string) => (k.startsWith('owner:') ? k : (index.get(k)?.pseudonym ?? k));
+  const after = new Map<string, ReturnType<typeof publishingOf>>();
+  const one = async (name: string, f: ReturnType<typeof facadeWith>) => {
+    const m = f.modules;
+    const run = async (publishing: typeof m.publishing) =>
+      publishingOf(await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing, ads: m.ads }));
+    const t0 = Date.now();
+    const nw = await run(m.publishing);
+    const old = await run(pubV2Source(stack.db, { pubv2: m.pubv2, links: m.links, owners: m.owners, splits: m.splits }));
+    console.log(`publishing ${name}: ${Math.round((Date.now() - t0) / 1000)} s`);
+    index = await m.owners.artistIndex();
+    after.set(name, nw);
+    const rows = [...new Set([...nw.by.keys(), ...old.by.keys()])]
+      .map((k) => ({ pseudonym: nick(k), key: k, old: (old.by.get(k) ?? ZERO).toFixed(2), new: (nw.by.get(k) ?? ZERO).toFixed(2), diff: (nw.by.get(k) ?? ZERO).sub(old.by.get(k) ?? ZERO) }))
+      .filter((r) => !r.diff.isZero())
+      .sort((x, y) => y.diff.abs().cmp(x.diff.abs()));
+    writeCsv(`publishing_diff_${name}`, rows.map((r) => ({ ...r, diff: r.diff.toFixed(2) })));
+    const total = rows.reduce((t, r) => t.add(r.diff), ZERO);
+    return {
+      pseudonyms_changed: rows.length,
+      artists_total_diff: total.toFixed(2),
+      artists_abs_diff: rows.reduce((t, r) => t.add(r.diff.abs()), ZERO).toFixed(2),
+      label_diff: nw.label.sub(old.label).toFixed(2),
+      top: rows.slice(0, 15).map((r) => `${r.pseudonym} ${r.diff.toFixed(2)}`),
+    };
+  };
+  const res = {
+    note: 'today: by construction 0 (no buyout items in the store: the overlaid and the signed splits are the same reads); after_apply: the old source against the new one with the items of the transfer',
+    // the live store has no items (and no schema `buyouts` before the owner's migration): none, as the store would give
+    today: await one('today', facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: zeroBuyouts, buyoutItems: () => Promise.resolve([]) })),
+    after_apply: await one('after_apply', facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve(planActiveItems(plan)) })),
+  };
+  // what the owner sees at --apply: today's publishing (the new code) against the new code after --apply
+  const t = after.get('today') as ReturnType<typeof publishingOf>;
+  const a = after.get('after_apply') as ReturnType<typeof publishingOf>;
+  const cross = [...new Set([...t.by.keys(), ...a.by.keys()])]
+    .map((k) => ({ pseudonym: nick(k), key: k, today: (t.by.get(k) ?? ZERO).toFixed(2), after_apply: (a.by.get(k) ?? ZERO).toFixed(2), diff: (a.by.get(k) ?? ZERO).sub(t.by.get(k) ?? ZERO) }))
+    .filter((r) => !r.diff.isZero())
+    .sort((x, y) => y.diff.abs().cmp(x.diff.abs()));
+  writeCsv('publishing_diff_today_to_after_apply', cross.map((r) => ({ ...r, diff: r.diff.toFixed(2) })));
+  const out = {
+    ...res,
+    today_to_after_apply: {
+      pseudonyms_changed: cross.length,
+      artists_total_diff: cross.reduce((x, r) => x.add(r.diff), ZERO).toFixed(2),
+      label_diff: a.label.sub(t.label).toFixed(2),
+      top: cross.slice(0, 15).map((r) => `${r.pseudonym} ${r.diff.toFixed(2)}`),
+    },
+  };
+  console.log(JSON.stringify(out, null, 2));
+  return out;
 }

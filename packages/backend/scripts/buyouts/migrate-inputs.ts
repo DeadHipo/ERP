@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import type { openFacade } from '../../src/facade';
 import { normalizeIsrc } from '../../src/shared/identifiers';
 import { cellText, readRows } from '../../src/shared/xlsx-rows';
-import { parseSales, type ArtistIn, type PlanInputs, type ProcessorPair, type RegistryContract, type RegistrySale } from './migrate-plan';
+import { parseSales, type ArtistIn, type PlanInputs, type ProcessorPair, type RegistryContract, type RegistrySale, type VersionIn } from './migrate-plan';
 
 type Facade = ReturnType<typeof openFacade>;
 const ISRC = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
@@ -99,4 +99,29 @@ export async function readStoreInputs(f: Facade, isrcsOfInterest: string[]): Pro
   const publishingTerms = (await links.publishingTerms()).map((t) => ({ id: t.id, ownerId: t.ownerId, percent: t.percent, validFrom: t.validFrom, validTo: t.validTo, documentId: t.documentId, isrc: t.isrc }));
   const songSplits = (await links.songSplits()).map((s) => ({ id: s.id, songId: s.songId, songwriterId: s.songwriterId, validFrom: s.validFrom, source: s.source, note: s.note, rows: s.rows.length }));
   return { versions, documents, operations, artists, releaseMonth, publishingTerms, songSplits };
+}
+
+/**
+ * The versions of zero-erp of these ISRCs (`origin = 'zero'`), read through a facade opened with `ZERO_SPLITS_FILE` and
+ * WITHOUT `ZERO_BUYOUTS_FILE` and items (`modules: { zeroSplitsFile, zeroBuyoutsFile: '', buyoutItems: async () => [] }`):
+ * the seller's row is still there.
+ */
+export async function readZeroVersions(f: Facade, isrcs: string[]): Promise<VersionIn[]> {
+  const wanted = [...new Set(isrcs)].filter((x) => ISRC.test(x));
+  const out: VersionIn[] = [];
+  for (let i = 0; i < wanted.length; i += 1000) {
+    for (const v of await f.modules.splitsRaw.listSplits({ isrcs: wanted.slice(i, i + 1000) })) {
+      if (v.origin !== 'zero') continue;
+      out.push({
+        id: v.id,
+        isrc: v.isrc,
+        validFrom: v.validFrom,
+        validTo: v.validTo,
+        documentId: v.documentId,
+        origin: v.origin,
+        shares: v.shares.map((s) => ({ artistId: s.artistId, percent: s.percent, documentId: s.documentId, isMc: s.isMc })),
+      });
+    }
+  }
+  return out;
 }

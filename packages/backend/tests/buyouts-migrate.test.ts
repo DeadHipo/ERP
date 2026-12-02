@@ -86,7 +86,8 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
     expect(items).toEqual(
       [
         [I(1), 'erp_full', null, '1970-01-01', '2026-01-15', `doc:${w.N.id}`],
-        [I(2), 'erp_partial', '15', '1970-01-01', '2026-01-15', `doc:${w.N.id}`],
+        // the registry names 20 = A's share before the fall: the whole share (the owner's answer 4), 15 were read
+        [I(2), 'erp_partial', null, '1970-01-01', '2026-01-15', `doc:${w.N.id}`],
         [I(3), 'registry_only', '25', '1970-01-01', '2026-03-10', `doc:${w.NC.id}`],
         [I(5), 'processor_from_start', null, '1970-01-01', '2026-12-01', `waiting:${w.owners.P}`],
       ].sort(),
@@ -129,11 +130,12 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
       (await ff.modules.splits.listSplits({ isrc })).find((v) => v.validFrom <= date && (v.validTo === null || v.validTo > date))?.shares.map((s) => s.percent);
     expect(await shareOf(dry, I(5), '2025-06-01')).toEqual(['0']);
     expect(await shareOf(w.f, I(5), '2025-06-01')).toEqual(['30']);
-    // D-324: an item of the ERP versions acts from the start too — the whole share of I1 and the part of I2 (15 of 20)
-    // are off the seller before the month of the buyout version (2026-01), the split in the database unchanged
+    // D-324: an item of the ERP versions acts from the start too — the whole share of I1 and of I2 (read as 15 of 20,
+    // the whole share by the registry's 20, answer 4) are off the seller before the month of the buyout version
+    // (2026-01), the split in the database unchanged
     expect(await shareOf(dry, I(1), '2025-06-01')).toEqual(['0', '25']);
     expect(await shareOf(w.f, I(1), '2025-06-01')).toEqual(['25', '25']);
-    expect(await shareOf(dry, I(2), '2025-06-01')).toEqual(['5']);
+    expect(await shareOf(dry, I(2), '2025-06-01')).toEqual(['0']);
     expect(await shareOf(w.f, I(2), '2025-06-01')).toEqual(['20']);
     expect(await w.f.modules.buyouts.listDeals()).toEqual([]);
 
@@ -271,5 +273,140 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
       ['v2b', 'item_source'],
       ['v2c', 'item_source'],
     ]);
+  });
+
+  describe('a part that is the whole share (the owner\'s answers 3, 4, 10)', () => {
+    const art = (id: string, pseudonym: string, ownerId: string) => [id, { id, pseudonym, ownerId }] as const;
+    const v = (id: string, isrc: string, validFrom: string, validTo: string | null, documentId: string, shares: [string, string][], origin = 'erp') => ({
+      id,
+      isrc,
+      validFrom,
+      validTo,
+      documentId,
+      origin,
+      shares: shares.map(([artistId, percent]) => ({ artistId, percent, documentId: null, isMc: false })),
+    });
+    /** A sells by N (2026-01): on each ISRC n an appendix version, then N's version with A's part left. */
+    const fall = (n: number, before: string, after: string) => [
+      v(`v${n}a`, I(n), '2025-01-01', '2026-01-01', 'app', [['a', before], ['b', '25']]),
+      v(`v${n}b`, I(n), '2026-01-01', null, 'N', [['a', after], ['b', '25']]),
+    ];
+    const plan = buildPlan({
+      versions: [
+        ...fall(1, '20', '5'), // answer 4: the registry 25 ≥ the ERP share 20
+        ...fall(2, '25', '7.5'), // answer 3: the registry 17.5 < the ERP 25, but = the zero-erp share 17.5
+        ...fall(3, '15', '3'), // answer 10: the registry 12 < 15 everywhere, the processor's list takes the pair whole
+        ...fall(4, '30', '20'), // a real part: the registry 10 < 30 everywhere, not in the list
+        ...fall(7, '40', '30'), // the same in the list for B only (not the seller)
+        // a second step: 30 → 20 → 10, the registry names 20 for the pair (< 30 before the first fall): both stay parts
+        v('v8a', I(8), '2025-01-01', '2026-01-01', 'app', [['a', '30'], ['b', '25']]),
+        v('v8b', I(8), '2026-01-01', '2026-03-01', 'N', [['a', '20'], ['b', '25']]),
+        v('v8c', I(8), '2026-03-01', null, 'N', [['a', '10'], ['b', '25']]),
+        // the registry 25 covers the ERP 25, not the zero-erp 30 the overlay will act on: whole, but listed
+        ...fall(9, '25', '10'),
+      ],
+      zeroVersions: [
+        v('z9', I(9), '1970-01-01', null, 'zero', [['a', '30'], ['b', '25']], 'zero'),
+        v('z2', I(2), '1970-01-01', null, 'zero', [['a', '17.5'], ['b', '25']], 'zero'),
+        v('z3', I(3), '1970-01-01', null, 'zero', [['a', '15'], ['b', '25']], 'zero'),
+        v('z4', I(4), '1970-01-01', null, 'zero', [['a', '30'], ['b', '25']], 'zero'),
+      ],
+      documents: [
+        { id: 'N', kind: 'buyout', title: 'Выкуп 010126QZA (QZSELLA)', ownerId: null, labelId: 'lbl', migration: false },
+        { id: 'app', kind: 'appendix', title: 'Приложение', ownerId: null, labelId: 'lbl', migration: false },
+      ],
+      operations: [],
+      artists: new Map([art('a', 'QZSELLA', 'oa'), art('b', 'QZCOB', 'ob')]),
+      sales: [
+        ...parseSales(I(1), 'QZSELLA 25% (010126QZA)', 1).sales,
+        ...parseSales(I(2), 'QZSELLA 17,5% (010126QZA)', 1).sales,
+        ...parseSales(I(3), 'QZSELLA 12% (010126QZA)', 1).sales,
+        ...parseSales(I(4), 'QZSELLA 10% (010126QZA)', 1).sales,
+        // a part of the registry alone (no split), in the processor's list: rule 10 is about the ERP's falls only
+        ...parseSales(I(5), 'QZSELLA 12,5% (010126QZA)', 1).sales,
+        ...parseSales(I(8), 'QZSELLA 20% (010126QZA)', 1).sales,
+        ...parseSales(I(9), 'QZSELLA 25% (010126QZA)', 1).sales,
+      ],
+      unparsed: [],
+      contracts: [{ contract: '010126QZA', seller: 'QZSELLA', date: '2026-01-15' }],
+      processor: [
+        { isrc: I(3), artistId: 'a', scope: 'трек' },
+        { isrc: I(5), artistId: 'a', scope: 'трек' },
+        { isrc: I(7), artistId: 'b', scope: 'трек' },
+      ],
+      processorDate: '2026-12-01',
+      releaseMonth: new Map([[I(7), '2024-01-01']]),
+      publishingTerms: [],
+      songSplits: [],
+    });
+    const of = (n: number) => plan.items.filter((i) => i.isrc === I(n) && i.artistId === 'a');
+
+    it('answer 4: the registry bought ≥ the seller\'s share in the ERP split → the whole share', () => {
+      expect(of(1).map((i) => [i.cls, i.boughtPoints, i.boughtRead, i.wholeBy])).toEqual([['erp_partial', null, '15', 'registry_covers_share']]);
+    });
+
+    it('answer 3: the registry = the seller\'s zero-erp share (DJ Ikeraus 17.5 of 25 in the ERP) → the whole share', () => {
+      expect(of(2).map((i) => [i.boughtPoints, i.boughtRead, i.erpShareBefore, i.zeroShare, i.registryPct, i.wholeBy])).toEqual([[null, '17.5', '25', '17.5', '17.5', 'registry_covers_share']]);
+    });
+
+    it('answer 10: a part of an ERP fall on a pair the processor\'s list takes whole → the whole share', () => {
+      expect(of(3).map((i) => [i.boughtPoints, i.boughtRead, i.wholeBy])).toEqual([[null, '12', 'processor_takes_whole']]);
+      // the list names B on I(7), not the seller: A's part stays
+      expect(of(7).map((i) => [i.boughtPoints, i.wholeBy])).toEqual([['10', null]]);
+    });
+
+    it('a second step is compared with the share before the first fall: 30 → 20 → 10 with the registry 20 stays two parts', () => {
+      expect(of(8).map((i) => [i.cls, i.boughtPoints, i.erpShareBefore, i.erpShareFirst, i.wholeBy]).sort()).toEqual(
+        [
+          ['erp_partial', '10', '30', '30', null],
+          ['erp_second_step', '10', '20', '30', null],
+        ].sort(),
+      );
+    });
+
+    it('the registry covering only the split the overlay will not act on: whole (either split is enough), listed', () => {
+      expect(of(9).map((i) => [i.boughtPoints, i.wholeBy, i.activeShare, i.coversInactiveOnly])).toEqual([[null, 'registry_covers_share', '30', true]]);
+      // DJ Ikeraus' shape (covered by the zero-erp share the overlay acts on) is not listed
+      expect(plan.report.registry_covers_inactive_split?.map((r) => [r.isrc, r.registry_pct, r.active_share, r.on_zero_erp])).toEqual([[I(9), '25', '30', true]]);
+      expect(plan.summary.items).toMatchObject({ registry_covers_inactive_split: 1 });
+    });
+
+    it('a real part and a part of the registry alone stay; both are listed with the seller\'s share; the registry below the share is listed', () => {
+      expect(of(4).map((i) => [i.boughtPoints, i.wholeBy])).toEqual([['10', null]]);
+      expect(of(5).map((i) => [i.cls, i.boughtPoints, i.wholeBy])).toEqual([['registry_only', '12.5', null]]);
+      expect(plan.report.partial_items_left?.map((r) => [r.isrc, r.bought_points, r.seller_share_in_split, r.in_processor_list]).sort()).toEqual(
+        [
+          [I(4), '10', '30', false],
+          [I(5), '12.5', 'нет в сплите', true],
+          [I(7), '10', '40', false],
+          [I(8), '10', '30', false],
+          [I(8), '10', '30', false],
+        ].sort(),
+      );
+      expect(plan.report.partial_items_read?.map((r) => [r.isrc, r.whole_by]).sort()).toEqual(
+        [
+          [I(1), 'registry_covers_share'],
+          [I(2), 'registry_covers_share'],
+          [I(3), 'processor_takes_whole'],
+          [I(4), null],
+          [I(5), null],
+          [I(7), null],
+          [I(8), null],
+          [I(8), null],
+          [I(9), 'registry_covers_share'],
+        ].sort(),
+      );
+      expect(plan.report.registry_less_than_share?.map((r) => [r.isrc, r.registry_pct, r.result]).sort()).toEqual([
+        [I(3), '12', 'whole'],
+        [I(4), '10', 'part'],
+        [I(8), '20', 'part'],
+        [I(8), '20', 'part'],
+      ]);
+      expect(plan.summary.items).toMatchObject({
+        partial: 5,
+        made_whole: { registry_covers_share: { total: 3, by_pseudonym: { QZSELLA: 3 } }, processor_takes_whole: { total: 1, by_pseudonym: { QZSELLA: 1 } } },
+        partial_left_by_pseudonym: { QZSELLA: { isrcs: 5, bought_vs_share: { '10 of 30': 3, '12.5 of нет в сплите': 1, '10 of 40': 1 } } },
+      });
+    });
   });
 });

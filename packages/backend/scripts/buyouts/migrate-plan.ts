@@ -23,6 +23,23 @@
  * part) and for the report.
  * The legacy twin of a buyout document (19 «Legacy buyout #N») is one deal with the new document: the deal is on the new
  * one, the legacy one is named in the note. Everything left out is a class of the report.
+ *
+ * A part becomes the whole share (the owner's answers 3, 4 and 10 of 2026-12-03; `wholeBy`, the points read stay in
+ * `boughtRead`), in this order:
+ *  - `registry_covers_share`: the registry names the pair with a percent ≥ the seller's share in the split. The share
+ *    is compared in both splits a pair can be read by: the ERP version before the first fall of the pair
+ *    (`erpShareFirst`, for a pair of source 1; a second step is compared with it too, as the registry names the
+ *    pair's whole sale) and the zero-erp version in force at the month read from (`zeroShare`, when the ISRC is
+ *    in the download of `ZERO_SPLITS_FILE`, read without `ZERO_BUYOUTS_FILE`). Either is enough: after `--apply` the
+ *    overlay takes the points off the zero-erp share where zero-erp holds the ISRC and off the ERP share elsewhere,
+ *    and the owner's answers name both (answer 4: registry 25, ERP split 20; answer 3: DJ Ikeraus, registry 17.5 =
+ *    zero-erp 17.5 < ERP 25). A share of 0 (the seller not in that split) is not compared. A pair covered only in
+ *    the split the overlay will not act on after `--apply` is listed (`registry_covers_inactive_split`).
+ *  - `processor_takes_whole`: a part read from a fall of the ERP's versions (source 1) on a pair the processor's list
+ *    takes whole (answer 10: the parts of DJ ZENITE and Habazane are mismatches of the numbers, not real parts; the
+ *    eight DJ Ikeraus parts of answer 3 fall here too). A part of the registry alone (`registry_only`) is not touched by
+ *    this rule.
+ * Every part left is listed (`partial_items_left`, a question to the owner); a part stays possible in the model.
  */
 import { Decimal } from '../../src/shared/money';
 import { normalizeName } from '../../src/shared/identifiers';
@@ -117,6 +134,11 @@ export interface PlanInputs {
   releaseMonth: ReadonlyMap<string, string>;
   publishingTerms: PublishingTermIn[];
   songSplits: SongSplitIn[];
+  /**
+   * The versions of zero-erp (`origin = 'zero'`, `ZERO_SPLITS_FILE` read without `ZERO_BUYOUTS_FILE`) of the ISRCs in
+   * the download: the seller's share a part is compared with (the owner's answers 3 and 4). Absent = none.
+   */
+  zeroVersions?: VersionIn[];
 }
 
 export type ItemClass =
@@ -149,8 +171,27 @@ export interface PlanItem {
   sourceVersionId: string | null;
   /** The seller's share in the ERP version before the fall (what a part was measured against), else null. */
   erpShareBefore?: string | null;
+  /** The seller's share before the FIRST fall of the pair (source 1; a second step compares with it, not its own). */
+  erpShareFirst?: string | null;
+  /**
+   * The seller's share in the split the overlay acts on after `--apply`: the zero-erp share where zero-erp holds the
+   * ISRC, else the ERP share before the first fall; `нет в сплите` when the seller has no row there (or no split).
+   */
+  activeShare?: string;
+  /** Rule A held only by the split the overlay will not act on after `--apply` (listed for the owner). */
+  coversInactiveOnly?: boolean;
+  /** The seller's share in the zero-erp version in force at `readFrom` (null = the ISRC is not in the download). */
+  zeroShare?: string | null;
+  /** The percent the registry names for the pair (null = the registry does not name it). */
+  registryPct?: string | null;
+  /** The points read before a rule made the item whole (null = read whole). */
+  boughtRead?: string | null;
+  /** The rule that made a part the whole share (the owner's answers 3, 4, 10). */
+  wholeBy?: WholeRule | null;
   note: string;
 }
+
+export type WholeRule = 'registry_covers_share' | 'processor_takes_whole';
 
 export interface PlanDeal {
   /** `doc:<documentId>` or `waiting:<ownerId>`. */
@@ -430,6 +471,7 @@ export function buildPlan(inp: PlanInputs): Plan {
   // --- source 2: the registry
   for (const u of inp.unparsed ?? []) put('registry_unparsed', { isrc: u.isrc, text: u.text });
   const salePairs = new Set<string>();
+  const registryPct = new Map<string, Decimal>();
   const saleRows: ReportRow[] = [];
   for (const s of inp.sales) {
     const r = resolveNick(s.nick);
@@ -439,6 +481,7 @@ export function buildPlan(inp: PlanInputs): Plan {
     }
     const a = r.id;
     salePairs.add(`${s.isrc}|${a}`);
+    if (s.pct !== null) registryPct.set(`${s.isrc}|${a}`, (registryPct.get(`${s.isrc}|${a}`) ?? ZERO).add(D(s.pct)));
     const c = contractOfSeller.get(a);
     const doc = docOfContract(c, a);
     const fs = fallsByPair.get(`${s.isrc}|${a}`);
@@ -567,6 +610,50 @@ export function buildPlan(inp: PlanInputs): Plan {
     });
   }
 
+  // --- the parts that are the whole share (the owner's answers 3, 4, 10; the rules in the header)
+  const zeroByIsrc = new Map<string, VersionIn[]>();
+  for (const v of inp.zeroVersions ?? []) if (nonEmpty(v)) zeroByIsrc.set(v.isrc, [...(zeroByIsrc.get(v.isrc) ?? []), v]);
+  const zeroShareOf = (isrc: string, artist: string, at: string): Decimal | null => {
+    const vs = zeroByIsrc.get(isrc);
+    if (!vs) return null;
+    const m = monthOf(at);
+    const v = vs.find((x) => x.validFrom <= m && (x.validTo === null || x.validTo > m));
+    return v ? (sumOf(v).get(artist) ?? ZERO) : ZERO;
+  };
+  const processorPairs = new Set(inp.processor.map((p) => `${p.isrc}|${canon(p.artistId)}`));
+  const SOURCE_1: ItemClass[] = ['erp_full', 'erp_partial', 'erp_row_document', 'erp_second_step'];
+  const NOT_IN_SPLIT = 'нет в сплите';
+  for (const i of items) {
+    const key = `${i.isrc}|${i.artistId}`;
+    const zero = zeroShareOf(i.isrc, i.artistId, i.readFrom);
+    const pct = registryPct.get(key);
+    // the registry names the pair's whole sale: a second step is compared with the share before the first fall
+    const first = SOURCE_1.includes(i.cls) ? fallsByPair.get(key)?.[0]?.prevP : undefined;
+    const erpShare = first ?? (i.erpShareBefore ? D(i.erpShareBefore) : null);
+    i.erpShareFirst = erpShare ? erpShare.toFixed() : null;
+    i.zeroShare = zero === null ? null : zero.toFixed();
+    i.registryPct = pct ? pct.toFixed() : null;
+    i.boughtRead = i.boughtPoints;
+    i.wholeBy = null;
+    const onZero = zeroByIsrc.has(i.isrc);
+    const active = onZero ? zero : erpShare;
+    const inactive = onZero ? erpShare : zero;
+    i.activeShare = active && active.gt(0) ? active.toFixed() : NOT_IN_SPLIT;
+    i.coversInactiveOnly = false;
+    if (i.boughtPoints === null) continue;
+    const covers = (x: Decimal | null) => !!pct && x !== null && x.gt(0) && pct.gte(x);
+    if (covers(erpShare) || covers(zero)) {
+      i.wholeBy = 'registry_covers_share';
+      // the owner's «either split is enough» stays; listed when only the split the overlay will not act on is covered
+      i.coversInactiveOnly = !covers(active) && covers(inactive);
+    }
+    else if (SOURCE_1.includes(i.cls) && processorPairs.has(key)) i.wholeBy = 'processor_takes_whole';
+    if (i.wholeBy) {
+      i.boughtPoints = null;
+      i.note = [i.note, `вся доля (${i.wholeBy}): прочитано ${i.boughtRead ?? ''}`].filter(Boolean).join('; ');
+    }
+  }
+
   // --- deals
   const deals = new Map<string, PlanDeal>();
   const dealProblems = new Set<string>();
@@ -626,6 +713,38 @@ export function buildPlan(inp: PlanInputs): Plan {
     final.push(i);
   }
   for (const c of ITEM_CLASSES) report[`items_${c}`] = final.filter((i) => i.cls === c).map((i) => itemRow(i, nickOf));
+  // the parts: every one read, what a rule made of it; the parts left (a question to the owner); the registry below the share
+  const partRow = (i: PlanItem): ReportRow => ({
+    isrc: i.isrc,
+    pseudonym: nickOf(i.artistId),
+    artist_id: i.artistId,
+    class: i.cls,
+    bought_read: i.boughtRead ?? null,
+    bought_points: i.boughtPoints,
+    registry_pct: i.registryPct ?? null,
+    erp_share_before: i.erpShareBefore ?? null,
+    erp_share_first: i.erpShareFirst ?? null,
+    active_share: i.activeShare ?? null,
+    zero_share: i.zeroShare ?? null,
+    in_processor_list: processorPairs.has(`${i.isrc}|${i.artistId}`),
+    whole_by: i.wholeBy ?? null,
+    read_from: i.readFrom,
+  });
+  report.partial_items_read = final.filter((i) => i.boughtRead !== null && i.boughtRead !== undefined).map(partRow);
+  const left = final.filter((i) => i.boughtPoints !== null);
+  report.partial_items_left = left.map((i) => ({
+    ...partRow(i),
+    // the share the overlay takes the points off after --apply: zero-erp where it holds the ISRC, else the ERP's
+    seller_share_in_split: i.activeShare ?? NOT_IN_SPLIT,
+  }));
+  report.registry_covers_inactive_split = final.filter((i) => i.coversInactiveOnly).map((i) => ({ ...partRow(i), on_zero_erp: zeroByIsrc.has(i.isrc) }));
+  report.registry_less_than_share = final
+    .filter((i) => i.registryPct !== null && i.registryPct !== undefined)
+    .filter((i) => {
+      const shares = [i.erpShareFirst, i.zeroShare].filter((x): x is string => !!x && D(x).gt(0));
+      return shares.length > 0 && shares.every((x) => D(i.registryPct as string).lt(x));
+    })
+    .map((i) => ({ ...partRow(i), result: i.boughtPoints === null ? 'whole' : 'part' }));
 
   // --- report-only lists
   for (const doc of company)
@@ -715,6 +834,26 @@ export function buildPlan(inp: PlanInputs): Plan {
       by_class: Object.fromEntries(ITEM_CLASSES.map((c) => [c, final.filter((i) => i.cls === c).length])),
       whole: final.filter((i) => i.boughtPoints === null).length,
       partial: final.filter((i) => i.boughtPoints !== null).length,
+      made_whole: Object.fromEntries(
+        (['registry_covers_share', 'processor_takes_whole'] as WholeRule[]).map((r) => {
+          const hit = final.filter((i) => i.wholeBy === r);
+          const by: Record<string, number> = {};
+          for (const i of hit) by[nickOf(i.artistId)] = (by[nickOf(i.artistId)] ?? 0) + 1;
+          return [r, { total: hit.length, by_pseudonym: by }];
+        }),
+      ),
+      registry_covers_inactive_split: final.filter((i) => i.coversInactiveOnly).length,
+      partial_left_by_pseudonym: (() => {
+        const by: Record<string, { isrcs: number; bought_vs_share: Record<string, number> }> = {};
+        for (const i of final.filter((x) => x.boughtPoints !== null)) {
+          const n = nickOf(i.artistId);
+          const g = (by[n] ??= { isrcs: 0, bought_vs_share: {} });
+          g.isrcs++;
+          const k = `${i.boughtPoints ?? ''} of ${i.activeShare ?? NOT_IN_SPLIT}`;
+          g.bought_vs_share[k] = (g.bought_vs_share[k] ?? 0) + 1;
+        }
+        return by;
+      })(),
     },
     deals: {
       total: deals.size,
@@ -729,7 +868,7 @@ export function buildPlan(inp: PlanInputs): Plan {
 }
 
 function itemRow(i: PlanItem, nickOf: (id: string) => string): ReportRow {
-  return { isrc: i.isrc, pseudonym: nickOf(i.artistId), artist_id: i.artistId, deal: i.dealKey, bought_points: i.boughtPoints, buyout_date: i.buyoutDate, start_date: i.startDate, read_from: i.readFrom, class: i.cls, source_version: i.sourceVersionId, note: i.note };
+  return { isrc: i.isrc, pseudonym: nickOf(i.artistId), artist_id: i.artistId, deal: i.dealKey, bought_points: i.boughtPoints, bought_read: i.boughtRead ?? null, whole_by: i.wholeBy ?? null, buyout_date: i.buyoutDate, start_date: i.startDate, read_from: i.readFrom, class: i.cls, source_version: i.sourceVersionId, note: i.note };
 }
 
 /** The items of the plan as the overlay reads them (a dry run without the schema `buyouts`). */
