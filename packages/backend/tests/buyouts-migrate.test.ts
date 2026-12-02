@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { approvedAppendix, confirmedOwner, newFacade, type TestFacade } from './helpers/fixtures';
 import { testSources, testStack } from './helpers/test-sources';
 import { openFacade } from '../src/facade';
-import { applyPlan, assertBuyoutsSchema, buildPlan, parseSales, planActiveItems, WAITING_NOTE, type PlanInputs } from '../scripts/buyouts/migrate-plan';
+import { applyPlan, assertBuyoutsSchema, buildPlan, ITEM_CLASSES, parseSales, planActiveItems, WAITING_NOTE, type PlanInputs } from '../scripts/buyouts/migrate-plan';
+import { BUYOUT_FROM_START } from '../src/modules/buyouts';
 import { readStoreInputs } from '../scripts/buyouts/migrate-inputs';
 
 // D-323 (SPEC B6): the transfer of the buyouts into the registry — the classes of the plan, the deals of a legacy pair,
@@ -84,9 +85,9 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
     const items = plan.items.map((i) => [i.isrc, i.cls, i.boughtPoints, i.startDate, i.buyoutDate, i.dealKey]).sort();
     expect(items).toEqual(
       [
-        [I(1), 'erp_full', null, '2026-01-01', '2026-01-15', `doc:${w.N.id}`],
-        [I(2), 'erp_partial', '15', '2026-01-01', '2026-01-15', `doc:${w.N.id}`],
-        [I(3), 'registry_only', '25', '2026-03-10', '2026-03-10', `doc:${w.NC.id}`],
+        [I(1), 'erp_full', null, '1970-01-01', '2026-01-15', `doc:${w.N.id}`],
+        [I(2), 'erp_partial', '15', '1970-01-01', '2026-01-15', `doc:${w.N.id}`],
+        [I(3), 'registry_only', '25', '1970-01-01', '2026-03-10', `doc:${w.NC.id}`],
         [I(5), 'processor_from_start', null, '1970-01-01', '2026-12-01', `waiting:${w.owners.P}`],
       ].sort(),
     );
@@ -128,6 +129,12 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
       (await ff.modules.splits.listSplits({ isrc })).find((v) => v.validFrom <= date && (v.validTo === null || v.validTo > date))?.shares.map((s) => s.percent);
     expect(await shareOf(dry, I(5), '2025-06-01')).toEqual(['0']);
     expect(await shareOf(w.f, I(5), '2025-06-01')).toEqual(['30']);
+    // D-324: an item of the ERP versions acts from the start too — the whole share of I1 and the part of I2 (15 of 20)
+    // are off the seller before the month of the buyout version (2026-01), the split in the database unchanged
+    expect(await shareOf(dry, I(1), '2025-06-01')).toEqual(['0', '25']);
+    expect(await shareOf(w.f, I(1), '2025-06-01')).toEqual(['25', '25']);
+    expect(await shareOf(dry, I(2), '2025-06-01')).toEqual(['5']);
+    expect(await shareOf(w.f, I(2), '2025-06-01')).toEqual(['20']);
     expect(await w.f.modules.buyouts.listDeals()).toEqual([]);
 
     const first = await applyPlan(stack.db, w.f.modules.buyouts, plan, 'tester');
@@ -190,5 +197,79 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
     expect(await shareOn(withDoc)).toEqual(['30']);
     await w.f.modules.owners.approveDocument(unapproved.id, 'manager');
     expect(await shareOn(withDoc)).toEqual(['0']);
+  });
+
+  it('every item of every class starts at 1970-01-01; the buyout date stays the month read from or the contract (D-324)', () => {
+    // pure inputs: A sells by N (contract 010126QZA, 2026-01-15), C by NC (010326QZC, 2026-03-10), P only in the list
+    const art = (id: string, pseudonym: string, ownerId: string) => [id, { id, pseudonym, ownerId }] as const;
+    const v = (id: string, isrc: string, validFrom: string, validTo: string | null, documentId: string, shares: [string, string, string?][]) => ({
+      id,
+      isrc,
+      validFrom,
+      validTo,
+      documentId,
+      origin: 'erp',
+      shares: shares.map(([artistId, percent, doc]) => ({ artistId, percent, documentId: doc ?? null, isMc: false })),
+    });
+    const docOf = (id: string, kind: string, title: string) => ({ id, kind, title, ownerId: null, labelId: 'lbl', migration: false });
+    const plan = buildPlan({
+      versions: [
+        // erp_full: A 25 → 0 in N's version of 2026-01
+        v('v1a', I(1), '2025-01-01', '2026-01-01', 'app', [['a', '25'], ['b', '25']]),
+        v('v1b', I(1), '2026-01-01', null, 'N', [['a', '0'], ['b', '25']]),
+        // erp_partial 20 → 10 (2026-01), then erp_second_step 10 → 0 (2026-04)
+        v('v2a', I(2), '2025-01-01', '2026-01-01', 'app', [['a', '20']]),
+        v('v2b', I(2), '2026-01-01', '2026-04-01', 'N', [['a', '10']]),
+        v('v2c', I(2), '2026-04-01', null, 'N', [['a', '0']]),
+        // erp_row_document: the fall in an appendix version whose row of A carries N (2026-02)
+        v('v3a', I(3), '2025-01-01', '2026-02-01', 'app', [['a', '25'], ['b', '25']]),
+        v('v3b', I(3), '2026-02-01', null, 'app', [['a', '0', 'N'], ['b', '25']]),
+        // registry_zero_from_start: C's row is 0 from the first version on
+        v('v4a', I(4), '2025-01-01', null, 'app', [['c', '0'], ['b', '25']]),
+        // processor_from_start: P has 30, only in the list
+        v('v6a', I(6), '2025-01-01', null, 'app', [['p', '30']]),
+      ],
+      documents: [docOf('N', 'buyout', 'Выкуп 010126QZA (QZSELLA)'), docOf('NC', 'buyout', 'Выкуп 010326QZC (QZSELLC)'), docOf('app', 'appendix', 'Приложение')],
+      operations: [],
+      artists: new Map([art('a', 'QZSELLA', 'oa'), art('b', 'QZCOB', 'ob'), art('c', 'QZSELLC', 'oc'), art('p', 'QZPROCP', 'op')]),
+      sales: [
+        ...parseSales(I(4), 'QZSELLC 25% (010326QZC)', 1).sales,
+        // registry_only: no split at all
+        ...parseSales(I(5), 'QZSELLC 25% (010326QZC)', 1).sales,
+      ],
+      unparsed: [],
+      contracts: [
+        { contract: '010126QZA', seller: 'QZSELLA', date: '2026-01-15' },
+        { contract: '010326QZC', seller: 'QZSELLC', date: '2026-03-10' },
+      ],
+      processor: [{ isrc: I(6), artistId: 'p', scope: 'весь каталог' }],
+      processorDate: '2026-12-01',
+      releaseMonth: new Map(),
+      publishingTerms: [],
+      songSplits: [],
+    });
+    const rows = plan.items.map((i) => [i.cls, i.isrc, i.boughtPoints, i.startDate, i.buyoutDate, i.readFrom]).sort();
+    expect(rows).toEqual(
+      [
+        ['erp_full', I(1), null, '1970-01-01', '2026-01-15', '2026-01-01'],
+        ['erp_partial', I(2), '10', '1970-01-01', '2026-01-15', '2026-01-01'],
+        ['erp_second_step', I(2), null, '1970-01-01', '2026-04-01', '2026-04-01'],
+        // the contract is earlier than the month of the version: the buyout date is the month of the version
+        ['erp_row_document', I(3), null, '1970-01-01', '2026-02-01', '2026-02-01'],
+        ['registry_zero_from_start', I(4), null, '1970-01-01', '2026-03-10', '2025-01-01'],
+        ['registry_only', I(5), '25', '1970-01-01', '2026-03-10', '2026-03-10'],
+        ['processor_from_start', I(6), null, '1970-01-01', '2026-12-01', '1970-01-01'],
+      ].sort(),
+    );
+    expect(new Set(plan.items.map((i) => i.cls))).toEqual(new Set(ITEM_CLASSES));
+    // what the overlay and `--apply` read: the start of every item is 1970-01-01, the buyout date is the plan's
+    expect(planActiveItems(plan).every((i) => i.startDate === BUYOUT_FROM_START)).toBe(true);
+    expect(planActiveItems(plan).map((i) => i.buyoutDate).sort()).toEqual(plan.items.map((i) => i.buyoutDate).sort());
+    // every version with N is still the source of an item or continues one (the month read from, not 1970)
+    expect(plan.report.coverage_versions?.map((r) => [r.version, r.status]).sort()).toEqual([
+      ['v1b', 'item_source'],
+      ['v2b', 'item_source'],
+      ['v2c', 'item_source'],
+    ]);
   });
 });

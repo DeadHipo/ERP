@@ -15,6 +15,12 @@
  *  3. the processor's list: a pair in neither (1) nor (2) becomes «the whole share, from the start» in a deal without
  *     a document of the seller's owner (`processor_from_start`), except a track released in or after the seller's
  *     earliest buyout month (plan §9.3: report only).
+ * Every item of every source acts from the start (D-324, the owner's answer to question 1): `start_date` =
+ * `BUYOUT_FROM_START` (1970-01-01), the seller's share bought is off every month, as D-320 does. `buyout_date` stays
+ * the month of the version (the contract date of the registry when not earlier) or, for the processor's list, the
+ * month of the file. The month the buyout was read from stays in `readFrom` for the rules that are about that month
+ * (the earliest buyout month of a seller of plan §9.3, the coverage of a continuing version, the zero-erp base of a
+ * part) and for the report.
  * The legacy twin of a buyout document (19 «Legacy buyout #N») is one deal with the new document: the deal is on the new
  * one, the legacy one is named in the note. Everything left out is a class of the report.
  */
@@ -130,7 +136,14 @@ export interface PlanItem {
   artistId: string;
   boughtPoints: string | null;
   buyoutDate: string;
+  /** Always `BUYOUT_FROM_START` (D-324). */
   startDate: string;
+  /**
+   * The month the buyout was read from (D-324): the `valid_from` of the version of the fall (source 1), the first zero
+   * version or the contract date (source 2), 1970-01-01 for the processor's list (source 3). Not written; the rules of
+   * that month and the report read it.
+   */
+  readFrom: string;
   cls: ItemClass;
   /** The version the fall was read from (source 1, and the first zero version of a registry pair), else null. */
   sourceVersionId: string | null;
@@ -405,7 +418,8 @@ export function buildPlan(inp: PlanInputs): Plan {
         boughtPoints: f.newP.isZero() ? null : f.prevP.sub(f.newP).toFixed(),
         erpShareBefore: f.prevP.toFixed(),
         buyoutDate,
-        startDate: f.start,
+        startDate: BUYOUT_FROM_START,
+        readFrom: f.start,
         cls,
         sourceVersionId: f.versionId,
         note: notes.join('; '),
@@ -472,7 +486,8 @@ export function buildPlan(inp: PlanInputs): Plan {
           artistId: a,
           boughtPoints: null,
           buyoutDate: c.date >= from.validFrom ? c.date : from.validFrom,
-          startDate: from.validFrom,
+          startDate: BUYOUT_FROM_START,
+          readFrom: from.validFrom,
           cls: 'registry_zero_from_start',
           sourceVersionId: from.id,
           note: `строка продавца 0 с ${from.validFrom}`,
@@ -489,7 +504,8 @@ export function buildPlan(inp: PlanInputs): Plan {
         artistId: a,
         boughtPoints: D(s.pct).gte(100) ? null : D(s.pct).toFixed(),
         buyoutDate: c.date,
-        startDate: c.date,
+        startDate: BUYOUT_FROM_START,
+        readFrom: c.date,
         cls: 'registry_only',
         sourceVersionId: null,
         note: `реестр: ${status}`,
@@ -505,7 +521,7 @@ export function buildPlan(inp: PlanInputs): Plan {
   const earliest = new Map<string, string>();
   for (const i of items) {
     if (i.cls === 'registry_zero_from_start' || i.cls === 'registry_only') continue;
-    if (!earliest.has(i.artistId) || i.startDate < (earliest.get(i.artistId) as string)) earliest.set(i.artistId, i.startDate);
+    if (!earliest.has(i.artistId) || i.readFrom < (earliest.get(i.artistId) as string)) earliest.set(i.artistId, i.readFrom);
   }
   for (const [a, c] of contractOfSeller) if (!earliest.has(a)) earliest.set(a, monthOf(c.date));
   const seenRp = new Set<string>();
@@ -518,7 +534,7 @@ export function buildPlan(inp: PlanInputs): Plan {
     const base = { isrc: p.isrc, pseudonym: nickOf(a), artist_id: a, scope: p.scope };
     if (itemPairs.has(key)) {
       const its = items.filter((i) => i.isrc === p.isrc && i.artistId === a);
-      put('processor_in_erp_or_registry', { ...base, classes: its.map((i) => i.cls).join(','), start: its[0]?.startDate ?? null, bought: its.map((i) => i.boughtPoints ?? 'whole').join(',') });
+      put('processor_in_erp_or_registry', { ...base, classes: its.map((i) => i.cls).join(','), start: its[0]?.readFrom ?? null, bought: its.map((i) => i.boughtPoints ?? 'whole').join(',') });
       continue;
     }
     if (salePairs.has(key)) {
@@ -544,6 +560,7 @@ export function buildPlan(inp: PlanInputs): Plan {
       boughtPoints: null,
       buyoutDate: inp.processorDate,
       startDate: BUYOUT_FROM_START,
+      readFrom: BUYOUT_FROM_START,
       cls: 'processor_from_start',
       sourceVersionId: null,
       note: `список обработчика (${p.scope})${release ? '' : '; дата релиза неизвестна'}`,
@@ -649,7 +666,7 @@ export function buildPlan(inp: PlanInputs): Plan {
       const cont = (itemsByIsrc.get(v.isrc) ?? []).some((i) => {
         const deal = deals.get(i.dealKey);
         if (!deal?.documentId || deal.documentId !== main) return false;
-        if (v.validFrom < monthOf(i.startDate)) return false;
+        if (v.validFrom < monthOf(i.readFrom)) return false;
         return (sumOf(v).get(i.artistId) ?? ZERO).lte(remainingOf(i));
       });
       status = cont ? 'item_continuation' : 'uncovered';
@@ -712,7 +729,7 @@ export function buildPlan(inp: PlanInputs): Plan {
 }
 
 function itemRow(i: PlanItem, nickOf: (id: string) => string): ReportRow {
-  return { isrc: i.isrc, pseudonym: nickOf(i.artistId), artist_id: i.artistId, deal: i.dealKey, bought_points: i.boughtPoints, buyout_date: i.buyoutDate, start_date: i.startDate, class: i.cls, source_version: i.sourceVersionId, note: i.note };
+  return { isrc: i.isrc, pseudonym: nickOf(i.artistId), artist_id: i.artistId, deal: i.dealKey, bought_points: i.boughtPoints, buyout_date: i.buyoutDate, start_date: i.startDate, read_from: i.readFrom, class: i.cls, source_version: i.sourceVersionId, note: i.note };
 }
 
 /** The items of the plan as the overlay reads them (a dry run without the schema `buyouts`). */

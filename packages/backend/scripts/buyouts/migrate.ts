@@ -10,7 +10,8 @@
  * Dry run by default: nothing is written to the store. The report goes to `data/mvp-load/buyouts/<date>/` (a csv per
  * class + `summary.json`), with the money compared: `calculate()` with the items of the transfer laid over the splits
  * in memory and WITHOUT `ZERO_BUYOUTS_FILE`, against the current one (with `ZERO_BUYOUTS_FILE`): Σ per pseudonym and
- * month, the largest differences. The items are handed to the overlay as data (`modules.buyoutItems`), so the dry run
+ * month, the largest differences. Every item starts at 1970-01-01 (D-324); the per class money is split at the month the
+ * buyout was read from (`readFrom`). The items are handed to the overlay as data (`modules.buyoutItems`), so the dry run
  * needs no schema `buyouts` in the store. `--apply` writes the deals and items (schema `buyouts` only,
  * `source = 'migration'`, one transaction, idempotent by the key of an item) and refuses a store without the schema.
  * `ZERO_SPLITS_FILE` / `ZERO_BUYOUTS_FILE` are read from the environment (`.env`); a relative path is of the repo root.
@@ -191,9 +192,10 @@ async function compareMoney(plan: Plan) {
     };
   });
   writeCsv('money_by_month', months);
-  // per pseudonym × ISRC, and per item class split at the month of the item's start (before it / from it on)
+  // per pseudonym × ISRC, and per item class split at the month the buyout was read from (D-324: every item starts in
+  // 1970, so the split shows what the months before the buyout month give and what the later ones give)
   const itemOf = new Map<string, Plan['items'][number]>();
-  for (const i of plan.items) if (!itemOf.has(`${i.artistId}|${i.isrc}`) || i.startDate < (itemOf.get(`${i.artistId}|${i.isrc}`) as Plan['items'][number]).startDate) itemOf.set(`${i.artistId}|${i.isrc}`, i);
+  for (const i of plan.items) if (!itemOf.has(`${i.artistId}|${i.isrc}`) || i.readFrom < (itemOf.get(`${i.artistId}|${i.isrc}`) as Plan['items'][number]).readFrom) itemOf.set(`${i.artistId}|${i.isrc}`, i);
   const pairDiff = new Map<string, Decimal>();
   const byClass = new Map<string, { beforeStart: Decimal; fromStart: Decimal; pairs: Set<string> }>();
   for (const k of new Set([...cur.byArtistIsrc.keys(), ...nw.byArtistIsrc.keys()])) {
@@ -204,7 +206,7 @@ async function compareMoney(plan: Plan) {
     const it = itemOf.get(`${id}|${isrc}`);
     const cls = it?.cls ?? '(no item of this pseudonym on the ISRC)';
     const c = byClass.get(cls) ?? { beforeStart: ZERO, fromStart: ZERO, pairs: new Set<string>() };
-    if (it && month < it.startDate.slice(0, 7)) c.beforeStart = c.beforeStart.add(d);
+    if (it && month < it.readFrom.slice(0, 7)) c.beforeStart = c.beforeStart.add(d);
     else c.fromStart = c.fromStart.add(d);
     c.pairs.add(`${id}|${isrc}`);
     byClass.set(cls, c);
@@ -217,9 +219,9 @@ async function compareMoney(plan: Plan) {
     .sort((x, y) => y.diff.abs().cmp(x.diff.abs()));
   writeCsv(
     'money_by_pseudonym_isrc',
-    pairs.map((r) => ({ ...r, diff: r.diff.toFixed(2), item_class: itemOf.get(`${r.artist_id}|${r.isrc}`)?.cls ?? '', item_start: itemOf.get(`${r.artist_id}|${r.isrc}`)?.startDate ?? '' })),
+    pairs.map((r) => ({ ...r, diff: r.diff.toFixed(2), item_class: itemOf.get(`${r.artist_id}|${r.isrc}`)?.cls ?? '', item_start: itemOf.get(`${r.artist_id}|${r.isrc}`)?.startDate ?? '', item_read_from: itemOf.get(`${r.artist_id}|${r.isrc}`)?.readFrom ?? '' })),
   );
-  const classes = [...byClass].map(([cls, v]) => ({ class: cls, pairs: v.pairs.size, before_start: v.beforeStart.toFixed(2), from_start: v.fromStart.toFixed(2) }));
+  const classes = [...byClass].map(([cls, v]) => ({ class: cls, pairs: v.pairs.size, before_buyout_month: v.beforeStart.toFixed(2), from_buyout_month: v.fromStart.toFixed(2) }));
   writeCsv('money_by_item_class', classes);
   // a part bought on an ISRC whose versions are the ERP's own: those versions hold the share after the fall already
   const partial = plan.items.filter((i) => i.boughtPoints !== null);
@@ -227,14 +229,15 @@ async function compareMoney(plan: Plan) {
   const listed = partialIsrcs.length > 0 ? await nwFacade.modules.splitsRaw.listSplits({ isrcs: partialIsrcs }) : [];
   const ownIsrcs = new Set(listed.filter((v) => v.origin !== 'zero').map((v) => v.isrc));
   const onOwn = partial.filter((i) => ownIsrcs.has(i.isrc));
-  writeCsv('partial_items_on_erp_versions', onOwn.map((i) => ({ isrc: i.isrc, artist_id: i.artistId, bought_points: i.boughtPoints, start_date: i.startDate, class: i.cls })));
+  writeCsv('partial_items_on_erp_versions', onOwn.map((i) => ({ isrc: i.isrc, artist_id: i.artistId, bought_points: i.boughtPoints, start_date: i.startDate, read_from: i.readFrom, class: i.cls })));
   const oursDiff = [...new Set([...cur.label.keys(), ...nw.label.keys()])].reduce((s, m) => s.add((nw.label.get(m)?.ours ?? ZERO).sub(cur.label.get(m)?.ours ?? ZERO)), ZERO);
-  // a part was measured against the ERP share before the fall, but the overlay takes it off the zero-erp share
+  // a part was measured against the ERP share before the fall (at the month it was read from), but the overlay takes it
+  // off the zero-erp share
   const index = await nwFacade.modules.owners.artistIndex();
   const canon = (id: string) => index.get(id)?.id ?? id;
   const baseDiffers = partial.flatMap((i) => {
     if (i.erpShareBefore === null || i.erpShareBefore === undefined) return [];
-    const start = `${i.startDate.slice(0, 7)}-01`;
+    const start = `${i.readFrom.slice(0, 7)}-01`;
     const v = listed.find((x) => x.isrc === i.isrc && x.origin === 'zero' && x.validFrom <= start && (x.validTo === null || x.validTo > start));
     if (!v) return [];
     const zeroShare = v.shares.filter((x) => canon(x.artistId) === i.artistId).reduce((t, x) => t.add(new Decimal(x.percent)), ZERO);
@@ -245,6 +248,7 @@ async function compareMoney(plan: Plan) {
       pseudonym: nick(i.artistId),
       artist_id: i.artistId,
       start_date: i.startDate,
+      read_from: i.readFrom,
       bought_points: i.boughtPoints,
       erp_share_before: i.erpShareBefore,
       zero_share_at_start: zeroShare.toFixed(),
