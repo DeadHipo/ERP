@@ -36,7 +36,6 @@ CREATE TABLE IF NOT EXISTS buyouts.deals (
   owner_id      text NOT NULL,           -- owners.owners, сторона договора
   label_id      text,                    -- лейбл-покупатель (из документа)
   document_id   text,                    -- owners.documents вида buyout; NULL = «ждёт договора»
-  legacy_document_id text,               -- второй документ той же сделки (двойник старой ERP)
   note          text,
   created_at    timestamptz NOT NULL DEFAULT now(),
   created_by    text NOT NULL,
@@ -44,7 +43,6 @@ CREATE TABLE IF NOT EXISTS buyouts.deals (
   CHECK ((cancelled_at IS NULL) = (cancelled_by IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS deals_document ON buyouts.deals (org_id, document_id) WHERE document_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS deals_legacy_document ON buyouts.deals (org_id, legacy_document_id) WHERE legacy_document_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS buyouts.items (
   org_id         text NOT NULL,
@@ -53,28 +51,26 @@ CREATE TABLE IF NOT EXISTS buyouts.items (
   isrc           text NOT NULL CHECK (isrc ~ '^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$'),
   artist_id      text NOT NULL,          -- owners.artists, псевдоним продавца
   bought_points  numeric(9,6) CHECK (bought_points IS NULL OR (bought_points > 0 AND bought_points <= 100)),  -- NULL = вся доля
-  from_month     date NOT NULL CHECK (extract(day FROM from_month) = 1),
-  from_start     boolean NOT NULL DEFAULT false,
-  released_from  date CHECK (released_from IS NULL OR (extract(day FROM released_from) = 1 AND released_from > from_month)),
-  release_reason text,
+  buyout_date    date NOT NULL,          -- дата выкупа (любой день)
+  start_date     date NOT NULL,          -- с какой даты действует; по умолчанию = buyout_date, галочка «с самого начала» = 1970-01-01
   source         text NOT NULL CHECK (source IN ('manual','migration')),
   created_at     timestamptz NOT NULL DEFAULT now(),
   created_by     text NOT NULL,
   cancelled_at   timestamptz, cancelled_by text, cancel_reason text,
-  CHECK ((released_from IS NULL) = (release_reason IS NULL))
+  CHECK (start_date <= buyout_date)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS items_key ON buyouts.items (org_id, isrc, artist_id, from_month) WHERE cancelled_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS items_key ON buyouts.items (org_id, isrc, artist_id, buyout_date) WHERE cancelled_at IS NULL;
 CREATE INDEX IF NOT EXISTS items_deal ON buyouts.items (org_id, deal_id);
 CREATE INDEX IF NOT EXISTS items_isrc ON buyouts.items (org_id, isrc) WHERE cancelled_at IS NULL;
 ```
 
-`FOREIGN KEY` только внутри схемы (D-121). Ни поля `area`, ни `song_id`: паблишинг позже отдельной миграцией. «Весь каталог» не вид позиции (план §9.3): всегда пара ISRC × псевдоним.
+Даты в базе как введены; деньги берут месяц `start_date` целиком (первое число месяца, как M52: выкуп 15.03 действует на отчёт марта). Конца у позиции нет: ошибочную позицию отменяют (`cancelled_at`), это пересчитывает и прошлое. `FOREIGN KEY` только внутри схемы (D-121). Ни поля `area`, ни `song_id`: паблишинг позже отдельной миграцией. «Весь каталог» не вид позиции (план §9.3): всегда пара ISRC × псевдоним.
 
-Модуль `src/modules/buyouts/{schema,repository,service,index}.ts` + `CLAUDE.md` (Drizzle `pgSchema('buyouts')`). Сервис: `createDeal`, `updateDeal` (документы, примечание), `cancelDeal`, `addItems`, `releaseItem`, `cancelItem`, `listDeals(filter)`, `getDeal`, `activeItems()` (все неотменённые позиции неотменённых сделок, с полями сделки, нужными наложению). Отмена сделки отменяет её позиции.
+Модуль `src/modules/buyouts/{schema,repository,service,index}.ts` + `CLAUDE.md` (Drizzle `pgSchema('buyouts')`). Сервис: `createDeal`, `updateDeal` (документы, примечание), `cancelDeal`, `addItems`, `cancelItem`, `listDeals(filter)`, `getDeal`, `activeItems()` (все неотменённые позиции неотменённых сделок, с полями сделки, нужными наложению). Отмена сделки отменяет её позиции.
 
 Инфраструктура (иначе тесты упадут): `src/shared/org-scope.ts` хелперы в репозитории; `tests/org-scope.test.ts` (`MODULES`, счётчик таблиц); `src/shared/private-stores.ts` `MODULE_SCHEMAS`; `src/facade/modules.ts` `openModules`; `scripts/zero-sandbox/transfer.ts` списки `NO_HOME` / `OUTSIDE_CORE`.
 
-Тесты модуля: CRUD, уникальность ключа, отмена, `released_from > from_month`, изоляция организаций.
+Тесты модуля: CRUD, уникальность ключа, отмена, `start_date <= buyout_date`, изоляция организаций.
 
 ### B2. Наложение при чтении сплитов
 
@@ -86,10 +82,10 @@ CREATE INDEX IF NOT EXISTS items_isrc ON buyouts.items (org_id, isrc) WHERE canc
 
 **Какие позиции действуют.** Неотменённая позиция неотменённой сделки, у которой `document_id IS NULL` («ждёт договора», план в17, умолчание) или документ утверждён (`owners.getDocument` → `approvedAt`). Сделка с неутверждённым документом не действует. Продавец — `artist_id` через `owners.artistIndex()`: в версии наложение ищет все id, которые разрешаются в тот же живой id (D-095).
 
-**Правило на версию `[a, b)` ISRC с позициями** (позиции сортированы по `from_month`):
-- граница позиции `g` = `'0001-01-01'` при `from_start`, иначе `from_month`; конец `e` = `released_from` или ∞;
-- версия режется на кусках по всем `g` и `e`, попавшим строго внутрь `(a, b)`; первый кусок сохраняет id версии, остальные получают синтетический id `<id>~<YYYY-MM>` (детерминированный); `getSplit` / `sharesOf` понимают синтетические id;
-- в каждом куске, для каждой позиции, чей интервал `[g, e)` покрывает кусок: сумма долей продавца по всем его id → вся доля (`bought_points IS NULL`): каждая строка продавца получает `percent = '0'`; часть: суммарная доля уменьшается на `bought_points` (не ниже 0), уменьшение снимается со строк продавца по порядку id; несколько позиций одного продавца складываются (второй транш);
+**Правило на версию `[a, b)` ISRC с позициями** (позиции сортированы по `start_date`):
+- граница позиции `g` = первое число месяца `start_date` (1970-01-01 = с самого начала); действует до конца (∞);
+- версия режется на кусках по всем `g`, попавшим строго внутрь `(a, b)`; первый кусок сохраняет id версии, остальные получают синтетический id `<id>~<YYYY-MM>` (детерминированный); `getSplit` / `sharesOf` понимают синтетические id;
+- в каждом куске, для каждой позиции, у которой `g` не позже начала куска: сумма долей продавца по всем его id → вся доля (`bought_points IS NULL`): каждая строка продавца получает `percent = '0'`; часть: суммарная доля уменьшается на `bought_points` (не ниже 0), уменьшение снимается со строк продавца по порядку id; несколько позиций одного продавца складываются (второй транш);
 - строка остаётся в версии с `0` (как прежние версии выкупа ERP), документ и `isMc` строки не меняются; документ версии не меняется;
 - освободившаяся доля никуда не пишется: остаток сплита — доля лейбла (так уже работает слой split);
 - если продавца в куске нет — ничего (позиция для экрана: `seller_not_in_split`).
@@ -104,15 +100,15 @@ CREATE INDEX IF NOT EXISTS items_isrc ON buyouts.items (org_id, isrc) WHERE canc
 
 `tests/buyouts-overlay.test.ts` (чистая функция) и `tests/buyouts-money.test.ts` (через фасад, `newFacade()`):
 1. А 25 / Б 25 / лейбл 50, выкуп А целиком с 2026-03: до марта А получает, с марта А 0, Б 25, лейбл 75; в базе сплит прежний.
-2. `from_start`: А 0 во всех месяцах; уже выплаченное А даёт отрицательную позицию (D-181), ошибки нет.
+2. «С самого начала» (`start_date = 1970-01-01`): А 0 во всех месяцах; уже выплаченное А даёт отрицательную позицию (D-181), ошибки нет.
 3. Частичный: А 25, выкуплено 12 → 13; поздняя версия А 30 → 18; позиция без продавца в версии — ничего.
-4. Версия, начавшаяся до `from_month` и идущая дальше, режется; синтетический id читается `getSplit`; запись по нему — `409`.
+4. Версия, начавшаяся до месяца `start_date` и идущая дальше, режется; синтетический id читается `getSplit`; запись по нему — `409`.
 5. MC и Б не меняются; участие `artist_share` из доли А получает 0 (поведение текущих слоёв, зафиксировать тестом, не чинить).
 6. Слияние: строка со слитым id продавца тоже выкуплена.
-7. `released_from`: с этого месяца А снова получает свою долю.
+7. `start_date` 15.03, `buyout_date` 20.04: А 0 с отчёта марта; отмена позиции возвращает А долю во всех месяцах.
 8. Документ не утверждён → не действует; `document_id IS NULL` → действует.
 9. Без позиций `calculate()` побайтно прежний (`tests/catalog.test.ts` как образец); `tests/layers/exactness.test.ts`, `golden.test.ts` без изменений.
-10. **Равенство с D-320:** мир с `ZERO_SPLITS_FILE` и `ZERO_BUYOUTS_FILE` против мира с тем же файлом сплитов, без файла выкупов, и позиций реестра «вся доля, `from_start`» на те же пары → `calculate()` равен по деньгам (B / C / наше по единице и балансы владельцев); строки с `0` вместо выброшенных допустимы, суммы — нет.
+10. **Равенство с D-320:** мир с `ZERO_SPLITS_FILE` и `ZERO_BUYOUTS_FILE` против мира с тем же файлом сплитов, без файла выкупов, и позиций реестра «вся доля, с самого начала» на те же пары → `calculate()` равен по деньгам (B / C / наше по единице и балансы владельцев); строки с `0` вместо выброшенных допустимы, суммы — нет.
 11. Форма редактирования (`splitsRaw`) видит подписанные доли; `changeSplit` после выкупа пишет подписанные доли, не нули.
 
 ### B4. API
@@ -127,20 +123,19 @@ CREATE INDEX IF NOT EXISTS items_isrc ON buyouts.items (org_id, isrc) WHERE canc
 | `PATCH /buyouts/:id` (документы, примечание) | `approve`, splits, org |
 | `POST /buyouts/:id/items` (список пар) | `approve`, splits, org |
 | `POST /buyouts/:id/cancel`, `POST /buyouts/items/:id/cancel` (причина обязательна) | `approve`, splits, org |
-| `POST /buyouts/items/:id/release` (месяц, причина, документ) | `approve`, splits, org |
 
-Проверки фасада при создании позиции: ISRC есть хотя бы в одной версии сплита (иначе предупреждение `no_split`, не отказ); псевдоним принадлежит `owner_id` сделки (псевдоним без владельца — `422 artist_without_owner`); документ — вида `buyout` и того же владельца (или без владельца); месяц — первое число (фасад округляет, M52); активное участие `artist_share`, финансируемое из доли продавца, на этом ISRC после `g` → `422 buyout_funds_participation` (план в6).
+Проверки фасада при создании позиции: ISRC есть хотя бы в одной версии сплита (иначе предупреждение `no_split`, не отказ); псевдоним принадлежит `owner_id` сделки (псевдоним без владельца — `422 artist_without_owner`); документ — вида `buyout` и того же владельца (или без владельца); `start_date <= buyout_date`; галочка «с самого начала» на экране ставит `start_date = 1970-01-01`; активное участие `artist_share`, финансируемое из доли продавца, на этом ISRC после `g` → `422 buyout_funds_participation` (план в6).
 
-Состояние позиции для экрана (вычисляется): `active` / `waiting_document` (сделка без документа — действует, но помечена) / `inactive_document` (документ не утверждён) / `seller_not_in_split` / `no_split` / `released` / `cancelled`.
+Состояние позиции для экрана (вычисляется): `active` / `waiting_document` (сделка без документа — действует, но помечена) / `inactive_document` (документ не утверждён) / `seller_not_in_split` / `no_split` / `cancelled`.
 
-Чтение сплитов (`splitsOf`, `listSplits`, каталог сплитов): к строке добавляется `buyout?: { dealId, itemId, from, fromStart, boughtPoints, signedPercent, state }` и `percent` = действующая доля; без цены и документа. Только для ISRC, уже прошедших фильтр зрителя (`mayTouch` / `scopeOf(viewer)`).
+Чтение сплитов (`splitsOf`, `listSplits`, каталог сплитов): к строке добавляется `buyout?: { dealId, itemId, buyoutDate, startDate, boughtPoints, signedPercent, state }` и `percent` = действующая доля; без цены и документа. Только для ISRC, уже прошедших фильтр зрителя (`mayTouch` / `scopeOf(viewer)`).
 
 `POST /splits/buyout` и `S.buyoutBody` **убрать** (выкуп только через реестр): `operations.ts`, `routes/splits.ts`, `manager-answers.ts`, `api-contract.test.ts`, `api-schemas.ts`; фронт — B5. `facade.buyout` остаётся внутренним (его зовут тесты и `scripts/e2e/scenarios/queue-documents.ts`).
 
 ### B5. Экран
 
-- Страница «Выкупы» (`/buyouts`): список сделок (владелец, документ или «ждёт договора», число позиций, состояние, цена); фильтры. Карточка сделки: позиции (ISRC, трек, псевдоним, доля по сплиту, выкуплено, с месяца, «с начала», состояние), добавить позиции списком, отменить, снять защиту (`release`).
-- Экран сплитов и вкладка правил трека: строка продавца показывает действующую долю, подписанную долю и метку «выкуплено с ММ.ГГГГ» (ссылка на сделку); у трека значок «выкуплен» (хотя бы одна действующая позиция).
+- Страница «Выкупы» (`/buyouts`): список сделок (владелец, документ или «ждёт договора», число позиций, состояние, цена); фильтры. Карточка сделки: позиции (ISRC, трек, псевдоним, доля по сплиту, выкуплено, дата выкупа, действует с, состояние), добавить позиции списком (дата выкупа; «действует с» = она же, галочка «с самого начала»), отменить.
+- Экран сплитов и вкладка правил трека: строка продавца показывает действующую долю, подписанную долю и метку «выкуплено с ДД.ММ.ГГГГ» (ссылка на сделку); у трека значок «выкуплен» (хотя бы одна действующая позиция).
 - Кнопка «Выкуп» на вкладке правил трека открывает создание сделки с этим ISRC или добавление в существующую (вместо старого диалога `SplitDialogs.tsx`).
 - `routes/paths.ts`, `api/client.ts`, `api/coverage.ts`, `i18n/ru/*`, пункт меню. e2e: новый спек (создать сделку, добавить позицию, метка на экране сплитов, отмена); `28-rules.spec.ts` переписать под новую кнопку.
 
@@ -149,11 +144,11 @@ CREATE INDEX IF NOT EXISTS items_isrc ON buyouts.items (org_id, isrc) WHERE canc
 `scripts/buyouts/migrate.ts <registry.xlsx> <rp_buyouts.csv> [--apply] [--org <id>]`, пробный прогон по умолчанию, идемпотентен (ключ позиции), пишет только в схему `buyouts`, `source = 'migration'`. Отчёт в `data/mvp-load/buyouts/<дата>/` (не в git): csv по классам + `summary.json`.
 
 Источники (план §4 и §9.4):
-1. выкупы в версиях ERP: падение доли псевдонима в версии с документом вида `buyout` относительно предыдущей непустой версии ISRC (на 2026-12-01: 1 035 пар, 982 полных, 53 частичных) + три доп. случая плана §4.1 (а–в); `from_month` = месяц версии, `bought_points` = разница (NULL, если стало 0), `from_start = false`;
+1. выкупы в версиях ERP: падение доли псевдонима в версии с документом вида `buyout` относительно предыдущей непустой версии ISRC (на 2026-12-01: 1 035 пар, 982 полных, 53 частичных) + три доп. случая плана §4.1 (а–в); `buyout_date` = `start_date` = `valid_from` версии, `bought_points` = разница (NULL, если стало 0); дата договора из реестра, если есть, — в `buyout_date`;
 2. реестр «Выкупленные записи — сплиты после выкупа.xlsx» (1 032 ISRC, 20 договоров): сверка с (1); расхождения доли — в отчёт;
-3. список обработчика `data/zero-sync/2026-12-02/buyouts/buyouts.csv` (1 665 пар): пары, которых нет в (1) и (2), — позиции «вся доля, `from_start`» в сделке продавца без документа («ждёт договора»); **кроме** пар, где трек вышел в месяц самого раннего выкупа продавца или позже (план §9.3: кандидаты ошибки «весь каталог»), — только в отчёт.
+3. список обработчика `data/zero-sync/2026-12-02/buyouts/buyouts.csv` (1 665 пар): пары, которых нет в (1) и (2), — позиции «вся доля, с самого начала» (`start_date = 1970-01-01`, `buyout_date` из списка или месяц файла) в сделке продавца без документа («ждёт договора»); **кроме** пар, где трек вышел в месяц самого раннего выкупа продавца или позже (план §9.3: кандидаты ошибки «весь каталог»), — только в отчёт.
 
-Сделки: по документу `buyout`; 19 пар legacy / новый — одна сделка, legacy в `legacy_document_id` (умолчание в4); `owner_id` — из документа или из псевдонимов позиций (один владелец, иначе в отчёт). «Уступка на компанию» A1–A5, 6 условий 0 % паблишинга, 54 пустые версии песен — только в отчёт. Проверки в отчёте: каждая операция `buyout` принадлежит сделке; каждая из 2 140 версий с документом `buyout` — источник позиции или в списке исключений.
+Сделки: по документу `buyout`; 19 пар legacy / новый — одна сделка на новом документе; legacy-документ и его операция `buyout` — в `note` и в отчёт (поля под него нет); `owner_id` — из документа или из псевдонимов позиций (один владелец, иначе в отчёт). «Уступка на компанию» A1–A5, 6 условий 0 % паблишинга, 54 пустые версии песен — только в отчёт. Проверки в отчёте: каждая операция `buyout` принадлежит сделке или legacy-документу из списка; каждая из 2 140 версий с документом `buyout` — источник позиции или в списке исключений.
 
 **Сравнение денег** (в отчёт): пробный прогон в транзакции с откатом (как `scripts/pubv2/load-song-splits.ts`) — `calculate()` с позициями переноса против текущего (с `ZERO_BUYOUTS_FILE` из `.env`): Σ по псевдонимам и месяцам, топ расхождений. `--apply` агент не запускает.
 
