@@ -105,7 +105,10 @@ export function createFacadeContext(
   m: {
     db: Db;
     owners: OwnersService;
+    /** The splits with the buyout overlay (D-321): the money, the reports, the read screens. */
     splits: SplitsService;
+    /** The signed splits (no buyout overlay, D-321): every write of splits and participations, the edit forms. */
+    splitsRaw: SplitsService;
     labels: LabelsService;
     sources: SourcesService;
     settlements: SettlementsService;
@@ -114,7 +117,7 @@ export function createFacadeContext(
     ads: AdsService;
   },
 ) {
-  const { db, owners, splits, labels, sources, settlements, publishing, audit, ads } = m;
+  const { db, owners, splits, splitsRaw, labels, sources, settlements, publishing, audit, ads } = m;
   const payments = config.paymentService ?? stubPaymentService;
   const modules = { db, owners, splits, labels, sources, publishing, ads };
 
@@ -419,6 +422,7 @@ export function createFacadeContext(
     db,
     owners,
     splits,
+    splitsRaw,
     labels,
     sources,
     settlements,

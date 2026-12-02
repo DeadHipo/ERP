@@ -51,7 +51,8 @@ const ISRC_RE = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
 const stack = await connectOrg({ dataDir: dataDir, org: ORG });
 const { db } = stack;
 const f = openFacade({ db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
-const { owners, splits, links } = f.modules;
+// D-321: the signed shares (no buyout overlay): the import writes split versions from them
+const { owners, splitsRaw: splits, links } = f.modules;
 // D-234: publishing terms are the terms of v2 (`links.publishing_terms`)
 const publishing = {
   setTerms: (t: { ownerId: string; percent: string; validFrom: string; documentId?: string | null }) =>

@@ -92,7 +92,8 @@ try {
   const index = await f.modules.owners.artistIndex();
   const artists = [...index].filter(([id, a]) => a.id === id).map(([, a]) => ({ id: a.id, pseudonym: a.pseudonym }));
   const isrcs = [...new Set(rows.map((r) => r.isrc))];
-  const splits = await f.modules.splits.index({ isrcs });
+  // D-321: who is signed on the ISRC (no buyout overlay); the map is written from it
+  const splits = await f.modules.splitsRaw.index({ isrcs });
   const today = `${todayIso().slice(0, 7)}-01`;
   const erpOnIsrc = new Map<string, Set<string>>();
   for (const isrc of isrcs) {

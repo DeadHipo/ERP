@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { testStack } from './helpers/test-sources';
 
 const SRC = join(process.cwd(), 'src');
-const MODULES = ['owners', 'splits', 'labels', 'sources', 'settlements', 'pubv2', 'links', 'audit', 'ads']; // D-234: − publishing
+const MODULES = ['owners', 'splits', 'labels', 'sources', 'settlements', 'pubv2', 'links', 'audit', 'ads', 'buyouts']; // D-321: + buyouts; D-234: − publishing
 
 function filesOf(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -111,6 +111,21 @@ describe('module boundaries (README 4)', () => {
     ];
     for (const file of calc)
       expect(readFileSync(file, 'utf8'), file).not.toMatch(/sublabelTerms|sublabel_terms|listSublabels|labels\.sublabels|sublabel-report|from '\.\/sublabels'/);
+  });
+
+  it('D-321 (explicit exception): the buyout registry is an input of the money only through the overlay of the splits', () => {
+    // the registry is read by the overlay of the splits module (facade/buyouts-overlay.ts) and opened in modules.ts;
+    // calculation.ts, the layers and the balance read the splits as before and never the registry itself
+    const readers = filesOf(join(SRC, 'facade'))
+      .filter((f) => /from '[^']*modules\/buyouts'/.test(readFileSync(f, 'utf8')))
+      .map((f) => f.slice(join(SRC, 'facade').length + 1))
+      .sort();
+    expect(readers).toEqual(['buyouts-overlay.ts', 'modules.ts']);
+    const calc = [
+      ...filesOf(join(SRC, 'facade', 'layers')),
+      ...['calculation.ts', 'balance.ts', 'scope.ts', 'owner-scope.ts', 'label-scope.ts', 'ads.ts'].map((f) => join(SRC, 'facade', f)),
+    ];
+    for (const file of calc) expect(readFileSync(file, 'utf8'), file).not.toMatch(/modules\/buyouts|buyouts-overlay|activeItems|buyoutsWrap/);
   });
 
   it('the onboarding checklist never calculates (D-172): no import of the calculation, no calculate(), no units read', () => {

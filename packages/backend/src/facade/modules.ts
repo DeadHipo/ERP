@@ -9,12 +9,20 @@ import { openPubV2Module } from '../modules/pubv2';
 import { openLinksModule } from '../modules/links';
 import { openAuditModule } from '../modules/audit';
 import { openAdsModule } from '../modules/ads';
+import { openBuyoutsModule } from '../modules/buyouts';
+import type { SplitsRepository } from '../modules/splits';
 import { zeroSplitsWrap } from './zero-splits-source';
+import { buyoutsWrap } from './buyouts-overlay';
 
 /**
- * The 8 PostgreSQL modules opened under one organization (D-170): every statement of every repository is filtered by
+ * The 9 PostgreSQL modules opened under one organization (D-170): every statement of every repository is filtered by
  * `org` (`shared/org-scope.ts`), so a facade over them never sees a row of another organization. The sources module
  * is opened by the caller (`sourcesFor` in `connect-sources.ts`) under the same organization.
+ *
+ * The splits module is opened twice (D-321): `splits` reads through the chain repository → `zeroSplitsWrap` (when
+ * configured, D-303 / D-320) → `buyoutsWrap` (the registry of buyouts laid over the versions: the money, the reports,
+ * the read screens); `splitsRaw` is the same chain without `buyoutsWrap` (the signed shares: every write of the facade
+ * and the reads that feed an edit form).
  */
 export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string; zeroSplitsFile?: string; zeroBuyoutsFile?: string }) {
   const owners = openOwnersModule(db, org).service;
@@ -27,11 +35,17 @@ export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string
   // D-320 (development): the buyout list over the splits of zero-erp
   const buyoutsRaw = opts.zeroBuyoutsFile ?? process.env.ZERO_BUYOUTS_FILE;
   const buyoutsFile = zeroFile && buyoutsRaw ? repoPath(buyoutsRaw) : undefined;
-  const splits = openSplitsModule(db, org, zeroFile ? zeroSplitsWrap(zeroFile, org.id, { links, owners }, buyoutsFile) : undefined).service;
+  const zero = zeroFile ? zeroSplitsWrap(zeroFile, org.id, { links, owners }, buyoutsFile) : undefined;
+  const buyouts = openBuyoutsModule(db, org).service;
+  const overlay = buyoutsWrap(db, { buyouts, owners });
+  const splitsRaw = openSplitsModule(db, org, zero).service;
+  const splits = openSplitsModule(db, org, (base: SplitsRepository) => overlay(zero ? zero(base) : base)).service;
   const labels = openLabelsModule(db, org).service;
   return {
     owners,
     splits,
+    splitsRaw,
+    buyouts,
     labels,
     settlements: openSettlementsModule(db, org).service,
     pubv2: openPubV2Module(db, org, join(opts.publishingDir, 'v2')).service,

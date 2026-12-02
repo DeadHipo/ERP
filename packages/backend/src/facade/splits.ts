@@ -5,6 +5,7 @@ import type { ParticipationInput } from '../modules/splits';
 import type { FacadeContext } from './context';
 import type { ShareSpec, SplitWriteOpts } from './context';
 import { ALL_VIEWER, assertViewerHolds, assertViewerLabel, type Viewer } from './viewer';
+import { refuseSyntheticWrite } from './buyouts-overlay';
 
 /** Entry rule (M52): a rule date is the first day of its month, the whole month goes to the new holder. */
 const floorToMonth = (d: string) => monthStart(monthOf(assertDate(d)));
@@ -27,7 +28,9 @@ function floorEnd(validFrom: string, validTo: string | null | undefined): string
 }
 
 export function splitsApi(ctx: FacadeContext) {
-  const { db, owners, splits, labels, checkSplitDocument, resolveShares, scopeOf, assertOwnLabel } = ctx;
+  // D-321: `splitsRaw` = the signed shares (every write and the reads a write decides on); `splits` = with the buyout
+  // overlay (the read screens). A piece of a version cut by a buyout (`<id>~<YYYY-MM>`) is never written: 409.
+  const { db, owners, splits, splitsRaw, labels, checkSplitDocument, resolveShares, scopeOf, assertOwnLabel } = ctx;
 
   /**
    * The rule of a viewer of some labels for a row write (D-171): every ISRC in the files of its labels or in no book
@@ -59,13 +62,13 @@ export function splitsApi(ctx: FacadeContext) {
         const validTo = floorEnd(validFrom, input.validTo);
         await checkSplitDocument(input.documentId);
         const build = await resolveShares(input.shares, opts);
-        await splits.checkCreate({
+        await splitsRaw.checkCreate({
           isrc: input.isrc,
           validFrom,
           validTo,
           percents: input.shares.map((s) => s.percent),
         });
-        return splits.createSplit({ ...input, validFrom, validTo, shares: await build() });
+        return splitsRaw.createSplit({ ...input, validFrom, validTo, shares: await build() });
       });
     },
     async changeSplit(input: {
@@ -84,18 +87,19 @@ export function splitsApi(ctx: FacadeContext) {
         const from = floorToMonth(input.from);
         await checkSplitDocument(input.documentId);
         const build = await resolveShares(input.shares, opts);
-        splits.checkChange({
+        splitsRaw.checkChange({
           isrc: input.isrc,
           from,
           percents: input.shares.map((s) => s.percent),
         });
-        return splits.changeSplit({ ...input, from, shares: await build() });
+        return splitsRaw.changeSplit({ ...input, from, shares: await build() });
       });
     },
     async confirmSplit(splitId: string, documentId: string, viewer: Viewer = ALL_VIEWER) {
-      if (viewer.kind !== 'all') await checkRowWrite(viewer, [(await splits.getSplit(splitId)).isrc], [documentId]);
+      refuseSyntheticWrite(splitId);
+      if (viewer.kind !== 'all') await checkRowWrite(viewer, [(await splitsRaw.getSplit(splitId)).isrc], [documentId]);
       await checkSplitDocument(documentId);
-      return splits.confirmSplit(splitId, documentId);
+      return splitsRaw.confirmSplit(splitId, documentId);
     },
     /**
      * «Accept as an assumption» (D-172): ONE document of kind `assumption` under the own label (no file, never approved:
@@ -116,16 +120,17 @@ export function splitsApi(ctx: FacadeContext) {
       assertViewerHolds(viewer, labelId);
       const isrcs = input.isrcs ? [...new Set(input.isrcs.map(assertIsrc))] : undefined;
       const splitIds = [...new Set(input.splitIds ?? [])];
+      for (const id of splitIds) refuseSyntheticWrite(id);
       if (viewer.kind !== 'all') {
         // the ISRC rule of a viewer of some labels (D-171), read before the transaction
-        const groupIsrcs = isrcs ?? (await Promise.all(splitIds.map(async (id) => (await splits.getSplit(id)).isrc)));
+        const groupIsrcs = isrcs ?? (await Promise.all(splitIds.map(async (id) => (await splitsRaw.getSplit(id)).isrc)));
         await checkRowWrite(viewer, groupIsrcs, []);
       }
       return db.transaction(async () => {
         await assertOwnLabel(labelId);
         const group = isrcs
-          ? await splits.listSplits({ isrcs })
-          : await Promise.all(splitIds.map((id) => splits.getSplit(id)));
+          ? await splitsRaw.listSplits({ isrcs })
+          : await Promise.all(splitIds.map((id) => splitsRaw.getSplit(id)));
         const assigned: string[] = [];
         const skipped: { splitId: string; code: 'has_document' | 'empty_period' }[] = [];
         for (const s of group) {
@@ -142,7 +147,7 @@ export function splitsApi(ctx: FacadeContext) {
           labelId,
           requiresApproval: true,
         });
-        for (const id of assigned) await splits.confirmSplit(id, doc.id);
+        for (const id of assigned) await splitsRaw.confirmSplit(id, doc.id);
         return { documentId: doc.id, assigned, skipped };
       });
     },
@@ -157,7 +162,7 @@ export function splitsApi(ctx: FacadeContext) {
         const idx = await owners.artistIndex();
         const seller = idx.get(input.sellerArtistId)?.id ?? input.sellerArtistId;
         const sellerArtistIds = [...idx].filter(([, v]) => v.id === seller).map(([k]) => k);
-        return splits.buyout({ ...input, effectiveFrom: floorToMonth(input.effectiveFrom), sellerArtistIds });
+        return splitsRaw.buyout({ ...input, effectiveFrom: floorToMonth(input.effectiveFrom), sellerArtistIds });
       });
     },
     /** Creates a participation; its start and end are floored to the month start (M52, D-130). */
@@ -171,7 +176,7 @@ export function splitsApi(ctx: FacadeContext) {
         const canon = (id: string) => idx.get(id)?.id ?? id;
         await owners.getArtist(input.artistId);
         if (input.fromArtistId) await owners.getArtist(input.fromArtistId);
-        return splits.createParticipation({
+        return splitsRaw.createParticipation({
           ...input,
           artistId: canon(input.artistId),
           fromArtistId: input.fromArtistId ? canon(input.fromArtistId) : null,
@@ -182,10 +187,10 @@ export function splitsApi(ctx: FacadeContext) {
     },
     /** Ends a participation; the end date is floored to the month start (D-130). */
     async closeParticipation(id: string, validTo: string, viewer: Viewer = ALL_VIEWER) {
-      if (viewer.kind !== 'all') await checkRowWrite(viewer, [(await splits.getParticipation(id)).isrc], []);
+      if (viewer.kind !== 'all') await checkRowWrite(viewer, [(await splitsRaw.getParticipation(id)).isrc], []);
       return db.transaction(async () => {
-        const p = await splits.getParticipation(id);
-        return splits.closeParticipation(id, floorEnd(p.validFrom, validTo) ?? validTo);
+        const p = await splitsRaw.getParticipation(id);
+        return splitsRaw.closeParticipation(id, floorEnd(p.validFrom, validTo) ?? validTo);
       });
     },
     /**

@@ -22,7 +22,7 @@ const U2 = '1000000000002'; // the release of I(3): label B
 const PASSWORD = 'tracks-query-password';
 const TOKEN = randomBytes(32).toString('hex');
 const SECRET = randomBytes(32).toString('hex');
-const MODULE_SCHEMAS = ['owners', 'splits', 'labels', 'settlements', 'pubv2', 'links', 'audit', 'ads'];
+const MODULE_SCHEMAS = ['owners', 'splits', 'labels', 'settlements', 'pubv2', 'links', 'audit', 'ads', 'buyouts'];
 
 type Directory = {
   tracks: Record<string, { isrc: string; catalogTitle: string | null; reportTitle: string | null; meta: { title: string | null } | null; catalogLabel: unknown; upcs: string[] | null; artists: string[] | null }>;

@@ -439,7 +439,7 @@ export async function evaluate(rt: Runtime, opts: EvaluateOptions): Promise<Outc
   // `gateOf` is the function of the facade context; of the context it reads only the default threshold.
   const { gateOf } = createFacadeContext(
     { db: m.db, orgId: '', dataDir: '', sources: m.sources, payoutThresholdCents: opts.thresholdCents },
-    { db: m.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, settlements: settlements as SettlementsService, publishing: m.publishing, audit: {} as AuditService, ads: m.ads },
+    { db: m.db, owners: m.owners, splits: m.splits, splitsRaw: m.splits, labels: m.labels, sources: m.sources, settlements: settlements as SettlementsService, publishing: m.publishing, audit: {} as AuditService, ads: m.ads },
   );
   // context.ts:138–142: the documents of the operations are documents of the calculation
   const docIds = (await settlements.allOperations()).flatMap((o) => [o.documentId, o.paymentProofId].filter((x): x is string => !!x));

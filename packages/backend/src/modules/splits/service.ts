@@ -545,29 +545,34 @@ export function createSplitsService(db: Db, org: OrgScope, wrap?: (base: SplitsR
       return service.getSplit(splitId);
     },
 
+    /** One consistent read (a snapshot): the version and its shares (a wrapped read may answer both, D-321). */
     async getSplit(id: string): Promise<SplitView> {
-      const s = await repo.getSplit(id);
-      if (!s) throw new NotFoundError('Split', id);
-      return view(s, await repo.sharesOf([id]));
+      return db.snapshot(async () => {
+        const s = await repo.getSplit(id);
+        if (!s) throw new NotFoundError('Split', id);
+        return view(s, await repo.sharesOf([id]));
+      });
     },
 
+    /** One consistent read (a snapshot): the versions and their shares (a wrapped read may answer both, D-321). */
     async listSplits(filter: { isrc?: string; isrcs?: string[]; artistId?: string } = {}): Promise<SplitView[]> {
-      let rows: SplitRow[];
-      let shares: ShareRow[];
-      if (filter.isrc) {
-        rows = await repo.splitsOfIsrc(assertIsrc(filter.isrc));
-        shares = await repo.sharesOf(rows.map((r) => r.id));
-      } else if (filter.isrcs) {
-        rows = await repo.allSplits(filter.isrcs);
-        shares = await repo.sharesOf(rows.map((r) => r.id));
-      } else if (filter.artistId) {
-        const ids = new Set(await repo.splitIdsOfArtist(filter.artistId));
-        rows = (await repo.allSplits()).filter((s) => ids.has(s.id));
-        shares = await repo.sharesOf(rows.map((r) => r.id));
-      } else {
+      const [rows, shares] = await db.snapshot(async (): Promise<[SplitRow[], ShareRow[]]> => {
+        if (filter.isrc) {
+          const r = await repo.splitsOfIsrc(assertIsrc(filter.isrc));
+          return [r, await repo.sharesOf(r.map((x) => x.id))];
+        }
+        if (filter.isrcs) {
+          const r = await repo.allSplits(filter.isrcs);
+          return [r, await repo.sharesOf(r.map((x) => x.id))];
+        }
+        if (filter.artistId) {
+          const ids = new Set(await repo.splitIdsOfArtist(filter.artistId));
+          const r = (await repo.allSplits()).filter((s) => ids.has(s.id));
+          return [r, await repo.sharesOf(r.map((x) => x.id))];
+        }
         // every split: one read of all shares instead of a list of ids (13 000+ splits)
-        [rows, shares] = await db.snapshot(() => Promise.all([repo.allSplits(), repo.allShares()]));
-      }
+        return Promise.all([repo.allSplits(), repo.allShares()]);
+      });
       const bySplit = new Map<string, ShareRow[]>();
       for (const sh of shares) bySplit.set(sh.splitId, [...(bySplit.get(sh.splitId) ?? []), sh]);
       return rows.map((r) => view(r, bySplit.get(r.id) ?? []));

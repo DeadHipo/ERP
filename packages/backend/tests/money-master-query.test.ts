@@ -22,7 +22,7 @@ const U1 = '1000000000001'; // the release of I(1), I(2), I(3): lines of both la
 const PASSWORD = 'money-master-password';
 const TOKEN = randomBytes(32).toString('hex');
 const SECRET = randomBytes(32).toString('hex');
-const MODULE_SCHEMAS = ['owners', 'splits', 'labels', 'settlements', 'pubv2', 'links', 'audit', 'ads'];
+const MODULE_SCHEMAS = ['owners', 'splits', 'labels', 'settlements', 'pubv2', 'links', 'audit', 'ads', 'buyouts'];
 
 type Body = { scope: { kind: 'release'; upc: string } | { kind: 'isrcs'; isrcs?: string[] }; grain: 'isrc' | 'month' | 'isrc,month'; period?: { from?: string; to?: string } };
 type Answer = { rows: { isrc?: string; month?: string; sums: { net: string; B: string; C: string; ours: string; cByReason: Record<string, string> }; months?: { from: string; to: string; count: number } }[]; totals: { net: string }; calculatedAt: string };

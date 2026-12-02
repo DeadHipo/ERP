@@ -23,7 +23,7 @@ import { TMP } from './helpers/tmp-root';
 // other's rows. Synthetic data only.
 
 const SRC = join(process.cwd(), 'src');
-const MODULES = ['owners', 'splits', 'labels', 'settlements', 'pubv2', 'links', 'audit', 'ads']; // D-234: − publishing (its tables stay until stage 2)
+const MODULES = ['owners', 'splits', 'labels', 'settlements', 'pubv2', 'links', 'audit', 'ads', 'buyouts']; // D-321: + buyouts; D-234: − publishing (its tables stay until stage 2)
 const REPOSITORIES = [
   ...MODULES.map((m) => join(SRC, 'modules', m, 'repository.ts')),
   join(SRC, 'modules', 'sources', 'registry.ts'),
@@ -56,7 +56,7 @@ describe('organization scope: static checks (D-170)', () => {
         [MODULES],
       )
     ).rows;
-    expect(tables.length).toBe(44); // D-302: + links.zero_participant (0044); D-287: + links.song_splits, links.song_split_rows (0042); D-279: + links.song_owner (0041); D-265: + owners.release_meta, owners.release_platforms (0040); D-238: + owners.track_meta, owners.track_platforms (0039); D-235: the schema `publishing` dropped (0038); D-234: − the five tables of `publishing` from the walked schemas; D-233: − owners.artist_tracks (0037); D-232: − labels.label_rules (0036); D-225: − settlements.opening_balances (0034); D-198: + settlements.cuts (0031); D-217: + labels.sublabels, links.sublabel_terms (0033)
+    expect(tables.length).toBe(46); // D-321: + buyouts.deals, buyouts.items (0046); D-302: + links.zero_participant (0044); D-287: + links.song_splits, links.song_split_rows (0042); D-279: + links.song_owner (0041); D-265: + owners.release_meta, owners.release_platforms (0040); D-238: + owners.track_meta, owners.track_platforms (0039); D-235: the schema `publishing` dropped (0038); D-234: − the five tables of `publishing` from the walked schemas; D-233: − owners.artist_tracks (0037); D-232: − labels.label_rules (0036); D-225: − settlements.opening_balances (0034); D-198: + settlements.cuts (0031); D-217: + labels.sublabels, links.sublabel_terms (0033)
     // + owners.track_labels, owners.releases (0018, D-172), settlements.opening_balances (0020, D-174), settlements.payees / holds / payout_answers (0021, D-176)
     for (const r of tables) expect(r.nullable, `${r.t}.org_id`).toBe('NO');
 

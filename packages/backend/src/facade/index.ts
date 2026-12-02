@@ -61,6 +61,9 @@ export function openFacade(config: FacadeConfig) {
   });
   const owners: OwnersService = opened.owners;
   const splits: SplitsService = opened.splits;
+  // D-321: the signed shares (no buyout overlay) for the writes of the facade and the edit forms
+  const splitsRaw: SplitsService = opened.splitsRaw;
+  const buyouts = opened.buyouts;
   const labels: LabelsService = opened.labels;
   const sources: SourcesService = config.sources;
   const settlements: SettlementsService = opened.settlements;
@@ -74,6 +77,7 @@ export function openFacade(config: FacadeConfig) {
     db,
     owners,
     splits,
+    splitsRaw,
     labels,
     sources,
     settlements,
@@ -89,7 +93,7 @@ export function openFacade(config: FacadeConfig) {
     db,
     /** The organization every module of this facade is opened under (D-170). */
     orgId: config.orgId,
-    modules: { owners, splits, labels, sources, settlements, publishing, pubv2, links, audit, ads },
+    modules: { owners, splits, splitsRaw, buyouts, labels, sources, settlements, publishing, pubv2, links, audit, ads },
 
     ...splitsPart,
     ...aggregatesApi(ctx, splitsPart),

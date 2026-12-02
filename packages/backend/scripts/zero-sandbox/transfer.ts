@@ -69,6 +69,9 @@ const NO_HOME = [
   { table: 'links.song_splits', key: 'id', ref: 'I-049' },
   { table: 'links.song_split_rows', key: `split_id || ':' || artist_id`, ref: 'I-049' },
   { table: 'links.publishing_terms', key: 'id', ref: 'I-048' },
+  // D-321: the registry of master buyouts (laid over the splits when read)
+  { table: 'buyouts.deals', key: 'id', ref: 'D-321' },
+  { table: 'buyouts.items', key: 'id', ref: 'D-321' },
 ] as const;
 
 /** Tables outside the core (the map marks them «не нужно»): one summary loss line per table, with the row count. */

@@ -80,7 +80,7 @@ try {
     for (let i = runs.length - 1; i >= 0 && names(runs[i] as { ids: Set<string> }); i--) since = (runs[i] as { from: string }).from;
     return since;
   };
-  const all = await f.modules.splits.listParticipations();
+  const all = await f.modules.splitsRaw.listParticipations();
   const plan = all
     .filter((p) => p.validFrom <= month && (!p.validTo || p.validTo > month))
     .map((p) => ({ p, since: sinceOf(p.isrc, res(p.artistId)) }))
@@ -108,7 +108,7 @@ try {
     writeFileSync(backup, JSON.stringify({ at: new Date().toISOString(), reason: 'D-319', rows: plan.map((x) => ({ action: x.action, since: x.since, row: x.p })) }, null, 1));
     console.log(`the rows as they were → ${backup}`);
     for (const { p, since } of close) await f.closeParticipation(p.id, since);
-    const n = await f.modules.splits.deleteParticipations(del.map((x) => x.p.id));
+    const n = await f.modules.splitsRaw.deleteParticipations(del.map((x) => x.p.id));
     console.log(`closed ${close.length}, deleted ${n}`);
   }
 } finally {

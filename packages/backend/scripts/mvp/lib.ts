@@ -234,7 +234,8 @@ export class Ctx {
     return this.f.modules.owners;
   }
   get splits() {
-    return this.f.modules.splits;
+    // D-321: the loader reads and writes the signed shares (no buyout overlay)
+    return this.f.modules.splitsRaw;
   }
   get labels() {
     return this.f.modules.labels;

@@ -24,6 +24,13 @@ export interface Db {
   snapshot<T>(fn: () => Promise<T>): Promise<T>;
   /** True inside transaction() or snapshot(). */
   inTransaction(): boolean;
+  /**
+   * The identity of the read-only snapshot the caller runs in, or undefined (outside one, or inside a write
+   * transaction, where a snapshot joins the write). Nothing the snapshot reads can change while it lives, so a reader
+   * may keep what it read under this key (a WeakMap): the buyout overlay of the splits reads the registry once per
+   * snapshot (D-321).
+   */
+  readSnapshotKey(): object | undefined;
 }
 
 /** Key of pg_advisory_xact_lock that serializes all writes of the modules ('erp-writes'). */
@@ -90,6 +97,10 @@ export function createDb(pool: pg.Pool): Db {
     transaction: (fn) => run('write', fn),
     snapshot: (fn) => run('read', fn),
     inTransaction: () => als.getStore() !== undefined,
+    readSnapshotKey: () => {
+      const s = als.getStore();
+      return s && s.mode === 'read' ? s : undefined;
+    },
   };
 }
 
