@@ -9,7 +9,7 @@ import { openPubV2Module } from '../modules/pubv2';
 import { openLinksModule } from '../modules/links';
 import { openAuditModule } from '../modules/audit';
 import { openAdsModule } from '../modules/ads';
-import { openBuyoutsModule } from '../modules/buyouts';
+import { openBuyoutsModule, type ActiveBuyoutItem } from '../modules/buyouts';
 import type { SplitsRepository } from '../modules/splits';
 import { zeroSplitsWrap } from './zero-splits-source';
 import { buyoutsWrap } from './buyouts-overlay';
@@ -23,8 +23,19 @@ import { buyoutsWrap } from './buyouts-overlay';
  * configured, D-303 / D-320) → `buyoutsWrap` (the registry of buyouts laid over the versions: the money, the reports,
  * the read screens); `splitsRaw` is the same chain without `buyoutsWrap` (the signed shares: every write of the facade
  * and the reads that feed an edit form).
+ *
+ * `buyoutItems` (D-323, the dry run of the transfer): the items the overlay lays over the splits come from this
+ * function instead of the module's `activeItems()` (in memory, no row in the schema `buyouts`, which may even be
+ * missing). Absent = the module, as always.
  */
-export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string; zeroSplitsFile?: string; zeroBuyoutsFile?: string }) {
+export interface ModuleOptions {
+  publishingDir: string;
+  zeroSplitsFile?: string;
+  zeroBuyoutsFile?: string;
+  buyoutItems?: () => Promise<ActiveBuyoutItem[]>;
+}
+
+export function openModules(db: Db, org: OrgScope, opts: ModuleOptions) {
   const owners = openOwnersModule(db, org).service;
   const links = openLinksModule(db, org).service;
   // D-303 (development): the splits of the ISRCs of a zero-erp download are read from it
@@ -37,7 +48,7 @@ export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string
   const buyoutsFile = zeroFile && buyoutsRaw ? repoPath(buyoutsRaw) : undefined;
   const zero = zeroFile ? zeroSplitsWrap(zeroFile, org.id, { links, owners }, buyoutsFile) : undefined;
   const buyouts = openBuyoutsModule(db, org).service;
-  const overlay = buyoutsWrap(db, { buyouts, owners });
+  const overlay = buyoutsWrap(db, { buyouts: opts.buyoutItems ? { activeItems: opts.buyoutItems } : buyouts, owners });
   const splitsRaw = openSplitsModule(db, org, zero).service;
   const splits = openSplitsModule(db, org, (base: SplitsRepository) => overlay(zero ? zero(base) : base)).service;
   const labels = openLabelsModule(db, org).service;

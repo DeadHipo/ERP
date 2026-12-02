@@ -25,6 +25,7 @@ import { Decimal, floorToCents } from '../shared/money';
 export type PayoutArea = 'master' | 'publishing' | 'all';
 import { stubPaymentService, type PaymentService } from './payment-service';
 import type { Db } from '../shared/pg-db';
+import type { ModuleOptions } from './modules';
 import { timed, timedSync } from '../shared/timing';
 
 export interface FacadeConfig {
@@ -42,6 +43,11 @@ export interface FacadeConfig {
   /** Payout threshold: not part of the calculation, below it the payout button is unavailable. */
   payoutThresholdCents: number;
   paymentService?: PaymentService;
+  /**
+   * What `openModules` takes besides the publishing directory (D-303, D-320, D-323): the zero-erp files instead of the
+   * environment (`''` = none) and the buyout items of a dry run. Absent = the environment and the module, as always.
+   */
+  modules?: Omit<ModuleOptions, 'publishingDir'>;
 }
 
 export interface ShareSpec {

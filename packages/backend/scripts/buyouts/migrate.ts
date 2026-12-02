@@ -1,0 +1,274 @@
+/**
+ * D-323 (SPEC B6): the transfer of the master buyouts into the registry `buyouts` (D-321) from three sources: the
+ * buyouts written into the ERP's split versions, the owner's registry «Выкупленные записи — сплиты после выкупа.xlsx»
+ * and the buyout list of the report processor (`zero-sync/buyouts-from-rp.ts`, the file of `ZERO_BUYOUTS_FILE`). The
+ * rules are in `migrate-plan.ts`.
+ *
+ *   npx tsx packages/backend/scripts/buyouts/migrate.ts <registry.xlsx> <rp_buyouts.csv> [--apply] [--org <id>]
+ *       [--out <dir>] [--operator <login>] [--rp-date YYYY-MM-DD] [--no-money]
+ *
+ * Dry run by default: nothing is written to the store. The report goes to `data/mvp-load/buyouts/<date>/` (a csv per
+ * class + `summary.json`), with the money compared: `calculate()` with the items of the transfer laid over the splits
+ * in memory and WITHOUT `ZERO_BUYOUTS_FILE`, against the current one (with `ZERO_BUYOUTS_FILE`): Σ per pseudonym and
+ * month, the largest differences. The items are handed to the overlay as data (`modules.buyoutItems`), so the dry run
+ * needs no schema `buyouts` in the store. `--apply` writes the deals and items (schema `buyouts` only,
+ * `source = 'migration'`, one transaction, idempotent by the key of an item) and refuses a store without the schema.
+ * `ZERO_SPLITS_FILE` / `ZERO_BUYOUTS_FILE` are read from the environment (`.env`); a relative path is of the repo root.
+ */
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
+import { openFacade } from '../../src/facade';
+import { calculate } from '../../src/facade/calculation';
+import { connectOrg, takeOrgArgument } from '../../src/connect-sources';
+import { Decimal } from '../../src/shared/money';
+import type { ActiveBuyoutItem } from '../../src/modules/buyouts';
+import { applyPlan, buildPlan, planActiveItems, type Plan } from './migrate-plan';
+import { readProcessor, readRegistry, readStoreInputs } from './migrate-inputs';
+
+const args = process.argv.slice(2);
+const ORG = takeOrgArgument(args);
+const flag = (name: string) => args.includes(name);
+const opt = (name: string) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? (args[i + 1] as string) : undefined;
+};
+const VALUED = ['--out', '--operator', '--rp-date'];
+const [registryPath, rpPath] = args.filter((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1] ?? ''));
+if (!registryPath || !rpPath) {
+  console.error('usage: migrate.ts <registry.xlsx> <rp_buyouts.csv> [--apply] [--org <id>] [--out <dir>] [--operator <login>] [--rp-date YYYY-MM-DD] [--no-money]');
+  process.exit(1);
+}
+const apply = flag('--apply');
+const operator = opt('--operator') ?? 'buyouts-migrate';
+const root = resolve(import.meta.dirname, '..', '..', '..', '..');
+const dataDir = join(root, 'data');
+const today = new Date().toISOString().slice(0, 10);
+const out = resolve(opt('--out') ?? join(dataDir, 'mvp-load', 'buyouts', today));
+// the processor's list has no dates: its items are bought on the first day of the month of the file
+const fileDate = opt('--rp-date') ?? /(\d{4}-\d{2}-\d{2})/.exec(resolve(rpPath))?.[1] ?? today;
+const processorDate = `${fileDate.slice(0, 7)}-01`;
+
+const envPath = (name: string): string => {
+  const raw = process.env[name] ?? '';
+  if (!raw) return '';
+  const p = isAbsolute(raw) ? raw : resolve(root, raw);
+  if (!existsSync(p)) {
+    console.error(`${name}=${raw}: no such file (${p}); pass an absolute path`);
+    process.exit(1);
+  }
+  return p;
+};
+
+const q = (v: unknown) => {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+function writeCsv(name: string, rows: Record<string, unknown>[]) {
+  const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+  writeFileSync(join(out, `${name}.csv`), '\uFEFF' + [cols.join(';'), ...rows.map((r) => cols.map((c) => q(r[c])).join(';'))].join('\n') + '\n');
+}
+
+const stack = await connectOrg({ dataDir, org: ORG });
+const facadeWith = (modules: Parameters<typeof openFacade>[0]['modules']) =>
+  openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 0, sources: stack.sources, modules });
+
+try {
+  // the ERP's own versions: no download of zero-erp, no overlay
+  const own = facadeWith({ zeroSplitsFile: '', zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve([]) });
+  const registry = await readRegistry(resolve(registryPath));
+  const processor = readProcessor(resolve(rpPath));
+  const store = await readStoreInputs(own, processor.map((p) => p.isrc));
+  const plan = buildPlan({ ...store, ...registry, processor, processorDate });
+  mkdirSync(out, { recursive: true });
+  for (const [name, rows] of Object.entries(plan.report)) writeCsv(name, rows);
+  const summary: Record<string, unknown> = { date: today, org: stack.orgId, registryFile: registryPath, processorFile: rpPath, processorDate, apply, ...plan.summary };
+  console.log(JSON.stringify(plan.summary, null, 2));
+
+  if (apply) {
+    const res = await applyPlan(stack.db, own.modules.buyouts, plan, operator);
+    summary.applied = res;
+    console.log(`applied: ${JSON.stringify(res)}`);
+  } else if (!flag('--no-money')) {
+    summary.money = await compareMoney(plan);
+  }
+  writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
+  console.log(`report: ${out}`);
+} finally {
+  await stack.close();
+}
+
+/** Σ per pseudonym and month (B, C) and per month (the label's share) of one `calculate()`. */
+async function moneyOf(f: ReturnType<typeof facadeWith>) {
+  const m = f.modules;
+  const ops = await m.settlements.allOperations();
+  const calc = await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing: m.publishing, ads: m.ads }, ops.flatMap((o) => [o.documentId, o.paymentProofId].filter((x): x is string => !!x)));
+  const byArtistMonth = new Map<string, { b: Decimal; c: Decimal }>();
+  const byArtistIsrc = new Map<string, Decimal>();
+  const label = new Map<string, { ours: Decimal; c: Decimal; a: Decimal }>();
+  const nick = new Map<string, string>();
+  for (const u of calc.units) {
+    const month = u.reportingMonth.slice(0, 7);
+    const l = label.get(month) ?? { ours: new Decimal(0), c: new Decimal(0), a: new Decimal(0) };
+    l.a = l.a.add(u.net);
+    if (u.labelShareCategory === 'ours') l.ours = l.ours.add(u.labelShare);
+    else l.c = l.c.add(u.labelShare);
+    label.set(month, l);
+    for (const x of u.allocations) {
+      const art = calc.artistIndex.get(x.artistId);
+      const id = art?.id ?? x.artistId;
+      nick.set(id, art?.pseudonym ?? id);
+      const k = `${id}|${month}`;
+      const r = byArtistMonth.get(k) ?? { b: new Decimal(0), c: new Decimal(0) };
+      if (x.category === 'B') r.b = r.b.add(x.amount);
+      else r.c = r.c.add(x.amount);
+      byArtistMonth.set(k, r);
+      const ki = `${id}|${u.isrc}|${month}`;
+      byArtistIsrc.set(ki, (byArtistIsrc.get(ki) ?? new Decimal(0)).add(x.amount));
+    }
+  }
+  return { byArtistMonth, byArtistIsrc, label, nick };
+}
+
+async function compareMoney(plan: Plan) {
+  const zeroSplits = envPath('ZERO_SPLITS_FILE');
+  const zeroBuyouts = envPath('ZERO_BUYOUTS_FILE');
+  if (!zeroSplits) console.warn('ZERO_SPLITS_FILE is not set: both worlds read the ERP versions, and ZERO_BUYOUTS_FILE does not act (D-320)');
+  const items: ActiveBuyoutItem[] = planActiveItems(plan);
+  const t0 = Date.now();
+  const cur = await moneyOf(facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: zeroBuyouts, buyoutItems: () => Promise.resolve([]) }));
+  console.log(`current calculate(): ${Math.round((Date.now() - t0) / 1000)} s`);
+  const t1 = Date.now();
+  const nwFacade = facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve(items) });
+  const nw = await moneyOf(nwFacade);
+  console.log(`transfer calculate(): ${Math.round((Date.now() - t1) / 1000)} s`);
+
+  const ZERO = new Decimal(0);
+  const nick = (id: string) => nw.nick.get(id) ?? cur.nick.get(id) ?? id;
+  const rows: Record<string, unknown>[] = [];
+  const perArtist = new Map<string, { before: Decimal; after: Decimal }>();
+  const perMonth = new Map<string, { before: Decimal; after: Decimal; abs: Decimal }>();
+  // the totals from the unrounded amounts (the csv rows are rounded to cents)
+  let sumDiff = ZERO;
+  let sumAbs = ZERO;
+  for (const k of new Set([...cur.byArtistMonth.keys(), ...nw.byArtistMonth.keys()])) {
+    const a = cur.byArtistMonth.get(k) ?? { b: ZERO, c: ZERO };
+    const b = nw.byArtistMonth.get(k) ?? { b: ZERO, c: ZERO };
+    const before = a.b.add(a.c);
+    const after = b.b.add(b.c);
+    const [id, month] = k.split('|') as [string, string];
+    const pa = perArtist.get(id) ?? { before: ZERO, after: ZERO };
+    perArtist.set(id, { before: pa.before.add(before), after: pa.after.add(after) });
+    const pm = perMonth.get(month) ?? { before: ZERO, after: ZERO, abs: ZERO };
+    perMonth.set(month, { before: pm.before.add(before), after: pm.after.add(after), abs: pm.abs.add(after.sub(before).abs()) });
+    sumDiff = sumDiff.add(after.sub(before));
+    sumAbs = sumAbs.add(after.sub(before).abs());
+    if (!before.eq(after) || !a.b.eq(b.b))
+      rows.push({ pseudonym: nick(id), artist_id: id, month, before_B: a.b.toFixed(2), before_C: a.c.toFixed(2), after_B: b.b.toFixed(2), after_C: b.c.toFixed(2), diff: after.sub(before).toFixed(2) });
+  }
+  rows.sort((x, y) => new Decimal(String(y.diff)).abs().cmp(new Decimal(String(x.diff)).abs()));
+  writeCsv('money_by_pseudonym_month', rows);
+  const artists = [...perArtist]
+    .map(([id, v]) => ({ pseudonym: nick(id), artist_id: id, before: v.before.toFixed(2), after: v.after.toFixed(2), diff: v.after.sub(v.before).toFixed(2) }))
+    .filter((r) => r.diff !== '0.00')
+    .sort((x, y) => new Decimal(y.diff).abs().cmp(new Decimal(x.diff).abs()));
+  writeCsv('money_by_pseudonym', artists);
+  const months = [...new Set([...perMonth.keys(), ...cur.label.keys(), ...nw.label.keys()])].sort().map((m) => {
+    const p = perMonth.get(m) ?? { before: ZERO, after: ZERO, abs: ZERO };
+    const lb = cur.label.get(m) ?? { ours: ZERO, c: ZERO, a: ZERO };
+    const la = nw.label.get(m) ?? { ours: ZERO, c: ZERO, a: ZERO };
+    return {
+      month: m,
+      A_before: lb.a.toFixed(2),
+      A_after: la.a.toFixed(2),
+      artists_before: p.before.toFixed(2),
+      artists_after: p.after.toFixed(2),
+      artists_diff: p.after.sub(p.before).toFixed(2),
+      artists_abs_diff: p.abs.toFixed(2),
+      ours_before: lb.ours.toFixed(2),
+      ours_after: la.ours.toFixed(2),
+      ours_diff: la.ours.sub(lb.ours).toFixed(2),
+      label_c_diff: la.c.sub(lb.c).toFixed(2),
+    };
+  });
+  writeCsv('money_by_month', months);
+  // per pseudonym × ISRC, and per item class split at the month of the item's start (before it / from it on)
+  const itemOf = new Map<string, Plan['items'][number]>();
+  for (const i of plan.items) if (!itemOf.has(`${i.artistId}|${i.isrc}`) || i.startDate < (itemOf.get(`${i.artistId}|${i.isrc}`) as Plan['items'][number]).startDate) itemOf.set(`${i.artistId}|${i.isrc}`, i);
+  const pairDiff = new Map<string, Decimal>();
+  const byClass = new Map<string, { beforeStart: Decimal; fromStart: Decimal; pairs: Set<string> }>();
+  for (const k of new Set([...cur.byArtistIsrc.keys(), ...nw.byArtistIsrc.keys()])) {
+    const d = (nw.byArtistIsrc.get(k) ?? ZERO).sub(cur.byArtistIsrc.get(k) ?? ZERO);
+    if (d.isZero()) continue;
+    const [id, isrc, month] = k.split('|') as [string, string, string];
+    pairDiff.set(`${id}|${isrc}`, (pairDiff.get(`${id}|${isrc}`) ?? ZERO).add(d));
+    const it = itemOf.get(`${id}|${isrc}`);
+    const cls = it?.cls ?? '(no item of this pseudonym on the ISRC)';
+    const c = byClass.get(cls) ?? { beforeStart: ZERO, fromStart: ZERO, pairs: new Set<string>() };
+    if (it && month < it.startDate.slice(0, 7)) c.beforeStart = c.beforeStart.add(d);
+    else c.fromStart = c.fromStart.add(d);
+    c.pairs.add(`${id}|${isrc}`);
+    byClass.set(cls, c);
+  }
+  const pairs = [...pairDiff]
+    .map(([k, diff]) => {
+      const [id, isrc] = k.split('|') as [string, string];
+      return { pseudonym: nick(id), artist_id: id, isrc, diff };
+    })
+    .sort((x, y) => y.diff.abs().cmp(x.diff.abs()));
+  writeCsv(
+    'money_by_pseudonym_isrc',
+    pairs.map((r) => ({ ...r, diff: r.diff.toFixed(2), item_class: itemOf.get(`${r.artist_id}|${r.isrc}`)?.cls ?? '', item_start: itemOf.get(`${r.artist_id}|${r.isrc}`)?.startDate ?? '' })),
+  );
+  const classes = [...byClass].map(([cls, v]) => ({ class: cls, pairs: v.pairs.size, before_start: v.beforeStart.toFixed(2), from_start: v.fromStart.toFixed(2) }));
+  writeCsv('money_by_item_class', classes);
+  // a part bought on an ISRC whose versions are the ERP's own: those versions hold the share after the fall already
+  const partial = plan.items.filter((i) => i.boughtPoints !== null);
+  const partialIsrcs = [...new Set(partial.map((i) => i.isrc))];
+  const listed = partialIsrcs.length > 0 ? await nwFacade.modules.splitsRaw.listSplits({ isrcs: partialIsrcs }) : [];
+  const ownIsrcs = new Set(listed.filter((v) => v.origin !== 'zero').map((v) => v.isrc));
+  const onOwn = partial.filter((i) => ownIsrcs.has(i.isrc));
+  writeCsv('partial_items_on_erp_versions', onOwn.map((i) => ({ isrc: i.isrc, artist_id: i.artistId, bought_points: i.boughtPoints, start_date: i.startDate, class: i.cls })));
+  const oursDiff = [...new Set([...cur.label.keys(), ...nw.label.keys()])].reduce((s, m) => s.add((nw.label.get(m)?.ours ?? ZERO).sub(cur.label.get(m)?.ours ?? ZERO)), ZERO);
+  // a part was measured against the ERP share before the fall, but the overlay takes it off the zero-erp share
+  const index = await nwFacade.modules.owners.artistIndex();
+  const canon = (id: string) => index.get(id)?.id ?? id;
+  const baseDiffers = partial.flatMap((i) => {
+    if (i.erpShareBefore === null || i.erpShareBefore === undefined) return [];
+    const start = `${i.startDate.slice(0, 7)}-01`;
+    const v = listed.find((x) => x.isrc === i.isrc && x.origin === 'zero' && x.validFrom <= start && (x.validTo === null || x.validTo > start));
+    if (!v) return [];
+    const zeroShare = v.shares.filter((x) => canon(x.artistId) === i.artistId).reduce((t, x) => t.add(new Decimal(x.percent)), ZERO);
+    if (zeroShare.eq(i.erpShareBefore)) return [];
+    const bought = new Decimal(i.boughtPoints as string);
+    return [{
+      isrc: i.isrc,
+      pseudonym: nick(i.artistId),
+      artist_id: i.artistId,
+      start_date: i.startDate,
+      bought_points: i.boughtPoints,
+      erp_share_before: i.erpShareBefore,
+      zero_share_at_start: zeroShare.toFixed(),
+      left_in_erp: new Decimal(i.erpShareBefore).sub(bought).toFixed(),
+      left_by_overlay: Decimal.max(ZERO, zeroShare.sub(bought)).toFixed(),
+      money_diff_of_pair: (pairDiff.get(`${i.artistId}|${i.isrc}`) ?? ZERO).toFixed(2),
+    }];
+  });
+  writeCsv('partial_base_differs', baseDiffers);
+  const res = {
+    zeroSplitsFile: zeroSplits || null,
+    zeroBuyoutsFile: zeroBuyouts || null,
+    items: items.length,
+    artists_total_diff: sumDiff.toFixed(2),
+    artists_abs_diff: sumAbs.toFixed(2),
+    ours_total_diff: oursDiff.toFixed(2),
+    pseudonyms_changed: artists.length,
+    pseudonym_months_changed: rows.length,
+    by_item_class: classes,
+    top10: artists.slice(0, 10),
+    months_changed: months.filter((m) => m.artists_abs_diff !== '0.00').map((m) => ({ month: m.month, artists_diff: m.artists_diff, abs: m.artists_abs_diff, ours_diff: m.ours_diff })),
+    partial_items_on_erp_versions: onOwn.length,
+    partial_base_differs: baseDiffers.length,
+  };
+  console.log(JSON.stringify(res, null, 2));
+  return res;
+}

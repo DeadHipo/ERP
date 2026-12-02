@@ -192,7 +192,7 @@ const ONE_BY_ONE = 50;
  * one snapshot) and read again by every call outside one or inside a write transaction, so an item or an approval
  * committed a moment before is always seen. A read asks only for the versions of the ids / ISRCs it names.
  */
-export function buyoutsWrap(db: Db, m: { buyouts: BuyoutsService; owners: OwnersService }) {
+export function buyoutsWrap(db: Db, m: { buyouts: Pick<BuyoutsService, 'activeItems'>; owners: OwnersService }) {
   return (base: SplitsRepository): SplitsRepository => {
     const perSnapshot = new WeakMap<object, Promise<OverlayRead>>();
 

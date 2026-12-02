@@ -59,6 +59,7 @@ export function openFacade(config: FacadeConfig) {
   const opened = openModules(db, org, {
     // the original statements of the organization (D-170): two organizations may load the same file
     publishingDir: join(config.dataDir, 'orgs', config.orgId, 'files', 'publishing'),
+    ...config.modules,
   });
   const owners: OwnersService = opened.owners;
   const splits: SplitsService = opened.splits;
