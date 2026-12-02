@@ -72,6 +72,41 @@ describe('the versions of zero-erp as split rows (pure)', () => {
     expect(shares.map((s) => [s.artistId, s.percent])).toEqual([['a1', '40']]);
     expect(stats.participationRows).toBe(1);
   });
+
+  it('D-319: a participation hides the row only in the versions it is in force for', () => {
+    const seen: [string, string | null][] = [];
+    const { shares, stats } = zeroSplitRows(
+      [
+        {
+          isrc: A,
+          splits: [
+            version('v1', 1, '1970-01-01T00:00:00.000Z', [['z1', '40'], ['z2', '10']]),
+            version('v2', 2, '2026-12-01T00:00:00.000Z', [['z1', '40'], ['z2', '10']]),
+          ],
+        },
+      ],
+      {
+        artistOf: (id) => ({ z1: 'a1', z2: 'a2' })[id],
+        isMc: () => false,
+        // the participation of a2 is closed at 2026-12-01
+        hasParticipation: (_isrc, id, from, to) => {
+          if (id === 'a2') seen.push([from, to]);
+          return id === 'a2' && from < '2026-12-01' && (to === null || to > '1970-01-01');
+        },
+        documentId: null,
+      },
+    );
+    expect(seen).toEqual([
+      ['1970-01-01', '2026-12-01'],
+      ['2026-12-01', null],
+    ]);
+    expect(shares.map((s) => [s.splitId, s.artistId, s.percent])).toEqual([
+      ['zero:v1', 'a1', '40'],
+      ['zero:v2', 'a1', '40'],
+      ['zero:v2', 'a2', '10'],
+    ]);
+    expect(stats.participationRows).toBe(1);
+  });
 });
 
 describe('the splits module read through a download (facade)', () => {

@@ -32,8 +32,11 @@ export interface ZeroConvertDeps {
   /** The pseudonym of a participant of zero-erp (resolved through a merge), or undefined. */
   artistOf: (zeroParticipantId: string) => string | undefined;
   isMc: (artistId: string) => boolean;
-  /** The pseudonym already has a participation on this ISRC in the module (one or the other, D-126). */
-  hasParticipation: (isrc: string, artistId: string) => boolean;
+  /**
+   * The pseudonym has a participation of the module on this ISRC in force during the version `[from, to)` (one or the
+   * other, D-126; D-319: a closed participation no longer hides the row of a later version).
+   */
+  hasParticipation: (isrc: string, artistId: string, from: string, to: string | null) => boolean;
   documentId: string | null;
 }
 
@@ -91,7 +94,7 @@ export function zeroSplitRows(lines: readonly ZeroTrackLine[], deps: ZeroConvert
           stats.unmappedRows++;
           continue;
         }
-        if (deps.hasParticipation(isrc, artistId)) {
+        if (deps.hasParticipation(isrc, artistId, from, validTo)) {
           stats.participationRows++;
           continue;
         }
@@ -134,13 +137,18 @@ async function load(file: string, base: SplitsRepository, m: { links: LinksServi
   const resolve = (id: string) => index.get(id)?.id ?? id;
   const artist = new Map(map.map((r) => [r.zeroParticipantId, resolve(r.artistId)]));
   const mc = new Set(allShares.filter((s) => s.isMc).map((s) => resolve(s.artistId)));
-  const part = new Set(parts.map((p) => `${p.isrc}|${resolve(p.artistId)}`));
+  const part = new Map<string, { validFrom: string; validTo: string | null }[]>();
+  for (const p of parts) {
+    const k = `${p.isrc}|${resolve(p.artistId)}`;
+    part.set(k, [...(part.get(k) ?? []), { validFrom: p.validFrom, validTo: p.validTo }]);
+  }
   const doc = docs.find((d) => d.title === ZERO_SPLITS_DOCUMENT_TITLE) ?? null;
   if (!doc) console.warn(`[zero-splits] no approved label_decision «${ZERO_SPLITS_DOCUMENT_TITLE}»: the rows of zero-erp wait as split_unconfirmed`);
   const { splits, shares, stats } = zeroSplitRows(lines, {
     artistOf: (id) => artist.get(id),
     isMc: (id) => mc.has(id),
-    hasParticipation: (isrc, id) => part.has(`${isrc}|${id}`),
+    hasParticipation: (isrc, id, from, to) =>
+      (part.get(`${isrc}|${id}`) ?? []).some((p) => (to === null || p.validFrom < to) && (p.validTo === null || p.validTo > from)),
     documentId: doc?.id ?? null,
   });
   const isrcs = new Set(splits.map((s) => s.isrc));
