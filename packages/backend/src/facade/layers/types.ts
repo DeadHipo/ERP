@@ -84,6 +84,17 @@ export interface ArtistInfo {
   ownerId: string | null;
 }
 
+/**
+ * One acting item of the buyout registry on an ISRC at a date (D-321, the layer of section C): the seller as stored
+ * (the layer resolves merges through `artistIndex`) and the canonical points bought (null = the whole share).
+ */
+export interface BuyoutAt {
+  itemId: string;
+  dealId: string;
+  artistId: string;
+  boughtPoints: Decimal | null;
+}
+
 export type DocumentStatusOf = (
   id: string | null | undefined,
 ) => 'approved' | 'not_approved' | 'not_attached' | 'missing';
@@ -100,6 +111,8 @@ export interface LayerContext {
   documentStatus: DocumentStatusOf;
   documentKind(id: string | null | undefined): string | undefined;
   confirmedOwners: Set<string>;
+  /** The acting buyout items of an ISRC at a report date (no document or a confirming one; start month ≤ date). */
+  buyoutsAt(isrc: string, date: IsoDate): readonly BuyoutAt[];
 }
 
 export type Layer = (s: UnitState, ctx: LayerContext) => UnitState;

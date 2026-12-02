@@ -77,7 +77,7 @@ export function createBuyoutsRepository(db: Db, org: OrgScope) {
         .set(set)
         .where(orgWhere(org, items, inArray(items.id, ids), isNull(items.cancelledAt)));
     },
-    /** Every live item of a live deal, with the deal's fields the overlay needs (one read). */
+    /** Every live item of a live deal, with the deal's fields the money needs (one read). */
     activeItems: async () =>
       orm()
         .select({

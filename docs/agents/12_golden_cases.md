@@ -79,6 +79,11 @@ G29, G31, G38, G41, G62. G21 keeps its numbers without the sublabel.
 | G59 | row A 50 on I(1) (unit 100, 0to8); a B17 statement 2026-Q2 under 0to8, one line of A payable 60, terms 50 %; a `writeoff` 20 (adjustment basis) (D-173) | before it 31 → `writeoff_exceeds` {available 30}, area master → `writeoff_area`; after it: earned 80 (master 50, publishing 30), writtenOff 20, payable 60; byArea master payable 50, publishing 10; then 11 → `writeoff_exceeds` {available 10} | | | | D-173 К6 |
 | G60 | row A 50 on I(1) (unit 100, 2026-03, 0to8); an `adjustment` −170.55 dated 2026-10-15, then +20.55 (D-173) | adjustments 170.55, payable 220.55; then adjustments 150, payable 200, the button 200.00; no Echo8 book appears; without a document → `document_required` | | | | D-173 К5 |
 | G61 | rows A 30, B 20 on I(1), participation P 10 `(net, top)`; B's owner is confirmed by a contract whose document is of kind `label_decision`; B's row and P's participation cite an approved `label_decision` | P 10; net 90: A 27, B 18, all B; before the contract document is approved B 18 C `owner_unconfirmed` (row B 37, C 18, ours 45); the same scenario with kind `contract` gives the same allocations, reconciliation row and balance of B (earned 18) | 55 | 0 | 45 | D-172 |
+| G64 | Петя 30 (whole buyout from the start), Вася 20, ours 50, an MC pool 10 pro rata (section C of the buyouts SPEC) | Петя 0, Вася 16, MC 10, ours 74: the pool is borne by the signed shares, then the buyout moves Петя's 24 to the label | | | 74 | D-328 |
+| G65 | A 30 of which 10 bought, B 20 | A 20, B 20, ours 60 (a third of A's money after the carves, quantised once) | | | 60 | D-328 |
+| G66 | A 30 bought whole, a participation E 20 % funded from A, B 20 | E 6 untouched, B 20, ours 74 | | | 74 | D-328 |
+| G67 | a row under an id merged into the seller; the item names the merged id, 10 of 25 | A 15, B 25, ours 60 | | | 60 | D-328 |
+| G68 | an ad on a bought ISRC: one seller whole, one part | the whole seller is not charged, the part seller only for what is not bought; the rest is the label's unrecovered part | | | | D-330 |
 
 ## Publishing cases
 

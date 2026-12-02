@@ -9,7 +9,7 @@ import { ConfirmSplitDialog } from '../../work/actions/dialogs';
 import { SimpleTable, Td } from '../../../components/MoneyTable';
 import { SplitDialog } from './SplitDialogs';
 import { TrackBuyoutDialog } from '../../reference/buyouts/dialogs';
-import { actionSplitId, buyoutActs, dayText, fromStart } from '../../../lib/buyouts';
+import { buyoutActs, dayText, fromStart } from '../../../lib/buyouts';
 import { CloseParticipationDialog, CreateParticipationDialog } from './ParticipationDialogs';
 import { periodText, type Participation, type Split } from './types';
 import { AssumeDialog } from '../../reference/splits/AssumeDialog';
@@ -31,8 +31,7 @@ export function RulesTab({ isrc, data }: { isrc: string; data: TrackMoney }) {
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
   const splits = [...data.splits].sort((a, b) => (a.validFrom < b.validFrom ? -1 : a.validFrom > b.validFrom ? 1 : 0));
-  // pieces of one version cut by a buyout (D-321) share their stored version: count it once
-  const undocumented = new Set(splits.filter((s) => s.documentId === null).map(actionSplitId)).size;
+  const undocumented = splits.filter((s) => s.documentId === null).length;
   const sellers = [
     ...new Map(splits.flatMap((s) => s.shares.map((sh) => [sh.artistId, { artistId: sh.artistId, pseudonym: sh.pseudonym, ownerId: sh.ownerId }] as const))).values(),
   ];
@@ -161,7 +160,7 @@ export function RulesTab({ isrc, data }: { isrc: string; data: TrackMoney }) {
       {open?.kind === 'create-split' ? <SplitDialog mode="create" isrc={isrc} splits={splits} onClose={close} /> : null}
       {open?.kind === 'change-split' ? <SplitDialog mode="change" isrc={isrc} splits={splits} onClose={close} /> : null}
       {open?.kind === 'buyout' ? <TrackBuyoutDialog isrc={isrc} sellers={sellers} onClose={close} /> : null}
-      {open?.kind === 'confirm-split' ? <ConfirmSplitDialog splitId={actionSplitId(open.split)} isrc={isrc} onClose={close} /> : null}
+      {open?.kind === 'confirm-split' ? <ConfirmSplitDialog splitId={open.split.id} isrc={isrc} onClose={close} /> : null}
       {open?.kind === 'create-participation' ? <CreateParticipationDialog isrc={isrc} splits={splits} onClose={close} /> : null}
       {open?.kind === 'close-participation' ? <CloseParticipationDialog part={open.part} onClose={close} /> : null}
       {open?.kind === 'assume' ? (

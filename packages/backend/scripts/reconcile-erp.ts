@@ -36,8 +36,8 @@ const inScope = (u: { reportingMonth: string; account: string }) =>
 const stack = await connectOrg({ dataDir, org: ORG }); // PostgreSQL + ClickHouse (docker compose up -d)
 const { db } = stack;
 const f = openFacade({ db, orgId: stack.orgId, dataDir, payoutThresholdCents: 0, sources: stack.sources });
-const { owners, splits, labels, sources, publishing, ads } = f.modules;
-const calc = await calculate({ db, owners, splits, labels, sources, publishing, ads });
+const { owners, splits, labels, sources, publishing, ads, buyouts } = f.modules;
+const calc = await calculate({ db, owners, splits, labels, sources, publishing, ads, buyouts });
 
 // party id of every new artist (stored in origin by the import)
 const partyOfArtist = new Map<string, number>();

@@ -63,8 +63,6 @@ export function openFacade(config: FacadeConfig) {
   });
   const owners: OwnersService = opened.owners;
   const splits: SplitsService = opened.splits;
-  // D-321: the signed shares (no buyout overlay) for the writes of the facade and the edit forms
-  const splitsRaw: SplitsService = opened.splitsRaw;
   const buyouts = opened.buyouts;
   const labels: LabelsService = opened.labels;
   const sources: SourcesService = config.sources;
@@ -75,13 +73,13 @@ export function openFacade(config: FacadeConfig) {
   const ads: AdsService = opened.ads;
   // D-234: the publishing of the money is the report summaries of v2 and the links (the old module is gone).
   // A song whose source is its track (D-313) follows the signed master split: a master buyout never moves publishing
-  // (the owner's answer 7 of the buyouts), so the publishing source reads `splitsRaw`, not the overlaid `splits`.
-  const publishing = pubV2Source(db, { pubv2, links, owners, splits: splitsRaw });
+  // (the owner's answer 7 of the buyouts; the buyout is a master layer, section C, and the splits are read as signed).
+  const publishing = pubV2Source(db, { pubv2, links, owners, splits });
   const ctx = createFacadeContext(config, {
     db,
     owners,
     splits,
-    splitsRaw,
+    buyouts,
     labels,
     sources,
     settlements,
@@ -98,7 +96,7 @@ export function openFacade(config: FacadeConfig) {
     db,
     /** The organization every module of this facade is opened under (D-170). */
     orgId: config.orgId,
-    modules: { owners, splits, splitsRaw, buyouts, labels, sources, settlements, publishing, pubv2, links, audit, ads },
+    modules: { owners, splits, buyouts, labels, sources, settlements, publishing, pubv2, links, audit, ads },
 
     ...splitsPart,
     ...aggregatesApi(ctx, splitsPart),

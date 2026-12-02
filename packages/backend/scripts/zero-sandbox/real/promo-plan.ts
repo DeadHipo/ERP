@@ -163,6 +163,7 @@ export function planPromo(
     labelOwners: new Set<string>(),
     labelStringOf: () => undefined,
     bookOf: () => undefined,
+    buyoutsAt: () => [],
   } as unknown as AdContext;
   const allocation: Record<string, number> = {};
   const fromIsrc = new Map<string, Decimal>();

@@ -34,8 +34,8 @@ export async function bootstrap() {
   const dataDir = resolve(process.env.DATA_DIR ?? join(ROOT, 'data', 'real'));
   const stack = await connectOrg({ dataDir, org: ORG });
   const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 0, sources: stack.sources });
-  const { owners, splits, labels, sources, settlements, publishing, ads } = f.modules;
-  const modules = { db: stack.db, owners, splits, labels, sources, publishing, ads };
+  const { owners, splits, labels, sources, settlements, publishing, ads, buyouts } = f.modules;
+  const modules = { db: stack.db, owners, splits, labels, sources, publishing, ads, buyouts };
   return { stack, f, modules, settlements, owners, close: () => stack.close() };
 }
 

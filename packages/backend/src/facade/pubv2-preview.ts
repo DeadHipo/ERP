@@ -27,7 +27,7 @@ export function pubV2PreviewApi(ctx: FacadeContext, m: { pubv2: PubV2Service; li
         const isrcsOf = new Map<string, string[]>();
         for (const l of await m.links.songIsrcs()) isrcsOf.set(l.songId, [...(isrcsOf.get(l.songId) ?? []), l.isrc]);
         // the signed master split, as the money reads it (a master buyout never moves publishing)
-        const masters = registrars.size > 0 ? await ctx.splitsRaw.listSplits() : [];
+        const masters = registrars.size > 0 ? await ctx.splits.listSplits() : [];
         const index = await ctx.owners.artistIndex();
         const songOwner = new Map((await m.links.songOwners()).map((s) => [s.songId, s.ownerId]));
         const splitsOf = new Map<string, Awaited<ReturnType<LinksService['songSplits']>>>();

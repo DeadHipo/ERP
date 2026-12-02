@@ -429,8 +429,8 @@ describe('the source of the calculation (D-185)', () => {
     const row = (await f.pubV2Links()).find((l) => l.name === 'Writer Synth One') as { songwriterId: string };
     await f.linkSongwriter({ songwriterId: row.songwriterId, ownerId: owner.id }, 'tester');
 
-    const { owners, splits, labels, sources, publishing, ads, pubv2, links } = f.modules;
-    const base = { db: f.db, owners, splits, labels, sources, ads };
+    const { owners, splits, labels, sources, publishing, ads, pubv2, links, buyouts } = f.modules;
+    const base = { db: f.db, owners, splits, labels, sources, ads, buyouts };
     const v2 = await calculate({ ...base, publishing: pubV2Source(f.db, { pubv2, links, owners, splits }) });
     const parts = v2.publishing
       .map((p) => [p.writerName, p.ownerId, p.payable.toFixed(), p.authorAmount.toFixed(), p.reason])
@@ -502,8 +502,8 @@ describe('the owner of one song (D-279)', () => {
     return { f, registrar, artistOwner, guestOwner, writer, songA };
   };
   const parts = async (f: Awaited<ReturnType<typeof newFacade>>) => {
-    const { owners, splits, labels, sources, publishing, ads } = f.modules;
-    return (await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing })).publishing
+    const { owners, splits, labels, sources, publishing, ads, buyouts } = f.modules;
+    return (await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing, buyouts })).publishing
       .map((p) => [p.workTitle, p.ownerId, p.payable.toFixed(), p.percent?.toFixed() ?? null, p.authorAmount.toFixed()])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
   };
@@ -669,8 +669,8 @@ describe('the split of a song (D-287)', () => {
     return { f, registrar, owner: first.owner, guestOwner: other.owner, main, second, guest, songA };
   };
   const calc = async (f: Awaited<ReturnType<typeof newFacade>>) => {
-    const { owners, splits, labels, sources, publishing, ads } = f.modules;
-    return (await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing })).publishing;
+    const { owners, splits, labels, sources, publishing, ads, buyouts } = f.modules;
+    return (await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing, buyouts })).publishing;
   };
   /** Song A as the calculation sees it: owner, pseudonym, payable, percent, author amount, label amount, category. */
   const songParts = async (f: Awaited<ReturnType<typeof newFacade>>) =>
@@ -966,8 +966,8 @@ describe('the source of a song (D-313)', () => {
   };
   /** A song as the calculation sees it: period, owner, pseudonym, payable, percent, author amount, label amount. */
   const songParts = async (f: Awaited<ReturnType<typeof newFacade>>, title = 'Song A') => {
-    const { owners, splits, labels, sources, publishing, ads } = f.modules;
-    return (await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing })).publishing
+    const { owners, splits, labels, sources, publishing, ads, buyouts } = f.modules;
+    return (await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing, buyouts })).publishing
       .filter((p) => p.workTitle === title)
       .map((p) => [p.period, p.ownerId, p.artistId, p.payable.toFixed(), p.percent.toFixed(), p.authorAmount.toFixed(), p.labelAmount.toFixed()])
       .sort((a, b) => `${a[0]}${a[2]}`.localeCompare(`${b[0]}${b[2]}`));

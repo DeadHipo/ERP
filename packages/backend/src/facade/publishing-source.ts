@@ -86,8 +86,8 @@ type Snapshot = { writers: PublishingWriterRow[]; terms: PublishingTermRow[]; li
  * the label through the percent of a term of the line (owner's percent × the sum / 100, the owner's document); a
  * version without rows keeps the line with its holder at 0 %. The layers are not changed.
  *
- * `m.splits` must be the signed splits (`splitsRaw`, no buyout overlay of D-321): a master buyout never moves the
- * publishing of a song whose source is its track (the owner's answer 7 of the buyouts).
+ * `m.splits` are the signed splits (the buyout is a master layer, section C of the buyouts SPEC): a master buyout never
+ * moves the publishing of a song whose source is its track (the owner's answer 7 of the buyouts).
  */
 export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksService; owners: OwnersService; splits: SplitsService }) {
   const snapshotForCalculation = (o: { lines?: boolean } = {}): Promise<Snapshot> =>

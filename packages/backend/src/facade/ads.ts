@@ -3,7 +3,7 @@ import { monthStart } from '../shared/dates';
 import type { AdExpense, AdScope } from '../modules/ads';
 import type { Position, Scope } from '../modules/settlements';
 import { distribute, pct, sumOf } from './layers/exact';
-import type { LayerContext } from './layers';
+import { boughtOfShare, takeBought, type LayerContext } from './layers';
 
 // Advertising expenses (D-155, D-156) as a pure function over one snapshot: who bears an expense and which debt
 // positions it creates. Nothing is stored; calculate() runs it for every active expense.
@@ -60,9 +60,17 @@ export interface AdContext {
    * one with the larger net, a tie: the first by name): an own label id, null = files without a label, undefined = no unit.
    */
   bookOf: (isrc: string, month: string) => string | null | undefined;
+  /** The acting buyout items of an ISRC at a date (the same as the layers', section C3 of the buyouts SPEC). */
+  buyoutsAt: LayerContext['buyoutsAt'];
 }
 
-/** One expense: the split of its month, the parts of the artists, the recovered and unrecovered parts. */
+/**
+ * One expense: the split of its month, the parts of the artists, the recovered and unrecovered parts. The parts follow
+ * the signed split (no MC rows, no label rows); a seller with an acting buyout at the month of the expense (C3 of the
+ * buyouts SPEC) is not charged for what is bought: of its part, `takeBought(part, signed share, bought)` (all of it for
+ * the whole share, `q(part × bought / signed)` for a part) is left out of the recovered amount, so it falls to the
+ * unrecovered part the label bears. A pre-allocated expense (the pseudonym set by hand) has no signed share: as before.
+ */
 export function allocateAd(ad: AdExpense, ctx: AdContext): AdResult {
   const amount = centsToDecimal(ad.amountCents);
   const percent = new Decimal(ad.recoveryPercent);
@@ -74,6 +82,8 @@ export function allocateAd(ad: AdExpense, ctx: AdContext): AdResult {
 
   let status: AdStatus;
   let weights: { artistId: string; weight: Decimal }[] = [];
+  /** seller → [signed share, bought] of the split of the month (only sellers with an acting item). */
+  const bought = new Map<string, [Decimal, Decimal]>();
   if (ad.artistId) {
     status = 'pre_allocated';
     weights = [{ artistId: canon(ad.artistId)?.id ?? ad.artistId, weight: new Decimal(100) }];
@@ -89,6 +99,12 @@ export function allocateAd(ad: AdExpense, ctx: AdContext): AdResult {
         .filter((x) => !(x.a && x.a.ownerId && ctx.labelOwners.has(x.a.ownerId)))
         .map((x) => ({ artistId: x.a?.id ?? x.id, weight: x.weight }));
       status = weights.length > 0 ? 'allocated' : 'no_artist';
+      const items = ctx.buyoutsAt(ad.isrc as string, date);
+      for (const seller of new Set(items.map((i) => canon(i.artistId)?.id ?? i.artistId))) {
+        const signed = sumOf(sp.shares.filter((sh) => (canon(sh.artistId)?.id ?? sh.artistId) === seller).map((sh) => sh.percent));
+        const b = boughtOfShare(signed, items.filter((i) => (canon(i.artistId)?.id ?? i.artistId) === seller));
+        if (!b.isZero()) bought.set(seller, [signed, b]);
+      }
     }
   }
   const amounts = distribute(
@@ -97,12 +113,14 @@ export function allocateAd(ad: AdExpense, ctx: AdContext): AdResult {
   );
   const parts: AdPart[] = weights.map((w, i) => {
     const part = amounts[i] as Decimal;
+    const sold = bought.get(w.artistId);
+    const charged = sold ? part.sub(takeBought(part, sold[0], sold[1])) : part;
     return {
       artistId: w.artistId,
       ownerId: canon(w.artistId)?.ownerId ?? null,
       weight: w.weight,
       amount: part,
-      recovered: pct(part, percent),
+      recovered: pct(charged, percent),
     };
   });
   // the rest by subtraction: Σ recovered + unrecovered = amount exactly

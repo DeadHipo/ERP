@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BuyoutMark } from '@erp/shared/api-responses';
-import { actionSplitId, buyoutActs, dayText, fromStart, hasActingBuyout, signedPercent, signedShares } from '../src/lib/buyouts';
+import { buyoutActs, dayText, fromStart, hasActingBuyout, signedPercent, signedShares } from '../src/lib/buyouts';
 
 const mark = (over: Partial<BuyoutMark> = {}): BuyoutMark => ({
   dealId: 'deal1',
@@ -33,12 +33,6 @@ describe('buyout marks on the screens (D-322)', () => {
     expect(signedPercent({ percent: '0', buyout: mark({ boughtPoints: null, signedPercent: '30' }) })).toBe('30');
   });
 
-  it('an action names the stored version of a piece', () => {
-    expect(actionSplitId({ id: 'v1~2026-06', baseSplitId: 'v1' })).toBe('v1');
-    expect(actionSplitId({ id: 'v1', baseSplitId: 'v1' })).toBe('v1');
-    expect(actionSplitId({ id: 'v2' })).toBe('v2');
-  });
-
   it('only active and waiting_document act', () => {
     expect(buyoutActs('active')).toBe(true);
     expect(buyoutActs('waiting_document')).toBe(true);
@@ -54,15 +48,12 @@ describe('buyout marks on the screens (D-322)', () => {
     expect(fromStart('2026-06-15')).toBe(false);
   });
 
-  it('every split form pre-fills the signed share and every split action names the stored version', () => {
+  it('every split form pre-fills the signed share; no version is cut any more (section C: no piece id to name)', () => {
     // «Изменить сплит с месяца» and the replace-document dialog read the share through the helper, never `sh.percent` alone
     expect(read('src/pages/catalog/track/SplitDialogs.tsx')).toMatch(/percent: signedPercent\(sh\)/);
     const dialogs = read('src/pages/work/actions/dialogs.tsx');
     expect(dialogs).toMatch(/signedShares\(split\.shares\)/);
-    expect(dialogs).toMatch(/api\.splits\.confirm\(actionSplitId/);
-    for (const file of ['src/pages/catalog/track/RulesTab.tsx', 'src/pages/reference/splits/SplitHistoryPanel.tsx']) {
-      const text = read(file);
-      expect(text, file).not.toMatch(/splitId=\{[a-z.]*\.id\}/);
-    }
+    for (const file of ['src/lib/buyouts.ts', 'src/pages/work/actions/dialogs.tsx', 'src/pages/catalog/track/RulesTab.tsx', 'src/pages/reference/splits/SplitHistoryPanel.tsx'])
+      expect(read(file), file).not.toMatch(/baseSplitId|actionSplitId/);
   });
 });

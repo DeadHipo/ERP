@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Case, I } from './helpers/golden-case';
 import { approvedDoc } from './helpers/fixtures';
-import { testSources, testStack } from './helpers/test-sources';
+import { testStack } from './helpers/test-sources';
 import { TMP } from './helpers/tmp-root';
 import { calculate, type Calculation } from '../src/facade/calculation';
 import { openFacade } from '../src/facade';
@@ -14,9 +14,11 @@ import { BUYOUT_FROM_START, type BuyoutItemInput } from '../src/modules/buyouts'
 import { pubV2Source } from '../src/facade/publishing-source';
 import { tmpPath } from './helpers/fixtures';
 import ExcelJS from 'exceljs';
+import { Decimal } from '../src/shared/money';
 
-// D-321: the buyout registry laid over the splits when they are read (SPEC B3). The money of the seller's share goes to
-// the label from the month of the start date; the split in the database stays as it was signed. Hand-computed,
+// D-321: the buyout registry and the money (SPEC B3, rewritten for section C: the buyout is the master layer
+// `layers/buyout.ts` after the carves, the splits are read as signed everywhere). The money of the seller's share goes
+// to the label from the month of the start date; the split in the database stays as it was signed. Hand-computed,
 // synthetic names and ISRCs only.
 
 const text = (x: unknown) => JSON.stringify(x, (k, v: unknown) => (k === 'calculatedAt' ? undefined : v));
@@ -46,12 +48,12 @@ async function perMonth(c: Case, isrc = I(1)) {
   return out;
 }
 
-describe('the buyout registry over the splits: the money (D-321)', () => {
+describe('the buyout registry in the money (D-321, the layer of section C)', () => {
   it('case 1: A bought whole from 2026-03: before March A gets 25, from March A 0, B 25, the label 75; the split in the database unchanged', async () => {
     const c = await world(async (c) => {
       await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });
     });
-    const before = await c.f.modules.splitsRaw.listSplits({ isrc: I(1) });
+    const before = await c.f.modules.splits.listSplits({ isrc: I(1) });
     await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2026-03-01' }]);
     expect(await perMonth(c)).toEqual({
       '2026-02': { A: '25', B: '25' },
@@ -61,13 +63,12 @@ describe('the buyout registry over the splits: the money (D-321)', () => {
     expect((await c.row('2026-02')).ours).toBe('50');
     expect((await c.row('2026-03')).ours).toBe('75');
     expect((await c.row('2026-04')).ours).toBe('75');
-    // the signed split is untouched; the overlaid read shows the cut
-    expect(await c.f.modules.splitsRaw.listSplits({ isrc: I(1) })).toEqual(before);
-    const over = await c.f.modules.splits.listSplits({ isrc: I(1) });
+    // the signed split is untouched and read as it is (section C: no version is cut); the screen read marks A's row
+    expect(await c.f.modules.splits.listSplits({ isrc: I(1) })).toEqual(before);
     const id = before[0]?.id as string;
-    expect(over.map((s) => [s.id, s.validFrom, s.validTo, s.shares.map((x) => [c.names.get(x.artistId), x.percent]), s.ourShare])).toEqual([
-      [id, '2025-01-01', '2026-03-01', [['A', '25'], ['B', '25']], '50'],
-      [`${id}~2026-03`, '2026-03-01', null, [['A', '0'], ['B', '25']], '75'],
+    const shown = (await c.f.listSplits({ isrc: I(1) })).items;
+    expect(shown.map((s) => [s.id, s.validFrom, s.validTo, s.shares.map((x) => [c.names.get(x.artistId), x.percent, x.buyout?.signedPercent ?? null])])).toEqual([
+      [id, '2025-01-01', null, [['A', '0', '25'], ['B', '25', null]]],
     ]);
     await c.verify();
   });
@@ -112,30 +113,26 @@ describe('the buyout registry over the splits: the money (D-321)', () => {
     await c.verify();
   });
 
-  it('case 4: a version from before the start month is cut; the piece reads by its synthetic id; a write on it is 409', async () => {
+  it('case 4: a version from before the start month is not cut (section C): the index and the lists know the one version; a change after the bound writes as signed', async () => {
     const c = await world(async (c) => {
       await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });
     });
     await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2026-03-20' }]);
-    const [first] = await c.f.modules.splitsRaw.listSplits({ isrc: I(1) });
-    const piece = `${first?.id as string}~2026-03`;
-    const s = await c.f.modules.splits.getSplit(piece);
-    expect([s.validFrom, s.validTo, s.shares.map((x) => [c.names.get(x.artistId), x.percent])]).toEqual(['2026-03-01', null, [['A', '0'], ['B', '25']]]);
-    expect((await c.f.modules.splits.getSplit(first?.id as string)).validTo).toBe('2026-03-01');
-    await expect(c.f.modules.splitsRaw.getSplit(piece)).rejects.toMatchObject({ code: 'not_found' });
-    // the overlaid service refuses a write on a piece; the facade refuses it before anything
-    await expect(c.f.modules.splits.confirmSplit(piece, c.appendix)).rejects.toMatchObject({ code: 'split_id_synthetic', statusCode: 409 });
-    await expect(c.f.confirmSplit(piece, c.appendix)).rejects.toMatchObject({ code: 'split_id_synthetic', statusCode: 409 });
-    await expect(c.f.assumeSplits({ labelId: c.f.testLabels['0to8'], splitIds: [piece], reason: 'x' })).rejects.toMatchObject({ code: 'split_id_synthetic' });
-    await expect(
-      c.f.modules.splits.changeSplit({ isrc: I(1), from: '2026-05-01', shares: [{ artistId: c.id('B'), percent: '25' }], documentId: c.appendix }),
-    ).rejects.toMatchObject({ code: 'split_id_synthetic', statusCode: 409 });
-    // the index of the money knows the piece
-    expect((await c.f.modules.splits.index()).at(I(1), '2026-04-01')?.splitId).toBe(piece);
-    expect((await c.f.modules.splits.listSplits({ artistId: c.id('A') })).map((x) => x.id)).toEqual([first?.id, piece]);
+    const [first] = await c.f.modules.splits.listSplits({ isrc: I(1) });
+    const id = first?.id as string;
+    expect([first?.validFrom, first?.validTo]).toEqual(['2025-01-01', null]);
+    expect((await c.f.modules.splits.index()).at(I(1), '2026-04-01')?.splitId).toBe(id);
+    expect((await c.f.modules.splits.listSplits({ artistId: c.id('A') })).map((x) => x.id)).toEqual([id]);
+    expect(await perMonth(c)).toEqual({ '2026-02': { A: '25', B: '25' }, '2026-03': { B: '25' }, '2026-04': { B: '25' } });
+    // the version takes every write as before (no piece id exists)
+    const confirmed = await c.f.confirmSplit(id, c.appendix);
+    expect(confirmed.id).toBe(id);
+    await c.f.changeSplit({ isrc: I(1), from: '2026-04-01', shares: [{ artistId: c.id('A'), percent: '25' }, { artistId: c.id('B'), percent: '30' }], documentId: c.appendix });
+    expect(await perMonth(c)).toEqual({ '2026-02': { A: '25', B: '25' }, '2026-03': { B: '25' }, '2026-04': { B: '30' } });
+    await c.verify();
   });
 
-  it('case 5: the MC row and B keep their money; a participation artist_share from A gets 0 (the layers as they are)', async () => {
+  it('case 5: the MC row and B keep their money; a participation artist_share from A keeps its part (section C: the carves run on the signed split, the buyout after them)', async () => {
     const c = await world(async (c) => {
       await c.person('M', 'P');
       await c.f.createSplit({
@@ -152,8 +149,9 @@ describe('the buyout registry over the splits: the money (D-321)', () => {
     });
     expect((await c.amounts(I(1), '2026-02')).amounts).toEqual({ A: '20', B: '25', M: '10', P: '5' });
     await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2026-03-01', startDate: BUYOUT_FROM_START }]);
-    expect((await c.amounts(I(1), '2026-02')).amounts).toEqual({ B: '25', M: '10', P: '0' });
-    expect((await c.row('2026-02')).ours).toBe('65');
+    // before section C the overlay zeroed A first and P got 0 (ours 65); now P keeps its 5 and A's 20 goes to the label
+    expect((await c.amounts(I(1), '2026-02')).amounts).toEqual({ B: '25', M: '10', P: '5' });
+    expect((await c.row('2026-02')).ours).toBe('60');
     await c.verify();
   });
 
@@ -254,17 +252,37 @@ describe('the buyout registry over the splits: the money (D-321)', () => {
     expect((await c.amounts(I(2), '2026-03')).amounts).toEqual({ A: '10' });
   });
 
-  it('case 11: the edit form (splitsRaw) sees the signed shares; changeSplit after a buyout writes the signed shares, not 0', async () => {
+  it('case 12: the items of a dry run (`modules.buyoutItems`, D-323) reach calculate() in memory: nothing written, the money as with the stored item', async () => {
+    const c = await world(async (c) => {
+      await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });
+    });
+    const stack = await testStack();
+    const item = { itemId: 'mem-1', dealId: 'mem-deal', isrc: I(1), artistId: c.id('A'), boughtPoints: '5', buyoutDate: '2026-03-01', startDate: '2026-03-01', ownerId: c.owners.get('A') as string, labelId: null, documentId: null };
+    const dry = openFacade({ db: stack.db, orgId: stack.orgId, dataDir: '/nonexistent', payoutThresholdCents: 0, sources: c.f.modules.sources, modules: { buyoutItems: () => Promise.resolve([item]) } });
+    const amounts = async (f: { modules: typeof dry.modules; db: typeof dry.db }) =>
+      (await calculate({ ...f.modules, db: f.db })).units.map((u) => [u.reportingMonth, u.allocations.map((a) => `${c.names.get(a.artistId) ?? '?'} ${a.amount.toFixed()}`).join(', '), u.ours.toFixed()]);
+    expect(await amounts(dry)).toEqual([
+      ['2026-02', 'A 25, B 25', '50'],
+      ['2026-03', 'A 20, B 25', '55'],
+      ['2026-04', 'A 20, B 25', '55'],
+    ]);
+    expect(await c.f.modules.buyouts.listDeals()).toEqual([]);
+    // the same item stored acts the same
+    await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2026-03-01', boughtPoints: '5' }]);
+    expect(await amounts(c.f)).toEqual(await amounts(dry));
+  });
+
+  it('case 11: the edit form sees the signed shares (the module reads them as signed); changeSplit after a buyout writes the signed shares, not 0', async () => {
     const c = await world(async (c) => {
       await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });
     });
     await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2026-02-01' }]);
-    const form = await c.f.modules.splitsRaw.listSplits({ isrc: I(1) });
+    const form = await c.f.modules.splits.listSplits({ isrc: I(1) });
     expect(form.map((s) => s.shares.map((x) => [c.names.get(x.artistId), x.percent]))).toEqual([[['A', '25'], ['B', '25']]]);
     // the operator changes B from April with the shares of the form
     const shares = (form[0]?.shares ?? []).map((x) => ({ artistId: x.artistId, percent: x.artistId === c.id('B') ? '20' : x.percent }));
     await c.f.changeSplit({ isrc: I(1), from: '2026-04-01', shares, documentId: c.appendix });
-    const raw = await c.f.modules.splitsRaw.listSplits({ isrc: I(1) });
+    const raw = await c.f.modules.splits.listSplits({ isrc: I(1) });
     expect(raw.map((s) => [s.validFrom, s.shares.map((x) => [c.names.get(x.artistId), x.percent])])).toEqual([
       ['2025-01-01', [['A', '25'], ['B', '25']]],
       ['2026-04-01', [['A', '25'], ['B', '20']]],
@@ -273,7 +291,7 @@ describe('the buyout registry over the splits: the money (D-321)', () => {
   });
 });
 
-describe('case 10: the registry «whole share, from the start» = the buyout list of D-320 in money', () => {
+describe('case 10: the registry «whole share, from the start» = the buyout list of D-320 in money, except where a carve took from the seller', () => {
   afterEach(() => {
     process.env.ZERO_SPLITS_FILE = '';
     process.env.ZERO_BUYOUTS_FILE = '';
@@ -308,14 +326,17 @@ describe('case 10: the registry «whole share, from the start» = the buyout lis
     return [...out].filter(([, v]) => v !== '0').sort();
   };
 
-  it('a world with ZERO_SPLITS_FILE + ZERO_BUYOUTS_FILE and the same world with registry items instead of the file: equal B / C / ours per unit and owner balances', async () => {
+  it('a world with ZERO_SPLITS_FILE + ZERO_BUYOUTS_FILE and the same world with registry items instead of the file: equal B / C / ours per unit and owner balances on the ISRCs without a carve from the seller; on the ISRC with a pool the difference is exactly the fix of section C', async () => {
     const c = await Case.start();
-    await c.person('A', 'B', 'C');
+    await c.person('A', 'B', 'C', 'P');
     await c.second('A2', 'A');
     for (const i of [I(1), I(2)]) await c.track(i);
     // the module's own split of I(3) (outside the download): the registry acts there too, the file does not
     await c.track(I(3));
     await c.split(I(3), [['B', '40']], { from: '2025-01-01' });
+    // a pool of 7 % of net on I(2) (the module's participation): the file drops C's row, so A bears it all; the registry
+    // keeps C's signed row through the carves, so C bears its part pro rata before the buyout moves C's rest
+    await c.part(I(2), 'P', '7', 'net', 'artist_pool', { validFrom: '2025-01-01' });
     const f0 = c.f;
     await f0.setZeroParticipants(
       [
@@ -348,14 +369,23 @@ describe('case 10: the registry «whole share, from the start» = the buyout lis
     writeFileSync(buyoutsFile, `isrc;artist_id;pseudonym\n${I(1)};${c.id('A')};A\n${I(2)};${c.id('C')};C\n`);
 
     const stack = await testStack();
-    const open = () => openFacade({ db: stack.db, orgId: stack.orgId, dataDir: dir, payoutThresholdCents: 0, sources: testSources() });
-    const owners = ['A', 'B', 'C'].map((n) => c.owners.get(n) as string);
+    const open = () => openFacade({ db: stack.db, orgId: stack.orgId, dataDir: dir, payoutThresholdCents: 0, sources: c.f.modules.sources }); // the sources of the world (a new testSources() would reset the loaded files)
+    const names = ['A', 'B', 'C', 'P'];
     const snapshot = async (f: ReturnType<typeof open>) => {
       const calc = await calculate({ ...f.modules, db: f.db });
-      const balances = [];
-      for (const o of owners) balances.push(text(await f.ownerBalance(o)));
-      return { money: money(calc), artists: perArtist(calc), balances };
+      const balances: Record<string, string> = {};
+      const earned: Record<string, string> = {};
+      for (const n of names) {
+        const b = await f.ownerBalance(c.owners.get(n) as string);
+        balances[n] = text(b);
+        earned[n] = b.total.earned.toFixed();
+      }
+      return { money: money(calc), artists: perArtist(calc), balances, earned };
     };
+    const off = (xs: string[], isrc: string) => xs.filter((x) => !x.includes(`|${isrc}|`));
+    const on = (xs: string[], isrc: string) => xs.filter((x) => x.includes(`|${isrc}|`));
+    const offA = (xs: [string, string][], isrc: string) => xs.filter(([k]) => !k.startsWith(`${isrc}|`));
+    const onA = (xs: [string, string][], isrc: string) => xs.filter(([k]) => k.startsWith(`${isrc}|`));
 
     // world 1: the buyout list of the report processor (D-320)
     process.env.ZERO_SPLITS_FILE = splitsFile;
@@ -373,11 +403,24 @@ describe('case 10: the registry «whole share, from the start» = the buyout lis
     process.env.ZERO_BUYOUTS_FILE = '';
     const registryWorld = await snapshot(open());
 
-    expect(registryWorld.money).toEqual(listWorld.money);
-    expect(registryWorld.artists).toEqual(listWorld.artists);
-    expect(registryWorld.balances).toEqual(listWorld.balances);
+    // no carve from the seller (I(1), I(3)): byte for byte the list
+    expect(off(registryWorld.money, I(2))).toEqual(off(listWorld.money, I(2)));
+    expect(offA(registryWorld.artists, I(2))).toEqual(offA(listWorld.artists, I(2)));
+    for (const n of ['B', 'C']) expect(registryWorld.balances[n], n).toEqual(listWorld.balances[n]);
+    // P (the pool, a participation of I(2)) earns the same; only the period figures of its ISRC (others, ours) move by the fix
+    expect(registryWorld.earned.P).toBe(listWorld.earned.P);
+    // the pool on I(2), net 60 a month: the list: A 30 bears the pool 4.2 alone → A 25.8, ours 30; the registry: rows
+    // A 30 / C 12 bear it pro rata (A 3, C 1.2) → A 27, C's 10.8 to the label → ours 28.8: A +1.2 a month, ours −1.2
+    const units = (w: typeof listWorld) => on(w.money, I(2)).map((x) => x.replace(/^[^|]+\|/, ''));
+    expect(units(listWorld)).toEqual(MONTHS.map((m) => `${I(2)}|${m}|${m}|Test Label B=30 C=0 ours=30 label=30/ours`));
+    expect(units(registryWorld)).toEqual(MONTHS.map((m) => `${I(2)}|${m}|${m}|Test Label B=31.2 C=0 ours=28.8 label=28.8/ours`));
+    const amountOf = (w: typeof listWorld, who: string) => onA(w.artists, I(2)).filter(([k]) => k.includes(`|${c.id(who)}|`)).map(([, v]) => v);
+    expect(amountOf(listWorld, 'A')).toEqual(['25.8', '25.8', '25.8']);
+    expect(amountOf(registryWorld, 'A')).toEqual(['27', '27', '27']);
+    expect([amountOf(listWorld, 'P'), amountOf(registryWorld, 'P')]).toEqual([['4.2', '4.2', '4.2'], ['4.2', '4.2', '4.2']]);
+    expect(new Decimal(registryWorld.earned.A as string).sub(listWorld.earned.A as string).toFixed()).toBe('3.6');
 
-    // and the overlay over the list changes nothing (both at once)
+    // and the registry over the list changes nothing (both at once: the list already took the seller's row)
     process.env.ZERO_BUYOUTS_FILE = buyoutsFile;
     const both = await snapshot(open());
     expect(both).toEqual(listWorld);
@@ -523,9 +566,8 @@ describe('the owner\'s answers 7 and 8 of the buyouts', () => {
     const after = await publishing();
     expect(text(after)).toBe(text(before));
     expect((await c.f.pubV2Songs()).find((x) => x.songId === song.songId)?.source.rows.map((r) => `${r.pseudonym} ${r.share}`).sort()).toEqual(['A 50', 'B 50']);
-    // what the overlaid split would have given (the behaviour before the answer): the whole song to B
-    const overlaid = (await calculate({ ...m, db: c.f.db, publishing: pubV2Source(c.f.db, { ...m, splits: m.splits }) })).publishing;
-    expect(parts(overlaid)).toEqual([['B', '100']]);
+    // the facade's publishing is the source over the module's splits, which are the signed ones (section C)
+    expect(text((await calculate({ ...m, db: c.f.db, publishing: pubV2Source(c.f.db, { ...m, splits: m.splits }) })).publishing)).toBe(text(before));
     await c.verify();
   });
 
@@ -552,8 +594,8 @@ describe('the owner\'s answers 7 and 8 of the buyouts', () => {
     });
     // the label's own 50 of the version and the 20 of A bought
     expect((await c.row('2026-04')).ours).toBe('70');
-    // the signed version keeps A 20 (the overlay never writes)
-    const raw = await c.f.modules.splitsRaw.listSplits({ isrc: I(1) });
+    // the signed version keeps A 20 (a buyout never writes a split)
+    const raw = await c.f.modules.splits.listSplits({ isrc: I(1) });
     expect(raw.map((s) => [s.validFrom, s.shares.map((x) => [c.names.get(x.artistId), x.percent])])).toEqual([
       ['2025-01-01', [['A', '25'], ['B', '25']]],
       ['2026-04-01', [['A', '20'], ['B', '20'], ['M', '10']]],

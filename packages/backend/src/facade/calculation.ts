@@ -11,7 +11,9 @@ import { timed, timedStep, timedSync } from '../shared/timing';
 import {
   allocateLine,
   allocateUnit,
+  buyoutIndex,
   MASTER_LAYERS,
+  type BuyoutRegistryItem,
   type Allocation,
   type Category,
   type CReason,
@@ -127,6 +129,12 @@ export interface Modules {
   publishing: PublishingSource;
   /** Advertising expenses (D-156). */
   ads: AdsService;
+  /**
+   * The registry of master buyouts (D-321): its live items, read in the one snapshot and handed to the layers as the
+   * pure `buyoutsAt` (the layer `buyout` and the advertising, section C of the buyouts SPEC). The dry run of the
+   * transfer passes items as data here (`modules.buyoutItems`, `facade/modules.ts`).
+   */
+  buyouts: { activeItems(): Promise<readonly BuyoutRegistryItem[]> };
 }
 
 /**
@@ -153,6 +161,7 @@ export async function calculate(
     pubData,
     resolveOwner,
     adExpenses,
+    buyoutsAt,
   } = await timed('pg snapshot: reference data', () =>
     m.db.snapshot(async () => {
       const artistIndex = await timed('owners.artistIndex', () => m.owners.artistIndex());
@@ -181,7 +190,13 @@ export async function calculate(
       const docs = await timed('owners.documentInfo', () => m.owners.documentInfo(docIds));
       const resolveOwner = await m.owners.ownerResolver();
       const adExpenses: AdExpense[] = await timed('ads.list', () => m.ads.list({ active: true }));
+      // the buyout registry (section C): which items act is decided by their deal's document, read here
+      const buyoutItems = await timed('buyouts.activeItems', () => m.buyouts.activeItems());
+      const buyoutDocIds = [...new Set(buyoutItems.flatMap((i) => (i.documentId ? [i.documentId] : [])))];
+      const buyoutDocs = buyoutDocIds.length > 0 ? await m.owners.documentInfo(buyoutDocIds) : new Map<string, { status: string; kind: string }>();
+      const buyoutsAt = buyoutIndex(buyoutItems, (id) => buyoutDocs.get(id));
       return {
+        buyoutsAt,
         adExpenses,
         artistIndex,
         confirmedOwners,
@@ -211,6 +226,7 @@ export async function calculate(
     documentStatus,
     documentKind,
     confirmedOwners,
+    buyoutsAt,
   };
   const layers = opts.layers ?? MASTER_LAYERS;
 
@@ -340,6 +356,7 @@ export async function calculate(
         labelOwners,
         labelStringOf,
         bookOf,
+        buyoutsAt,
       }),
     );
   });

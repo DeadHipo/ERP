@@ -258,8 +258,8 @@ try {
   // 1. the ERP itself: the real services over the live database (as step 1 of compare.ts)
   const opened = openModules(stack.db, scope, { publishingDir: orgFilesDir(dataDir, stack.orgId, 'publishing') });
   const sources = createSourcesService({ registry, columnar, storageDir: orgFilesDir(dataDir, stack.orgId, 'sources') });
-  const publishing = pubV2Source(stack.db, { pubv2: opened.pubv2, links: opened.links, owners: opened.owners, splits: opened.splitsRaw }); // the signed splits, as the API (D-326)
-  const modules: Runtime['modules'] = { db: stack.db, owners: opened.owners, splits: opened.splits, labels: opened.labels, sources, publishing, ads: opened.ads };
+  const publishing = pubV2Source(stack.db, { pubv2: opened.pubv2, links: opened.links, owners: opened.owners, splits: opened.splits }); // the signed splits, as the API (D-326)
+  const modules: Runtime['modules'] = { db: stack.db, owners: opened.owners, splits: opened.splits, labels: opened.labels, sources, publishing, ads: opened.ads, buyouts: opened.buyouts };
   const erp = await evaluate({ modules, settlements: opened.settlements }, { thresholdCents });
   const groups = engineGroups(erp);
   erpCounts = Object.fromEntries(groups.map((g) => [g.kind, g.lines.length]));

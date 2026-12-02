@@ -22,6 +22,6 @@ describe('layer 2: perimeter (D-023, D-035)', () => {
   it('a known pair passes to the next layers', () => {
     const o = run(W, unit('100'));
     expect(o.state.status).toBe('allocated');
-    expect(o.states).toHaveLength(6);
+    expect(o.states).toHaveLength(7); // section C of the buyouts: + the layer buyout
   });
 });

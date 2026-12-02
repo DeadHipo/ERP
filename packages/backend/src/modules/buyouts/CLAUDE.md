@@ -10,7 +10,8 @@ required), which recalculates the past too; cancelling a deal cancels its items;
 (`buyout_cancelled`). No `area` and no song: publishing later, by its own migration.
 
 It computes no money and knows neither the owners nor the splits: the facade checks the owner, the pseudonym and the
-document (B4), and `facade/buyouts-overlay.ts` lays the live items (`activeItems()`: live items of live deals with the
-deal's document) over the answers of the splits module when they are read; which items act (no document or an approved
-one) is decided there. The split versions are never written by a buyout here. DDL `migrations/postgres/0046_buyouts.sql`,
+document (B4); `calculate()` reads the live items (`activeItems()`: live items of live deals with the deal's document)
+in its one snapshot and the layer `facade/layers/buyout.ts` moves the seller's money after the carves (section C of
+the buyouts SPEC; which items act — no document or an approved one — is decided there, `buyoutIndex`). The split
+versions are never written by a buyout here; the splits are read as signed everywhere. DDL `migrations/postgres/0046_buyouts.sql`,
 Drizzle `schema.ts` (schema `buyouts`; change both); every statement through `shared/org-scope.ts`.

@@ -15,7 +15,6 @@ import { LabelField, useLabelChoice } from '../../../components/fields/LabelFiel
 import { useOwnLabels } from '../../../components/LabelSwitch';
 import { SelectField } from '../../../components/fields/SelectField';
 import { TextField } from '../../../components/fields/TextField';
-import { actionSplitId } from '../../../lib/buyouts';
 import { fmt, ru } from '../../../i18n/ru';
 import { ALL_DOCUMENT_KINDS } from '../../../lib/document-kinds';
 
@@ -152,8 +151,7 @@ export function ConfirmSplitWithDocumentDialog(props: { documentId: string; titl
   const [splitId, setSplitId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const splits = useQuery({ ...splitQueries.page({ isrc: isrc ?? undefined, limit: 500 }), enabled: isrc !== null });
-  // pieces of one version cut by a buyout (D-321) are one stored version: list it once and confirm the version
-  const open = (splits.data?.items ?? []).filter((s, i, all) => s.documentId === null && all.findIndex((x) => actionSplitId(x) === actionSplitId(s)) === i);
+  const open = (splits.data?.items ?? []).filter((s) => s.documentId === null);
   const split = open.find((s) => s.id === splitId);
   const run = useAction((id: string) => api.splits.confirm(id, { documentId: props.documentId }), {
     invalidate: 'all',
@@ -194,7 +192,7 @@ export function ConfirmSplitWithDocumentDialog(props: { documentId: string; titl
         title={ru.actions.confirm.confirmSplitTitle}
         lines={[...ru.actions.confirm.confirmSplitLines(isrc ?? '', rows, split ? `${split.validFrom} → ${split.validTo ?? ru.reference.common.open}` : '', props.title)]}
         isPending={run.isPending}
-        onConfirm={() => split && run.mutate(actionSplitId(split), { onSuccess: props.onClose, onSettled: () => setConfirm(false) })}
+        onConfirm={() => split && run.mutate(split.id, { onSuccess: props.onClose, onSettled: () => setConfirm(false) })}
       />
     </>
   );

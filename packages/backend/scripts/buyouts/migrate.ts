@@ -11,15 +11,17 @@
  * class + `summary.json`), with the money compared: `calculate()` with the items of the transfer laid over the splits
  * in memory and WITHOUT `ZERO_BUYOUTS_FILE`, against the current one (with `ZERO_BUYOUTS_FILE`): Σ per pseudonym and
  * month, the largest differences. Every item starts at 1970-01-01 (D-324); the per class money is split at the month the
- * buyout was read from (`readFrom`). The items are handed to the overlay as data (`modules.buyoutItems`), so the dry run
+ * buyout was read from (`readFrom`). The items are handed to `calculate()` as data (`modules.buyoutItems`: the layer
+ * `buyout` and the advertising read them, section C of the buyouts SPEC), so the dry run
  * needs no schema `buyouts` in the store. `--apply` writes the deals and items (schema `buyouts` only,
  * `source = 'migration'`, one transaction, idempotent by the key of an item) and refuses a store without the schema.
  * `ZERO_SPLITS_FILE` / `ZERO_BUYOUTS_FILE` are read from the environment (`.env`); a relative path is of the repo root.
  * The money difference is attributed per pair (pseudonym × ISRC) to a cause (`money_by_cause.csv`).
- * `--publishing` (dry run only) also compares the publishing money of the old source (a registrar's song following its
- * track over the overlaid splits, HEAD before the owner's answer 7) with the new one (over the signed splits): (a) in
- * today's settings (with `ZERO_BUYOUTS_FILE`, no item in the store) and (b) in the world after `--apply` (the items in
- * memory, no `ZERO_BUYOUTS_FILE`); `publishing_diff_{today,after_apply}.csv`.
+ * `--publishing` (dry run only) compares the publishing money of the facade's source with a source built over the
+ * module's splits: since section C of the buyouts SPEC both read the signed splits (the overlay of D-321 is gone), so
+ * the difference is 0 by construction, a check that a master buyout never moves publishing (the owner's answer 7):
+ * (a) in today's settings (with `ZERO_BUYOUTS_FILE`, no item in the store) and (b) in the world after `--apply` (the
+ * items in memory, no `ZERO_BUYOUTS_FILE`); `publishing_diff_{today,after_apply}.csv`.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -80,7 +82,7 @@ const facadeWith = (modules: Parameters<typeof openFacade>[0]['modules']) =>
   openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 0, sources: stack.sources, modules });
 
 try {
-  // the ERP's own versions: no download of zero-erp, no overlay
+  // the ERP's own versions: no download of zero-erp, no registry items
   const own = facadeWith({ zeroSplitsFile: '', zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve([]) });
   const registry = await readRegistry(resolve(registryPath));
   const processor = readProcessor(resolve(rpPath));
@@ -119,7 +121,7 @@ try {
 async function moneyOf(f: ReturnType<typeof facadeWith>) {
   const m = f.modules;
   const ops = await m.settlements.allOperations();
-  const calc = await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing: m.publishing, ads: m.ads }, ops.flatMap((o) => [o.documentId, o.paymentProofId].filter((x): x is string => !!x)));
+  const calc = await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing: m.publishing, ads: m.ads, buyouts: m.buyouts }, ops.flatMap((o) => [o.documentId, o.paymentProofId].filter((x): x is string => !!x)));
   const byArtistMonth = new Map<string, { b: Decimal; c: Decimal }>();
   const byArtistIsrc = new Map<string, Decimal>();
   const label = new Map<string, { ours: Decimal; c: Decimal; a: Decimal }>();
@@ -277,12 +279,12 @@ async function compareMoney(plan: Plan, processor: { isrc: string; artistId: str
   // a part bought on an ISRC whose versions are the ERP's own: those versions hold the share after the fall already
   const partial = plan.items.filter((i) => i.boughtPoints !== null);
   const partialIsrcs = [...new Set(partial.map((i) => i.isrc))];
-  const listed = partialIsrcs.length > 0 ? await nwFacade.modules.splitsRaw.listSplits({ isrcs: partialIsrcs }) : [];
+  const listed = partialIsrcs.length > 0 ? await nwFacade.modules.splits.listSplits({ isrcs: partialIsrcs }) : [];
   const ownIsrcs = new Set(listed.filter((v) => v.origin !== 'zero').map((v) => v.isrc));
   const onOwn = partial.filter((i) => ownIsrcs.has(i.isrc));
   writeCsv('partial_items_on_erp_versions', onOwn.map((i) => ({ isrc: i.isrc, artist_id: i.artistId, bought_points: i.boughtPoints, start_date: i.startDate, read_from: i.readFrom, class: i.cls })));
   const oursDiff = [...new Set([...cur.label.keys(), ...nw.label.keys()])].reduce((s, m) => s.add((nw.label.get(m)?.ours ?? ZERO).sub(cur.label.get(m)?.ours ?? ZERO)), ZERO);
-  // a part was measured against the ERP share before the fall (at the month it was read from), but the overlay takes it
+  // a part was measured against the ERP share before the fall (at the month it was read from), but the buyout layer takes it
   // off the zero-erp share
   const index = await nwFacade.modules.owners.artistIndex();
   const canon = (id: string) => index.get(id)?.id ?? id;
@@ -343,7 +345,7 @@ function publishingOf(calc: Awaited<ReturnType<typeof calculate>>) {
 }
 
 /**
- * The publishing money: the old source (over the overlaid splits) against the new one (over the signed splits), in one
+ * The publishing money: the facade's source against one built over the module's splits (both signed since section C), in one
  * world (one facade): only `m.publishing` differs. `world`: today (`ZERO_BUYOUTS_FILE`, the store's items) or after
  * `--apply` (the items in memory, no `ZERO_BUYOUTS_FILE`).
  */
@@ -357,7 +359,7 @@ async function comparePublishing(plan: Plan) {
   const one = async (name: string, f: ReturnType<typeof facadeWith>) => {
     const m = f.modules;
     const run = async (publishing: typeof m.publishing) =>
-      publishingOf(await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing, ads: m.ads }));
+      publishingOf(await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing, ads: m.ads, buyouts: m.buyouts }));
     const t0 = Date.now();
     const nw = await run(m.publishing);
     const old = await run(pubV2Source(stack.db, { pubv2: m.pubv2, links: m.links, owners: m.owners, splits: m.splits }));
@@ -379,7 +381,7 @@ async function comparePublishing(plan: Plan) {
     };
   };
   const res = {
-    note: 'today: by construction 0 (no buyout items in the store: the overlaid and the signed splits are the same reads); after_apply: the old source against the new one with the items of the transfer',
+    note: 'today: by construction 0 (both sources read the signed splits since section C of the buyouts SPEC); after_apply: the old source against the new one with the items of the transfer',
     // the live store has no items (and no schema `buyouts` before the owner's migration): none, as the store would give
     today: await one('today', facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: zeroBuyouts, buyoutItems: () => Promise.resolve([]) })),
     after_apply: await one('after_apply', facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve(planActiveItems(plan)) })),

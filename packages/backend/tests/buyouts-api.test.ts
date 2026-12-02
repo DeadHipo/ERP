@@ -5,8 +5,8 @@ import { labelsViewer } from '../src/facade/viewer';
 import { BUYOUT_FROM_START } from '../src/modules/buyouts';
 
 // D-322: the API of the buyout registry through the facade: the checks of an item, the states of the screen, the
-// marks of the split reads (the effective share, the signed share, the stored version of a piece) and what an edit
-// form must send. Synthetic names and ISRCs only.
+// marks of the split reads (the effective share by the rule of the layer, the signed share; section C: no version is cut)
+// and what an edit form must send. Synthetic names and ISRCs only.
 
 /** A 25 / B 25 / label 50 on I(1) from 2025-01, one Believe file of 100 in March 2026. */
 async function world(extra: (c: Case) => Promise<void> = async () => undefined) {
@@ -20,7 +20,7 @@ async function world(extra: (c: Case) => Promise<void> = async () => undefined) 
 }
 
 type Share = { artistId: string; percent: string; buyout?: { signedPercent: string; state: string; dealId: string; startDate: string } };
-type Row = { id: string; baseSplitId: string; validFrom: string; shares: Share[] };
+type Row = { id: string; validFrom: string; shares: Share[] };
 
 /** What the edit forms of the screens do (D-322): the signed share of a bought row, else the share as read. */
 const formPercent = (s: Share) => s.buyout?.signedPercent ?? s.percent;
@@ -100,29 +100,30 @@ describe('the buyout registry through the facade (D-322)', () => {
     expect((await f.listBuyouts({ artistId: c.id('C') })).items.map((d) => d.id)).toEqual([cDeal.id]);
   });
 
-  it('the split reads: the effective share, the signed share and the deal on the row of the seller; the piece names its version', async () => {
+  it('the split reads: the effective share, the signed share and the deal on the row of the seller; the version is not cut (section C)', async () => {
     const c = await world();
     const f = c.f;
     const deal = await f.createBuyout(
       { ownerId: c.owners.get('A') as string, items: [{ isrc: I(1), artistId: c.id('A'), buyoutDate: '2026-02-20', boughtPoints: '12' }] },
       'tester',
     );
-    const [version] = await f.modules.splitsRaw.listSplits({ isrc: I(1) });
+    const [version] = await f.modules.splits.listSplits({ isrc: I(1) });
     const vid = version?.id as string;
     const listed = (await f.listSplits({ isrc: I(1) })).items as unknown as Row[];
-    expect(listed.map((s) => [s.id, s.baseSplitId, s.validFrom, s.shares.map((x) => [c.names.get(x.artistId), x.percent, x.buyout?.signedPercent ?? null])])).toEqual([
-      [vid, vid, '2025-01-01', [['A', '25', null], ['B', '25', null]]],
-      [`${vid}~2026-02`, vid, '2026-02-01', [['A', '13', '25'], ['B', '25', null]]],
+    expect(listed.map((s) => [s.id, s.validFrom, s.shares.map((x) => [c.names.get(x.artistId), x.percent, x.buyout?.signedPercent ?? null])])).toEqual([
+      [vid, '2025-01-01', [['A', '13', '25'], ['B', '25', null]]],
     ]);
-    expect(listed[1]?.shares[0]?.buyout).toMatchObject({ dealId: deal.id, itemId: deal.items[0]?.id, startDate: '2026-02-20', buyoutDate: '2026-02-20', boughtPoints: '12', state: 'waiting_document' });
+    // the module keeps the signed share
+    expect(version?.shares.map((x) => x.percent)).toEqual(['25', '25']);
+    expect(listed[0]?.shares[0]?.buyout).toMatchObject({ dealId: deal.id, itemId: deal.items[0]?.id, startDate: '2026-02-20', buyoutDate: '2026-02-20', boughtPoints: '12', state: 'waiting_document' });
     // the same marks on P15 (POST /splits/query) and on the rules tab of the track (GET /tracks/:isrc/money)
     const queried = (await f.splitsOf([I(1)])).items[0]?.splits as unknown as Row[];
-    expect(queried).toEqual(listed.map((s) => expect.objectContaining({ id: s.id, baseSplitId: s.baseSplitId, shares: s.shares.map((x) => expect.objectContaining(x)) })));
+    expect(queried).toEqual(listed.map((s) => expect.objectContaining({ id: s.id, shares: s.shares.map((x) => expect.objectContaining(x)) })));
     const money = (await f.trackMoney(I(1))).splits as unknown as Row[];
-    expect(money.map((s) => s.shares.map((x) => x.buyout?.signedPercent ?? null))).toEqual([[null, null], ['25', null]]);
+    expect(money.map((s) => s.shares.map((x) => [x.percent, x.buyout?.signedPercent ?? null]))).toEqual([[['13', '25'], ['25', null]]]);
     // a viewer of the label of the files sees the marks; a viewer of another label does not see the ISRC at all
     const mine = (await f.listSplits({ isrc: I(1) }, labelsViewer([f.testLabels['0to8']]))).items as unknown as Row[];
-    expect(mine[1]?.shares[0]?.buyout?.signedPercent).toBe('25');
+    expect(mine[0]?.shares[0]?.buyout?.signedPercent).toBe('25');
     expect((await f.listSplits({ isrc: I(1) }, labelsViewer([f.testLabels.Echo8]))).items).toEqual([]);
     expect((await f.splitsOf([I(1)], labelsViewer([f.testLabels.Echo8]))).items).toEqual([]);
   });
@@ -144,20 +145,20 @@ describe('the buyout registry through the facade (D-322)', () => {
       shares: newest.shares.map((x) => ({ artistId: x.artistId, percent: x.artistId === c.id('B') ? '20' : formPercent(x) })),
       documentId: c.appendix,
     });
-    const raw = await f.modules.splitsRaw.listSplits({ isrc: I(1) });
+    const raw = await f.modules.splits.listSplits({ isrc: I(1) });
     expect(raw.map((s) => [s.validFrom, s.shares.map((x) => [c.names.get(x.artistId), x.percent])])).toEqual([
       ['2025-01-01', [['A', '25'], ['B', '25']]],
       ['2026-04-01', [['A', '25'], ['B', '20']]],
     ]);
     const after = (await f.listSplits({ isrc: I(1) })).items as unknown as Row[];
+    // both versions reach the bound (January 2026): the seller's row shows the effective 13 beside the signed 25
     expect(after.map((s) => [s.validFrom, s.shares.map((x) => [c.names.get(x.artistId), x.percent, formPercent(x)])])).toEqual([
-      ['2025-01-01', [['A', '25', '25'], ['B', '25', '25']]],
-      ['2026-01-01', [['A', '13', '25'], ['B', '25', '25']]],
+      ['2025-01-01', [['A', '13', '25'], ['B', '25', '25']]],
       ['2026-04-01', [['A', '13', '25'], ['B', '20', '20']]],
     ]);
   });
 
-  it('a piece of a version: the actions name `baseSplitId` (confirm works on the version); the piece id itself is refused with 409 split_id_synthetic', async () => {
+  it('section C: a version under a buyout is one stored version: confirm names its id', async () => {
     const c = await world(async (c) => {
       await c.track(I(2));
       await c.split(I(2), [['A', '30']], { from: '2025-01-01', doc: null });
@@ -165,17 +166,11 @@ describe('the buyout registry through the facade (D-322)', () => {
     const f = c.f;
     await f.createBuyout({ ownerId: c.owners.get('A') as string, items: [{ isrc: I(2), artistId: c.id('A'), buyoutDate: '2026-02-01' }] }, 'tester');
     const unconfirmed = (await f.listSplits({ status: 'unconfirmed' })).items as unknown as Row[];
-    expect(unconfirmed.map((s) => [s.validFrom, s.id === s.baseSplitId])).toEqual([
-      ['2025-01-01', true],
-      ['2026-02-01', false],
-    ]);
-    const piece = unconfirmed[1] as Row;
-    await expect(f.confirmSplit(piece.id, c.appendix)).rejects.toMatchObject({ statusCode: 409, code: 'split_id_synthetic' });
-    const confirmed = await f.confirmSplit(piece.baseSplitId, c.appendix);
-    expect(confirmed.id).toBe(piece.baseSplitId);
+    expect(unconfirmed.map((s) => [s.validFrom, s.shares.map((x) => [x.percent, x.buyout?.signedPercent ?? null])])).toEqual([['2025-01-01', [['0', '30']]]]);
+    const version = unconfirmed[0] as Row;
+    const confirmed = await f.confirmSplit(version.id, c.appendix);
+    expect(confirmed.id).toBe(version.id);
     expect((await f.listSplits({ status: 'unconfirmed' })).items).toEqual([]);
-    // the assumption by split ids takes the version too
-    await expect(f.assumeSplits({ labelId: f.testLabels['0to8'], splitIds: [piece.id], reason: 'x' })).rejects.toMatchObject({ code: 'split_id_synthetic' });
   });
 
   it('a merged owner: the deal is stored under the survivor, items of either side pass, the owner filter and the ISRC filter find it', async () => {

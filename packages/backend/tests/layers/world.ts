@@ -63,6 +63,8 @@ export interface World {
   labels?: LabelSpec[];
   /** pairs `isrc|upc` known in module 1; default: every ISRC of the splits and participations with UPC */
   pairs?: string[];
+  /** acting buyout items (section C): seller as stored, points (null = whole), bound (default: from the start) */
+  buyouts?: { isrc?: string; artist: string; points?: string | null; from?: string }[];
 }
 
 // D-232: the sublabel rule model removed (NoGhost and qaraqshy were sublabels with rules); their strings stay as
@@ -85,6 +87,7 @@ export function makeContext(w: World = {}): LayerContext {
   const ids = new Set<string>();
   for (const sp of Object.values(w.splits ?? {})) for (const s of sp) for (const [a] of s.shares) ids.add(a);
   for (const p of w.parts ?? []) ids.add(p.artist);
+  for (const b of w.buyouts ?? []) ids.add(b.artist);
   for (const id of ids) {
     const live = w.merged?.[id] ?? id;
     artistIndex.set(id, { id: live, pseudonym: live, ownerId: ownerOf(live) });
@@ -137,6 +140,10 @@ export function makeContext(w: World = {}): LayerContext {
     documentStatus: (id) => (id ? (DOCS[id]?.status ?? 'missing') : 'missing'),
     documentKind: (id) => (id ? DOCS[id]?.kind : undefined),
     confirmedOwners,
+    buyoutsAt: (isrc, date) =>
+      (w.buyouts ?? [])
+        .filter((b) => (b.isrc ?? I1) === isrc && (b.from ?? '1970-01-01') <= date)
+        .map((b, i) => ({ itemId: `item-${i}`, dealId: 'deal', artistId: b.artist, boughtPoints: b.points == null ? null : new Decimal(b.points) })),
   };
 }
 

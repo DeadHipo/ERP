@@ -217,6 +217,7 @@ export const catalog = {
       'off-the-top': 'сверху',
       split: 'сплит',
       carve: 'вырезы',
+      buyout: 'выкуп',
       categorise: 'категории',
     },
     allocLayer: { split: 'сплит', top: 'сверху', carve: 'вырез', sublabel: 'сублейбл' },

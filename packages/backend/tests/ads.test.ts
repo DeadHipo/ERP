@@ -40,7 +40,7 @@ const ad = (over: Partial<AdExpense> = {}): AdExpense => ({
 });
 
 /** A hand-built context: artists a, b (persons), mc (MC pseudonym), brand (a label owner), sub (a label owner's pseudonym). */
-function world(opts: { split?: [string, string][] | null; mc?: string[] } = {}) {
+function world(opts: { split?: [string, string][] | null; mc?: string[]; buyouts?: [string, string | null][] } = {}) {
   const artists = new Map(
     [
       ['a', 'Artist A', 'oa'],
@@ -75,6 +75,8 @@ function world(opts: { split?: [string, string][] | null; mc?: string[] } = {}) 
     labelOwners: new Set(['olabel', 'osub']),
     labelStringOf: () => 'Test Label',
     bookOf: () => 'L-own',
+    // [seller, points bought | null = whole] acting at every date (C3 of the buyouts SPEC)
+    buyoutsAt: () => (opts.buyouts ?? []).map(([artistId, p], i) => ({ itemId: `i${i}`, dealId: 'd1', artistId, boughtPoints: p === null ? null : D(p) })),
   };
   return ctx;
 }
@@ -112,6 +114,33 @@ describe('ads: allocation of one expense (pure)', () => {
   });
 
   // D-232: the sublabel rule model removed (a sublabel with a rule bore the unrecovered part as a debt on its pseudonym)
+
+  it('C3 of the buyouts: a seller bought whole is not charged; its part (by the signed split) is unrecovered, borne by the label', () => {
+    // signed a 30 / b 20: parts 60 / 40; a bought whole → a recovers 0, b 40, the label bears 60
+    const r = allocateAd(ad(), world({ buyouts: [['a', null]] }));
+    expect(r.parts.map((p) => [p.artistId, p.amount.toFixed(), p.recovered.toFixed()])).toEqual([
+      ['a', '60', '0'],
+      ['b', '40', '40'],
+    ]);
+    expect(r.unrecovered.toFixed()).toBe('60');
+    expect(r.borneBy).toEqual({ kind: 'ours', amount: D('60') });
+    expect(adPositionsByOwner([r]).get('oa')).toBeUndefined();
+  });
+
+  it('C3 of the buyouts: a part bought: only part × bought / signed is left out (a 10 of 30 bought: 60 − 20 = 40 charged; recovery 50 % → 20)', () => {
+    const r = allocateAd(ad({ recoveryPercent: '50' }), world({ buyouts: [['a', '10']] }));
+    expect(r.parts.map((p) => [p.artistId, p.amount.toFixed(), p.recovered.toFixed()])).toEqual([
+      ['a', '60', '20'],
+      ['b', '40', '20'],
+    ]);
+    expect(r.unrecovered.toFixed()).toBe('60');
+    // a non-terminating fraction: 7 of 30 → 60 × 7 / 30 = 14 exactly; 10 of 30 of a 100.00 part of one artist → q(100/3)
+    const one = allocateAd(ad(), world({ split: [['a', '30']], buyouts: [['a', '10']] }));
+    expect(one.parts.map((p) => p.recovered.toFixed())).toEqual(['66.666666666667']);
+    expect(one.unrecovered.add(one.parts[0]?.recovered ?? D('0')).toFixed()).toBe('100');
+    // a seller not in the split, or a buyer of nothing, changes nothing
+    expect(allocateAd(ad(), world({ buyouts: [['x', null]] })).parts.map((p) => p.recovered.toFixed())).toEqual(['60', '40']);
+  });
 
   it('no split: the whole expense is ours, status no_split', () => {
     const r = allocateAd(ad(), world({ split: null }));

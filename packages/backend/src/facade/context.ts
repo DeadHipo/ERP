@@ -11,7 +11,7 @@ import { type AuditService } from '../modules/audit';
 import { type AdsService } from '../modules/ads';
 import { artistReach, ownerReach } from './owner-scope';
 import { scoped, type UnitScope } from './scope';
-import { calculate, type PeriodFilter } from './calculation';
+import { calculate, type Modules, type PeriodFilter } from './calculation';
 import { artistBalance, ownerBalance, type BalanceView } from './balance';
 import { labelBook, labelVisibility, type LabelBook } from './label-scope';
 import { payoutGate } from './payout-gate';
@@ -111,10 +111,10 @@ export function createFacadeContext(
   m: {
     db: Db;
     owners: OwnersService;
-    /** The splits with the buyout overlay (D-321): the money, the reports, the read screens. */
+    /** The splits as signed (the buyout is the master layer `layers/buyout.ts`, section C of the buyouts SPEC). */
     splits: SplitsService;
-    /** The signed splits (no buyout overlay, D-321): every write of splits and participations, the edit forms. */
-    splitsRaw: SplitsService;
+    /** The registry of master buyouts (D-321): the money reads its live items (`Modules.buyouts` of `calculate()`). */
+    buyouts: Modules['buyouts'];
     labels: LabelsService;
     sources: SourcesService;
     settlements: SettlementsService;
@@ -123,9 +123,9 @@ export function createFacadeContext(
     ads: AdsService;
   },
 ) {
-  const { db, owners, splits, splitsRaw, labels, sources, settlements, publishing, audit, ads } = m;
+  const { db, owners, splits, buyouts, labels, sources, settlements, publishing, audit, ads } = m;
   const payments = config.paymentService ?? stubPaymentService;
-  const modules = { db, owners, splits, labels, sources, publishing, ads };
+  const modules: Modules = { db, owners, splits, labels, sources, publishing, ads, buyouts };
 
   /**
    * Payouts of an owner that block new money going out: no payment proof, a deferred one, or a proof that is not
@@ -428,7 +428,6 @@ export function createFacadeContext(
     db,
     owners,
     splits,
-    splitsRaw,
     labels,
     sources,
     settlements,

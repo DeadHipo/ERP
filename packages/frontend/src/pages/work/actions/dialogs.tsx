@@ -26,7 +26,7 @@ import { fmt, ru } from '../../../i18n/ru';
 import { DocumentStep, type ReadyDocument } from './DocumentStep';
 import { useApproveLines } from './approve-lines';
 import { SPLIT_STEP_KINDS } from '../../../lib/document-kinds';
-import { actionSplitId, signedPercent, signedShares } from '../../../lib/buyouts';
+import { signedPercent, signedShares } from '../../../lib/buyouts';
 
 // The dialogs of the queue and signal actions (16 §2.6, §2.7; 17 §6). Each is opened by the page for one row and
 // closed by `onClose` after its final write succeeded. Irreversible final steps go through `ConfirmDialog`. The owner
@@ -70,12 +70,10 @@ function Submit(props: { name?: string; op: OperationKey; label: string; disable
 
 export function ConfirmSplitDialog(props: { splitId: string; isrc: string; onClose: () => void }) {
   const list = useQuery(splitQueries.list(props.isrc));
-  // the row of the queue may name a piece `<version>~<YYYY-MM>` of a version cut by a buyout (D-321): find it by either
-  // id and confirm the stored version (`baseSplitId`), never the piece (the backend refuses it: split_id_synthetic)
-  const split = list.data?.items.find((s) => s.id === props.splitId) ?? list.data?.items.find((s) => s.baseSplitId === props.splitId);
+  const split = list.data?.items.find((s) => s.id === props.splitId);
   const [doc, setDoc] = useState<ReadyDocument | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const run = useAction((documentId: string) => api.splits.confirm(actionSplitId(split ?? { id: props.splitId }), { documentId }), {
+  const run = useAction((documentId: string) => api.splits.confirm(props.splitId, { documentId }), {
     invalidate: 'all',
     success: (s) => fmt(a.toast.splitConfirmed, { isrc: s.isrc }),
   });
@@ -124,8 +122,7 @@ export function ReplaceDocumentDialog(props: {
   const [confirm, setConfirm] = useState(false);
   const splits = useQuery({ ...splitQueries.list(props.isrc ?? undefined), enabled: props.kind === 'split' });
   const parts = useQuery({ ...splitQueries.participations(props.isrc ?? undefined), enabled: props.kind === 'participation' });
-  // a piece of a version cut by a buyout (D-321) is found by its own id or by the stored version's
-  const split = splits.data?.items.find((s) => s.id === props.ruleId) ?? splits.data?.items.find((s) => s.baseSplitId === props.ruleId);
+  const split = splits.data?.items.find((s) => s.id === props.ruleId);
   const part = parts.data?.items.find((p) => p.id === props.ruleId);
   const found = props.kind === 'split' ? !!split : !!part;
   const from = monthStart(month);

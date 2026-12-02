@@ -113,20 +113,28 @@ describe('module boundaries (README 4)', () => {
       expect(readFileSync(file, 'utf8'), file).not.toMatch(/sublabelTerms|sublabel_terms|listSublabels|labels\.sublabels|sublabel-report|from '\.\/sublabels'/);
   });
 
-  it('D-321 (explicit exception): the buyout registry is an input of the money only through the overlay of the splits', () => {
-    // the registry is read by the overlay of the splits module (facade/buyouts-overlay.ts), opened in modules.ts, and
-    // written / shown by the facade methods of the registry (facade/buyouts-api.ts, D-322: the API, the states, the
-    // marks of the split reads; no money); calculation.ts, the layers and the balance read the splits as before and never the registry itself
+  it('D-321 / section C of the buyouts SPEC (explicit exception): the buyout registry is an input of the money only through calculate() and the pure buyoutsAt of the layers', () => {
+    // the registry is opened in modules.ts and written / shown by the facade methods of the registry (buyouts-api.ts:
+    // the API, the states, the marks of the split reads; no money); calculation.ts reads its live items (`activeItems`)
+    // in its one snapshot through the shape `Modules.buyouts`, without importing the module; the layers and ads.ts know
+    // only `ctx.buyoutsAt`; the balance and the scopes never read the registry
     const readers = filesOf(join(SRC, 'facade'))
       .filter((f) => /from '[^']*modules\/buyouts'/.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(join(SRC, 'facade').length + 1))
       .sort();
-    expect(readers).toEqual(['buyouts-api.ts', 'buyouts-overlay.ts', 'modules.ts']);
+    expect(readers).toEqual(['buyouts-api.ts', 'modules.ts']);
+    const callers = filesOf(join(SRC, 'facade'))
+      .filter((f) => /\.activeItems\(/.test(readFileSync(f, 'utf8')))
+      .map((f) => f.slice(join(SRC, 'facade').length + 1))
+      .sort();
+    expect(callers).toEqual(['buyouts-api.ts', 'calculation.ts', 'modules.ts']);
     const calc = [
       ...filesOf(join(SRC, 'facade', 'layers')),
       ...['calculation.ts', 'balance.ts', 'scope.ts', 'owner-scope.ts', 'label-scope.ts', 'ads.ts'].map((f) => join(SRC, 'facade', f)),
     ];
-    for (const file of calc) expect(readFileSync(file, 'utf8'), file).not.toMatch(/modules\/buyouts|buyouts-overlay|buyouts-api|activeItems|buyoutsWrap/);
+    for (const file of calc) expect(readFileSync(file, 'utf8'), file).not.toMatch(/modules\/buyouts|buyouts-overlay|buyouts-api|buyoutsWrap/);
+    for (const file of [...filesOf(join(SRC, 'facade', 'layers')), ...['balance.ts', 'scope.ts', 'owner-scope.ts', 'label-scope.ts', 'ads.ts'].map((f) => join(SRC, 'facade', f))])
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/activeItems/);
   });
 
   it('the onboarding checklist never calculates (D-172): no import of the calculation, no calculate(), no units read', () => {

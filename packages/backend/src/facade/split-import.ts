@@ -603,8 +603,8 @@ function classify(
 // ------------------------------------------------------------------ the facade method
 
 export function splitImportApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof splitsApi>, 'createSplit' | 'changeSplit'>) {
-  // D-321: the import compares and writes the signed shares, never the buyout overlay
-  const { db, owners, splitsRaw: splits, labels, sources, assertOwnLabel, scopeOf } = ctx;
+  // the import compares and writes the signed shares (the splits are read as signed, section C of the buyouts SPEC)
+  const { db, owners, splits, labels, sources, assertOwnLabel, scopeOf } = ctx;
 
   /** Where the ISRCs of the import already sit: the files of the label, of another label, of a file without one. */
   async function booksOf(labelId: string): Promise<Books> {

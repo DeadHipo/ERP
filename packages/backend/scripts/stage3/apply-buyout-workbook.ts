@@ -90,7 +90,7 @@ const stack = await connectOrg({ dataDir, org: ORG });
 const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
 try {
   // D-321: the signed shares (no buyout overlay): this script writes split versions from them
-  const { labels, owners, splitsRaw: splits } = f.modules;
+  const { labels, owners, splits } = f.modules;
   const zero = (await labels.index()).ownLabels().find((l) => l.name === '0to8');
   if (!zero) throw new Error('no own label named 0to8');
   const zeroId = zero.id;

@@ -237,13 +237,12 @@ describe('split import: the row classes', () => {
     ]);
   });
 
-  // D-321: the facade writes splits through `splitsRaw` (no buyout overlay)
   it('all or nothing: a refusal of the facade at the second group writes nothing and keeps its code as details.cause', async () => {
     const f = await newFacade();
     const before = (await f.modules.owners.listOwners()).length;
-    const original = f.modules.splitsRaw.createSplit.bind(f.modules.splitsRaw);
+    const original = f.modules.splits.createSplit.bind(f.modules.splits);
     let calls = 0;
-    const spy = vi.spyOn(f.modules.splitsRaw, 'createSplit').mockImplementation(async (input) => {
+    const spy = vi.spyOn(f.modules.splits, 'createSplit').mockImplementation(async (input) => {
       if (++calls === 2) throw new ConflictError('synthetic overlap', 'split_overlap');
       return original(input);
     });

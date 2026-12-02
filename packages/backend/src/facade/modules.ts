@@ -10,23 +10,19 @@ import { openLinksModule } from '../modules/links';
 import { openAuditModule } from '../modules/audit';
 import { openAdsModule } from '../modules/ads';
 import { openBuyoutsModule, type ActiveBuyoutItem } from '../modules/buyouts';
-import type { SplitsRepository } from '../modules/splits';
 import { zeroSplitsWrap } from './zero-splits-source';
-import { buyoutsWrap } from './buyouts-overlay';
 
 /**
  * The 9 PostgreSQL modules opened under one organization (D-170): every statement of every repository is filtered by
  * `org` (`shared/org-scope.ts`), so a facade over them never sees a row of another organization. The sources module
  * is opened by the caller (`sourcesFor` in `connect-sources.ts`) under the same organization.
  *
- * The splits module is opened twice (D-321): `splits` reads through the chain repository → `zeroSplitsWrap` (when
- * configured, D-303 / D-320) → `buyoutsWrap` (the registry of buyouts laid over the versions: the money, the reports,
- * the read screens); `splitsRaw` is the same chain without `buyoutsWrap` (the signed shares: every write of the facade
- * and the reads that feed an edit form).
+ * The splits are read as signed (section C of the buyouts SPEC: the overlay of D-321 is gone; the buyout is the layer
+ * `layers/buyout.ts`), through `zeroSplitsWrap` when configured (D-303 / D-320).
  *
- * `buyoutItems` (D-323, the dry run of the transfer): the items the overlay lays over the splits come from this
- * function instead of the module's `activeItems()` (in memory, no row in the schema `buyouts`, which may even be
- * missing). Absent = the module, as always.
+ * `buyoutItems` (D-323, the dry run of the transfer): the items of the registry the money reads (`buyouts.activeItems()`
+ * in `calculate()`) and the marks of the split reads come from this function instead of the module (in memory, no row
+ * in the schema `buyouts`, which may even be missing). Absent = the module, as always.
  */
 export interface ModuleOptions {
   publishingDir: string;
@@ -47,15 +43,16 @@ export function openModules(db: Db, org: OrgScope, opts: ModuleOptions) {
   const buyoutsRaw = opts.zeroBuyoutsFile ?? process.env.ZERO_BUYOUTS_FILE;
   const buyoutsFile = zeroFile && buyoutsRaw ? repoPath(buyoutsRaw) : undefined;
   const zero = zeroFile ? zeroSplitsWrap(zeroFile, org.id, { links, owners }, buyoutsFile) : undefined;
-  const buyouts = openBuyoutsModule(db, org).service;
-  const overlay = buyoutsWrap(db, { buyouts: opts.buyoutItems ? { activeItems: opts.buyoutItems } : buyouts, owners });
-  const splitsRaw = openSplitsModule(db, org, zero).service;
-  const splits = openSplitsModule(db, org, (base: SplitsRepository) => overlay(zero ? zero(base) : base)).service;
+  const module = openBuyoutsModule(db, org).service;
+  const items = opts.buyoutItems;
+  const buyouts: typeof module = items
+    ? Object.assign(Object.create(module) as typeof module, { activeItems: (): Promise<ActiveBuyoutItem[]> => items() })
+    : module;
+  const splits = openSplitsModule(db, org, zero).service;
   const labels = openLabelsModule(db, org).service;
   return {
     owners,
     splits,
-    splitsRaw,
     buyouts,
     labels,
     settlements: openSettlementsModule(db, org).service,

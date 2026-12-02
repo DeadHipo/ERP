@@ -420,14 +420,10 @@ const OPERATOR = 'contract-test';
       [I2, a1.id, '2026-06-15', '2026-06-15', null, '10', 'active'],
     ]);
     expect([deal.state, deal.warnings]).toEqual(['active', []]);
-    // the split reads: the version of I2 is cut in June (a piece), the row of a1 is 0 there with its signed share
-    const marked = (await call('get', '/splits', { query: { isrc: I2 } })).items as { id: string; baseSplitId: string; validFrom: string; shares: Record<string, unknown>[] }[];
-    expect(marked.map((x) => [x.id, x.baseSplitId, x.validFrom])).toEqual([
-      [unconfirmed.id, unconfirmed.id, '2026-01-01'],
-      [`${unconfirmed.id}~2026-06`, unconfirmed.id, '2026-06-01'],
-    ]);
-    expect(marked[0]?.shares[0]).not.toHaveProperty('buyout');
-    expect(marked[1]?.shares[0]).toMatchObject({ artistId: a1.id, percent: '0', buyout: { dealId: deal.id, signedPercent: '10', startDate: '2026-06-15', state: 'active' } });
+    // the split reads (section C: the version is not cut): the row of a1 shows the effective 0 with its signed share and the mark
+    const marked = (await call('get', '/splits', { query: { isrc: I2 } })).items as { id: string; validFrom: string; shares: Record<string, unknown>[] }[];
+    expect(marked.map((x) => [x.id, x.validFrom])).toEqual([[unconfirmed.id, '2026-01-01']]);
+    expect(marked[0]?.shares[0]).toMatchObject({ artistId: a1.id, percent: '0', buyout: { dealId: deal.id, signedPercent: '10', startDate: '2026-06-15', state: 'active' } });
     // a second deal without a document («ждёт договора»): an item from the start whose seller has no row (a warning), then the cancels
     const waiting = await call('post', '/buyouts', { body: { ownerId: other.id } });
     expect([waiting.state, waiting.items]).toEqual(['waiting_document', []]);

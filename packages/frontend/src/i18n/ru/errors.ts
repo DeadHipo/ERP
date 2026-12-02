@@ -137,7 +137,6 @@ export const errors: Record<string, string> = {
   has_forgiveness: 'Сначала отмените прощение этого аванса',
   reason_required: 'Укажите причину',
   // D-321, D-322: the buyout registry of the master and the pieces of a version cut by a buyout
-  split_id_synthetic: 'Это часть версии сплита, разрезанной выкупом: действие относится ко всей версии',
   buyout_funds_participation: 'Из доли продавца после начала выкупа финансируется участие: сначала закройте его',
   buyout_document_kind: 'Сделка выкупа принимает только документ вида «выкуп»',
   buyout_document_owner: 'Документ выкупа принадлежит другому владельцу',

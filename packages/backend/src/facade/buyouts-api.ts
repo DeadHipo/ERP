@@ -6,11 +6,12 @@ import type { ActiveBuyoutItem, BuyoutDealFilter, BuyoutDealView, BuyoutItemInpu
 import type { SplitView } from '../modules/splits';
 import type { OperationView } from '../modules/settlements';
 import type { ArtistIndexEntry, FacadeContext } from './context';
-import { baseSplitId, boundOf, documentConfirms, type DocumentInfo } from './buyouts-overlay';
+import { boughtOfShare, buyoutBound as boundOf, buyoutDocumentConfirms as documentConfirms, type BuyoutDocumentInfo as DocumentInfo } from './layers';
 
 // D-322: the API of the buyout registry (D-321) and the buyout marks of the split reads. The registry is an input of
-// the money only through the overlay (`buyouts-overlay.ts`); this file checks and writes the deals and items, computes
-// the states of the screen, and tells a split row of the seller its signed share (the stored split without the overlay),
+// the money through `calculate()` (the layer `layers/buyout.ts` and the advertising, section C of the buyouts SPEC);
+// this file checks and writes the deals and items, computes the states of the screen, and shows on a split row of the
+// seller the effective share by the very share-level rule of the layer (`boughtOfShare`), the signed share beside it,
 // so an edit form never saves an effective share as signed. No money is computed here.
 
 /** The mark of a split row (`R.buyoutMarkSchema`). */
@@ -71,28 +72,27 @@ function itemStateOf(
 }
 
 /**
- * The buyout marks of split rows (D-322). The rows are those of the overlaid service (`splits`), already filtered by
- * the viewer; every row gets `baseSplitId` (the stored version of a piece `<id>~<YYYY-MM>`, the id every action names),
- * and a share of a seller with a live item reaching the row gets `buyout` with its signed share (read from
- * `splitsRaw`). Call it inside the snapshot of the read.
+ * The buyout marks of split rows (D-322). The rows are the signed versions, already filtered by the viewer; a share of
+ * a seller with a live item reaching the version (`validTo` after the bound) gets `buyout` with its signed share, and
+ * its `percent` becomes the effective share for display (section C of the buyouts SPEC): the seller's signed Σ (every
+ * id merged into the seller) less `boughtOfShare` of the acting items reaching the version (the rule of the layer),
+ * spread over the seller's rows pro rata to their signed share (one row: all of it). The version is not cut: a version
+ * that starts before the bound shows the effective share with the mark «выкуплено с …» of the item; the money takes it
+ * from the month of the bound. Call it inside the snapshot of the read.
  */
 export function buyoutMarks(ctx: FacadeContext, buyouts: BuyoutsService) {
-  const { owners, splitsRaw } = ctx;
+  const { owners } = ctx;
   return async function annotate<T extends { id: string; isrc: string; validTo: string | null; shares: { artistId: string; percent: string }[] }>(
     rows: readonly T[],
-  ): Promise<(Omit<T, 'shares'> & { baseSplitId: string; shares: (T['shares'][number] & { buyout?: BuyoutMark })[] })[]> {
-    const plain = () => rows.map((r) => ({ ...r, baseSplitId: baseSplitId(r.id) }));
-    if (rows.length === 0) return plain();
+  ): Promise<(Omit<T, 'shares'> & { shares: (T['shares'][number] & { buyout?: BuyoutMark })[] })[]> {
+    if (rows.length === 0) return [...rows];
     const isrcs = new Set(rows.map((r) => r.isrc));
     const items = (await buyouts.activeItems()).filter((i) => isrcs.has(i.isrc));
-    if (items.length === 0) return plain();
+    if (items.length === 0) return [...rows];
     const docIds = [...new Set(items.flatMap((i) => (i.documentId ? [i.documentId] : [])))];
     const infos = docIds.length > 0 ? await owners.documentInfo(docIds) : new Map<string, DocumentInfo>();
     const index = await owners.artistIndex();
     const byLive = idsByLive(index);
-    const signed = new Map<string, Map<string, string>>();
-    for (const v of await splitsRaw.listSplits({ isrcs: [...new Set(items.map((i) => i.isrc))] }))
-      signed.set(v.id, new Map(v.shares.map((s) => [s.artistId, s.percent])));
     const byIsrc = new Map<string, { item: ActiveBuyoutItem; ids: Set<string>; bound: string; state: BuyoutItemState }[]>();
     for (const item of items) {
       const st = dealStateOf({ cancelledAt: null, documentId: item.documentId }, item.documentId ? infos.get(item.documentId) : undefined);
@@ -106,13 +106,33 @@ export function buyoutMarks(ctx: FacadeContext, buyouts: BuyoutsService) {
     const cmp = (a: { bound: string; state: BuyoutItemState; item: ActiveBuyoutItem }, b: typeof a) =>
       rank(a.state) - rank(b.state) || (a.bound < b.bound ? -1 : a.bound > b.bound ? 1 : 0) || (a.item.buyoutDate < b.item.buyoutDate ? -1 : a.item.buyoutDate > b.item.buyoutDate ? 1 : 0);
     return rows.map((r) => {
-      const base = baseSplitId(r.id);
-      const own = byIsrc.get(r.isrc) ?? [];
+      const own = (byIsrc.get(r.isrc) ?? []).filter((p) => reaches(r, p.bound));
+      if (own.length === 0) return r;
+      // the effective share per row (display only): per seller, the rule of the layer over the acting items
+      const effective = new Map<number, string>();
+      for (const ids of new Set(own.filter((p) => p.state !== 'inactive_document').map((p) => p.ids))) {
+        const acting = own.filter((p) => p.state !== 'inactive_document' && [...p.ids].some((id) => ids.has(id)));
+        const idx = r.shares.flatMap((s, i) => (ids.has(s.artistId) ? [i] : []));
+        if (idx.length === 0 || idx.some((i) => effective.has(i))) continue;
+        const signed = idx.map((i) => new Decimal((r.shares[i] as { percent: string }).percent));
+        const total = signed.reduce((a, b) => a.add(b), new Decimal(0));
+        const bought = boughtOfShare(
+          total,
+          acting.map((p) => ({ boughtPoints: p.item.boughtPoints === null ? null : new Decimal(p.item.boughtPoints) })),
+        );
+        if (bought.isZero()) continue;
+        let left = bought;
+        idx.forEach((i, k) => {
+          // pro rata to the signed shares; the last row takes the rest, so Σ = the seller's effective share exactly
+          const take = k === idx.length - 1 ? left : Decimal.min(left, bought.mul(signed[k] as Decimal).div(total).toDecimalPlaces(6));
+          left = left.sub(take);
+          effective.set(i, (signed[k] as Decimal).sub(take).toFixed());
+        });
+      }
       return {
         ...r,
-        baseSplitId: base,
-        shares: r.shares.map((sh) => {
-          const hit = own.filter((p) => p.ids.has(sh.artistId) && reaches(r, p.bound)).sort(cmp)[0];
+        shares: r.shares.map((sh, i) => {
+          const hit = own.filter((p) => p.ids.has(sh.artistId)).sort(cmp)[0];
           if (!hit) return sh;
           const mark: BuyoutMark = {
             dealId: hit.item.dealId,
@@ -120,10 +140,10 @@ export function buyoutMarks(ctx: FacadeContext, buyouts: BuyoutsService) {
             buyoutDate: hit.item.buyoutDate,
             startDate: hit.item.startDate,
             boughtPoints: hit.item.boughtPoints,
-            signedPercent: signed.get(base)?.get(sh.artistId) ?? sh.percent,
+            signedPercent: sh.percent,
             state: hit.state,
           };
-          return { ...sh, buyout: mark };
+          return { ...sh, percent: effective.get(i) ?? sh.percent, buyout: mark };
         }),
       };
     });
@@ -143,7 +163,7 @@ type DocumentStatusOrMissing = 'not_attached' | 'not_approved' | 'approved' | 'm
 
 /** The registry of master buyouts through the API (D-322): `GET/POST/PATCH /buyouts…`. */
 export function buyoutsApi(ctx: FacadeContext, buyouts: BuyoutsService) {
-  const { db, owners, splitsRaw, settlements, assertOwnLabel } = ctx;
+  const { db, owners, splits, settlements, assertOwnLabel } = ctx;
 
   /** A document of a deal: kind `buyout`, of the deal's owner or of no owner (422 otherwise; 404 unknown). */
   async function checkDocument(documentId: string, ownerId: string) {
@@ -169,7 +189,7 @@ export function buyoutsApi(ctx: FacadeContext, buyouts: BuyoutsService) {
     const warnings: BuyoutWarning[] = [];
     const items: BuyoutItemInput[] = [];
     const isrcs = [...new Set(inputs.map((i) => assertIsrc(i.isrc)))];
-    const versions = isrcs.length > 0 ? await splitsRaw.listSplits({ isrcs }) : [];
+    const versions = isrcs.length > 0 ? await splits.listSplits({ isrcs }) : [];
     for (const [n, input] of inputs.entries()) {
       const isrc = assertIsrc(input.isrc);
       const entry = index.get(input.artistId);
@@ -182,7 +202,7 @@ export function buyoutsApi(ctx: FacadeContext, buyouts: BuyoutsService) {
         throw new RuleViolationError(`Item ${n + 1}: the pseudonym ${input.artistId} belongs to another owner than the deal's`, 'artist_of_other_owner', { artistId: input.artistId, ownerId: artistOwner });
       const ids = sellerIdsOf(live, index, byLive);
       const bound = boundOf(input.startDate || input.buyoutDate);
-      const funding = (await splitsRaw.listParticipations({ isrc })).filter(
+      const funding = (await splits.listParticipations({ isrc })).filter(
         (p) => p.fundedFrom === 'artist_share' && p.fromArtistId !== null && ids.has(p.fromArtistId) && reaches(p, bound),
       );
       if (funding.length > 0)
@@ -254,7 +274,7 @@ export function buyoutsApi(ctx: FacadeContext, buyouts: BuyoutsService) {
       const index = await owners.artistIndex();
       const byLive = idsByLive(index);
       const isrcs = [...new Set(deal.items.map((i) => i.isrc))];
-      const versions = isrcs.length > 0 ? await splitsRaw.listSplits({ isrcs }) : [];
+      const versions = isrcs.length > 0 ? await splits.listSplits({ isrcs }) : [];
       const titles = new Map<string, string>();
       if (isrcs.length > 0) {
         for (const t of await owners.listTracks({ isrcs })) if (t.isrc && t.title) titles.set(t.isrc, t.title);

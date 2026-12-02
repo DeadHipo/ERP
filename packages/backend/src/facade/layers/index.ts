@@ -4,6 +4,7 @@ import { perimeter } from './perimeter';
 import { offTheTop } from './off-the-top';
 import { split } from './split';
 import { carve } from './carve';
+import { buyout } from './buyout';
 import { categorise } from './categorise';
 import {
   writerParts,
@@ -29,10 +30,21 @@ export type {
   PublishingWriter,
 } from './writer-parts';
 export { DEFAULT_AUTHOR_PERCENT } from './writer-parts';
+export {
+  boughtOfShare,
+  buyoutBound,
+  buyoutDocumentConfirms,
+  buyoutIndex,
+  effectiveShare,
+  takeBought,
+  type BuyoutDocumentInfo,
+  type BuyoutRegistryItem,
+} from './buyout';
 
 /**
  * The master layers in their fixed order (10 §3): label of record → perimeter → off the top → split → carves (pool,
- * artist share, label share) → categorise. The only place the order is written.
+ * artist share, label share) → buyout (the registry of D-321, after the carves: section C of the buyouts SPEC) →
+ * categorise. The only place the order is written.
  */
 export const MASTER_LAYERS: readonly NamedLayer[] = [
   { name: 'label-of-record', run: labelOfRecord },
@@ -40,6 +52,7 @@ export const MASTER_LAYERS: readonly NamedLayer[] = [
   { name: 'off-the-top', run: offTheTop },
   { name: 'split', run: split },
   { name: 'carve', run: carve },
+  { name: 'buyout', run: buyout },
   { name: 'categorise', run: categorise },
 ];
 

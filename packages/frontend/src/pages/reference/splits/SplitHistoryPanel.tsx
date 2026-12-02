@@ -11,7 +11,7 @@ import { EntityLink, entityPath } from '../../../components/EntityLink';
 import { QueryView } from '../../../components/PageState';
 import { EntityPanel } from '../../../components/preview/EntityPanel';
 import { displayTitle } from '../../../lib/track-title';
-import { actionSplitId, dayText, fromStart } from '../../../lib/buyouts';
+import { dayText, fromStart } from '../../../lib/buyouts';
 import { fmt, ru } from '../../../i18n/ru';
 import { ConfirmSplitDialog } from '../../work/actions/dialogs';
 import { CloseParticipationDialog, CreateParticipationDialog } from '../../catalog/track/ParticipationDialogs';
@@ -319,11 +319,11 @@ export function SplitHistoryPanel(props: {
       ) : null}
       {dialog?.kind === 'close' ? <CloseParticipationDialog part={dialog.part} onClose={close} /> : null}
       {dialog?.kind === 'confirm' ? (
-        <ConfirmSplitDialog splitId={actionSplitId(dialog.split)} isrc={isrc} onClose={close} />
+        <ConfirmSplitDialog splitId={dialog.split.id} isrc={isrc} onClose={close} />
       ) : null}
       {dialog?.kind === 'assume' ? (
         <AssumeDialog
-          group={{ splitIds: [actionSplitId(dialog.split)] }}
+          group={{ splitIds: [dialog.split.id] }}
           candidates={1}
           title={`ISRC ${isrc}`}
           onClose={close}

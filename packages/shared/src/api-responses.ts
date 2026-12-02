@@ -392,7 +392,8 @@ export type LabelListItem = z.infer<typeof labelListItemSchema>;
 
 /**
  * The buyout mark of a split row (D-322): the item of the registry over the row of the seller. `percent` of the row is
- * the effective share (after the buyout); `signedPercent` is the share as signed: an edit form pre-fills and sends it.
+ * the effective share (after the buyout, display only, by the rule of the money's layer); `signedPercent` is the share
+ * as signed (the stored split): an edit form pre-fills and sends it.
  */
 export const buyoutMarkSchema = z.object({
   dealId: z.string().describe('The deal of the item'),
@@ -406,14 +407,11 @@ export const buyoutMarkSchema = z.object({
 export type BuyoutMark = z.infer<typeof buyoutMarkSchema>;
 
 export const splitListItemSchema = splitSchema.extend({
-  baseSplitId: z
-    .string()
-    .describe('The stored version: equal to id, except on a piece of a version cut by a buyout (id `<version>~<YYYY-MM>`, D-321): every action (confirm, assume, change) names this one'),
   documentStatus: z.string().describe('not_attached | not_approved | approved | missing'),
   shares: z.array(
     z.object({
       artistId: z.string().describe(D.artistId),
-      percent: z.string().describe('The share of net in force (after a buyout of the registry, D-321)'),
+      percent: z.string().describe('The share of net as signed, or on the row of a seller with a buyout mark the effective share after the buyout (display only: the money takes it from the month of the bound; the rule of the layer buyout, section C of the buyouts SPEC)'),
       documentId: z.string().nullable().describe(D.documentId),
       isMc: z.boolean().describe(D.isMc),
       pseudonym: z.string().describe(D.pseudonym),

@@ -3,7 +3,7 @@ import { isoTimestamp } from '../../shared/pg-db';
 
 // The registry of master buyouts (D-321): a deal (the party of the contract, a document of kind `buyout` or «waiting
 // for the contract») and its items, one pair ISRC × the seller's pseudonym each. An item never writes a split version:
-// the facade lays it over the answers of the splits module (`facade/buyouts-overlay.ts`). The DDL is
+// the money reads it through `calculate()` as the layer `facade/layers/buyout.ts` (section C). The DDL is
 // migrations/postgres/0046_buyouts.sql (schema `buyouts`); change both.
 
 const s = pgSchema('buyouts');

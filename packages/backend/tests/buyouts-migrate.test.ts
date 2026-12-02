@@ -121,14 +121,16 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
     ]);
   });
 
-  it('the dry run lays the items over the splits in memory (no row written); --apply writes once, a second run nothing', async () => {
+  it('the dry run hands the items to the money and the marks in memory (no row written); --apply writes once, a second run nothing', async () => {
     const w = await world();
     const plan = buildPlan(await inputsOf(w.f, w.A, w.C, w.P));
     const stack = await testStack();
-    // the injection of `openModules` (D-323): the overlay reads the items given, not the module
+    // the injection of `openModules` (D-323): `calculate()` and the marks of the split reads take the items given, not the module
     const dry = openFacade({ db: stack.db, orgId: stack.orgId, dataDir: '/nonexistent', payoutThresholdCents: 0, sources: testSources(), modules: { buyoutItems: () => Promise.resolve(planActiveItems(plan)) } });
-    const shareOf = async (ff: { modules: { splits: TestFacade['modules']['splits'] } }, isrc: string, date: string) =>
-      (await ff.modules.splits.listSplits({ isrc })).find((v) => v.validFrom <= date && (v.validTo === null || v.validTo > date))?.shares.map((s) => s.percent);
+    // the effective share shown (the rule of the layer, section C); the module's split stays signed
+    const shareOf = async (ff: Pick<TestFacade, 'listSplits'>, isrc: string, date: string) =>
+      (await ff.listSplits({ isrc })).items.find((v) => v.validFrom <= date && (v.validTo === null || v.validTo > date))?.shares.map((s) => s.percent);
+    expect((await dry.modules.buyouts.activeItems()).length).toBe(planActiveItems(plan).length);
     expect(await shareOf(dry, I(5), '2025-06-01')).toEqual(['0']);
     expect(await shareOf(w.f, I(5), '2025-06-01')).toEqual(['30']);
     // D-324: an item of the ERP versions acts from the start too — the whole share of I1 and of I2 (read as 15 of 20,
@@ -195,7 +197,7 @@ describe('the transfer of buyouts into the registry (D-323)', () => {
     const unapproved = await w.f.modules.owners.createDocument({ kind: 'buyout', title: 'Выкуп 020226QZP (QZPROCP)', fileRef: 'dummy://p.pdf', ownerId: null, requiresApproval: true });
     const withDoc = { ...plan, deals: plan.deals.map((d) => (d.key === `waiting:${w.owners.P}` ? { ...d, documentId: unapproved.id } : d)) };
     const dry = (p: typeof plan) => openFacade({ db: stack.db, orgId: stack.orgId, dataDir: '/nonexistent', payoutThresholdCents: 0, sources: testSources(), modules: { buyoutItems: () => Promise.resolve(planActiveItems(p)) } });
-    const shareOn = async (p: typeof plan) => (await dry(p).modules.splits.listSplits({ isrc: I(5) })).flatMap((v) => v.shares.map((s) => s.percent));
+    const shareOn = async (p: typeof plan) => (await dry(p).listSplits({ isrc: I(5) })).items.flatMap((v) => v.shares.map((s) => s.percent));
     expect(await shareOn(plan)).toEqual(['0']);
     expect(await shareOn(withDoc)).toEqual(['30']);
     await w.f.modules.owners.approveDocument(unapproved.id, 'manager');

@@ -10,6 +10,7 @@ describe('the master layer list (10 §3)', () => {
       'off-the-top',
       'split',
       'carve',
+      'buyout',
       'categorise',
     ]);
   });
@@ -21,6 +22,7 @@ describe('the master layer list (10 §3)', () => {
       ['off-the-top', '100'],
       ['split', '50'],
       ['carve', '50'],
+      ['buyout', '50'],
       ['categorise', '50'],
     ]);
     expect(o.state).toBe(o.states.at(-1)?.state);

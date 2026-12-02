@@ -20,9 +20,6 @@ export const signedPercent = (share: MarkedShare): string => share.buyout?.signe
 export const signedShares = <S extends MarkedShare>(shares: readonly S[]): (S & { percent: string })[] =>
   shares.map((s) => ({ ...s, percent: signedPercent(s) }));
 
-/** The id an action (confirm, assume, replace the document) names: the stored version, never a piece `<id>~<YYYY-MM>`. */
-export const actionSplitId = (split: { id: string; baseSplitId?: string | undefined }): string => split.baseSplitId ?? split.id;
-
 /** Whether any row of the splits is under an acting buyout (the «выкуплен» badge of the track). */
 export const hasActingBuyout = (splits: readonly { shares: readonly MarkedShare[] }[]): boolean =>
   splits.some((s) => s.shares.some((sh) => sh.buyout !== undefined && buyoutActs(sh.buyout.state)));

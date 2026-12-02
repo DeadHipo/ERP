@@ -45,7 +45,7 @@ export interface BuyoutDealView {
   items: BuyoutItemView[];
 }
 
-/** A live item of a live deal, with the deal's fields the overlay needs (`activeItems`). */
+/** A live item of a live deal, with the deal's fields the money needs (`activeItems`). */
 export interface ActiveBuyoutItem {
   itemId: string;
   dealId: string;
@@ -138,7 +138,7 @@ const isUnique = (e: unknown): boolean => {
 /**
  * The registry of master buyouts (D-321). It records deals and items and checks their shape; it knows neither the
  * owners nor the splits (the facade checks the owner, the pseudonym and the document, and lays the live items over
- * the splits when they are read: `facade/buyouts-overlay.ts`). An item has no end: a wrong one is cancelled, which
+ * the money as the layer `facade/layers/buyout.ts` through `calculate()`, section C). An item has no end: a wrong one is cancelled, which
  * recalculates the past too. Cancelling a deal cancels its items.
  */
 export function createBuyoutsService(db: Db, org: OrgScope) {

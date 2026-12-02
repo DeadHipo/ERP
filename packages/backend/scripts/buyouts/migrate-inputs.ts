@@ -63,8 +63,8 @@ export function readProcessor(path: string): ProcessorPair[] {
  * `modules: { zeroSplitsFile: '', zeroBuyoutsFile: '', buyoutItems: async () => [] }`).
  */
 export async function readStoreInputs(f: Facade, isrcsOfInterest: string[]): Promise<Omit<PlanInputs, 'sales' | 'unparsed' | 'contracts' | 'processor' | 'processorDate'>> {
-  const { owners, splitsRaw, settlements, links } = f.modules;
-  const versions = (await splitsRaw.listSplits()).map((v) => ({
+  const { owners, splits, settlements, links } = f.modules;
+  const versions = (await splits.listSplits()).map((v) => ({
     id: v.id,
     isrc: v.isrc,
     validFrom: v.validFrom,
@@ -110,7 +110,7 @@ export async function readZeroVersions(f: Facade, isrcs: string[]): Promise<Vers
   const wanted = [...new Set(isrcs)].filter((x) => ISRC.test(x));
   const out: VersionIn[] = [];
   for (let i = 0; i < wanted.length; i += 1000) {
-    for (const v of await f.modules.splitsRaw.listSplits({ isrcs: wanted.slice(i, i + 1000) })) {
+    for (const v of await f.modules.splits.listSplits({ isrcs: wanted.slice(i, i + 1000) })) {
       if (v.origin !== 'zero') continue;
       out.push({
         id: v.id,

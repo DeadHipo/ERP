@@ -31,10 +31,10 @@
  *    (`erpShareFirst`, for a pair of source 1; a second step is compared with it too, as the registry names the
  *    pair's whole sale) and the zero-erp version in force at the month read from (`zeroShare`, when the ISRC is
  *    in the download of `ZERO_SPLITS_FILE`, read without `ZERO_BUYOUTS_FILE`). Either is enough: after `--apply` the
- *    overlay takes the points off the zero-erp share where zero-erp holds the ISRC and off the ERP share elsewhere,
+ *    buyout layer takes the points off the zero-erp share where zero-erp holds the ISRC and off the ERP share elsewhere,
  *    and the owner's answers name both (answer 4: registry 25, ERP split 20; answer 3: DJ Ikeraus, registry 17.5 =
  *    zero-erp 17.5 < ERP 25). A share of 0 (the seller not in that split) is not compared. A pair covered only in
- *    the split the overlay will not act on after `--apply` is listed (`registry_covers_inactive_split`).
+ *    the split the buyout layer will not act on after `--apply` is listed (`registry_covers_inactive_split`).
  *  - `processor_takes_whole`: a part read from a fall of the ERP's versions (source 1) on a pair the processor's list
  *    takes whole (answer 10: the parts of DJ ZENITE and Habazane are mismatches of the numbers, not real parts; the
  *    eight DJ Ikeraus parts of answer 3 fall here too). A part of the registry alone (`registry_only`) is not touched by
@@ -117,7 +117,7 @@ export interface SongSplitIn {
 }
 
 export interface PlanInputs {
-  /** The ERP's own split versions (no zero-erp download, no overlay), every one of them (empty periods too). */
+  /** The ERP's own split versions (no zero-erp download, no registry), every one of them (empty periods too). */
   versions: VersionIn[];
   /** Every document (the kinds of row documents are read too). */
   documents: DocumentIn[];
@@ -176,11 +176,11 @@ export interface PlanItem {
   /** The seller's share before the FIRST fall of the pair (source 1; a second step compares with it, not its own). */
   erpShareFirst?: string | null;
   /**
-   * The seller's share in the split the overlay acts on after `--apply`: the zero-erp share where zero-erp holds the
+   * The seller's share in the split the buyout layer acts on after `--apply`: the zero-erp share where zero-erp holds the
    * ISRC, else the ERP share before the first fall; `нет в сплите` when the seller has no row there (or no split).
    */
   activeShare?: string;
-  /** Rule A held only by the split the overlay will not act on after `--apply` (listed for the owner). */
+  /** Rule A held only by the split the buyout layer will not act on after `--apply` (listed for the owner). */
   coversInactiveOnly?: boolean;
   /** The seller's share in the zero-erp version in force at `readFrom` (null = the ISRC is not in the download). */
   zeroShare?: string | null;
@@ -646,7 +646,7 @@ export function buildPlan(inp: PlanInputs): Plan {
     const covers = (x: Decimal | null) => !!pct && x !== null && x.gt(0) && pct.gte(x);
     if (covers(erpShare) || covers(zero)) {
       i.wholeBy = 'registry_covers_share';
-      // the owner's «either split is enough» stays; listed when only the split the overlay will not act on is covered
+      // the owner's «either split is enough» stays; listed when only the split the buyout layer will not act on is covered
       i.coversInactiveOnly = !covers(active) && covers(inactive);
     }
     else if (SOURCE_1.includes(i.cls) && processorPairs.has(key)) i.wholeBy = 'processor_takes_whole';
@@ -738,7 +738,7 @@ export function buildPlan(inp: PlanInputs): Plan {
   const left = final.filter((i) => i.boughtPoints !== null);
   report.partial_items_left = left.map((i) => ({
     ...partRow(i),
-    // the share the overlay takes the points off after --apply: zero-erp where it holds the ISRC, else the ERP's
+    // the share the buyout layer takes the points off after --apply: zero-erp where it holds the ISRC, else the ERP's
     seller_share_in_split: i.activeShare ?? NOT_IN_SPLIT,
   }));
   report.registry_covers_inactive_split = final.filter((i) => i.coversInactiveOnly).map((i) => ({ ...partRow(i), on_zero_erp: zeroByIsrc.has(i.isrc) }));
@@ -875,7 +875,7 @@ function itemRow(i: PlanItem, nickOf: (id: string) => string): ReportRow {
   return { isrc: i.isrc, pseudonym: nickOf(i.artistId), artist_id: i.artistId, deal: i.dealKey, bought_points: i.boughtPoints, bought_read: i.boughtRead ?? null, whole_by: i.wholeBy ?? null, buyout_date: i.buyoutDate, start_date: i.startDate, read_from: i.readFrom, class: i.cls, source_version: i.sourceVersionId, note: i.note };
 }
 
-/** The items of the plan as the overlay reads them (a dry run without the schema `buyouts`). */
+/** The items of the plan as the money reads them (a dry run without the schema `buyouts`). */
 export function planActiveItems(plan: Plan): ActiveBuyoutItem[] {
   const deals = new Map(plan.deals.map((d) => [d.key, d]));
   return plan.items.flatMap((i, n) => {

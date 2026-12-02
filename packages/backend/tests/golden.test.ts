@@ -1570,3 +1570,99 @@ describe('publishing golden cases G26 under v2 (12 §Publishing cases), end to e
     ).toEqual(['300', '140', '50', '110', '0']);
   });
 });
+
+describe('G64–G68 (section C of the buyouts SPEC): the buyout of the master is a layer after the carves', () => {
+  /** An item of the registry written through the module (no facade check: the layer must hold for any stored item). */
+  async function buy(c: Case, seller: string, item: { isrc: string; points?: string; as?: string; date?: string }) {
+    const b = c.f.modules.buyouts;
+    const deal = await b.createDeal({ ownerId: c.owners.get(seller) as string, createdBy: 'tester' });
+    await b.addItems(deal.id, [{ isrc: item.isrc, artistId: c.id(item.as ?? seller), buyoutDate: item.date ?? '2026-01-01', startDate: '1970-01-01', boughtPoints: item.points ?? null }], 'tester');
+  }
+
+  it('G64: the owner\'s table: Петя 30 bought, Вася 20, ours 50, an MC pool 10 → Петя 0, Вася 16, MC 10, ours 74', async () => {
+    const c = await Case.start();
+    await c.person('Petya', 'Vasya', 'MC');
+    await c.track(I(1));
+    await c.split(I(1), [['Petya', '30'], ['Vasya', '20']]);
+    await c.part(I(1), 'MC', '10', 'net', 'artist_pool');
+    await c.load('2026-03', [{ isrc: I(1), net: '100' }]);
+    expect((await c.amounts(I(1))).amounts).toEqual({ Petya: '24', Vasya: '16', MC: '10' });
+    await buy(c, 'Petya', { isrc: I(1) });
+    expect((await c.amounts(I(1))).amounts).toEqual({ Vasya: '16', MC: '10' });
+    expect((await c.row()).ours).toBe('74');
+    // the explain shows the step: the state after the carves, then after the buyout
+    const [u] = (await c.f.explainTrack(I(1))).units as unknown as { layers: { layer: string; labelShare: { toFixed(): string } }[] }[];
+    expect(u?.layers.map((l) => [l.layer, l.labelShare.toFixed()]).slice(-3)).toEqual([
+      ['carve', '50'],
+      ['buyout', '74'],
+      ['categorise', '74'],
+    ]);
+    await c.verify();
+  });
+
+  it('G65: a part: A 30 of which 10 bought, B 20 → A 20, B 20, ours 60 (a third of A\'s money after the carves)', async () => {
+    const c = await Case.start();
+    await c.person('A', 'B');
+    await c.track(I(1));
+    await c.split(I(1), [['A', '30'], ['B', '20']]);
+    await c.load('2026-03', [{ isrc: I(1), net: '100' }]);
+    await buy(c, 'A', { isrc: I(1), points: '10' });
+    expect((await c.amounts(I(1))).amounts).toEqual({ A: '20', B: '20' });
+    expect((await c.row()).ours).toBe('60');
+    await c.verify();
+  });
+
+  it('G66: a participation funded from the seller is untouched: A 30 bought, E 20 % of A → E 6, B 20, ours 74', async () => {
+    const c = await Case.start();
+    await c.person('A', 'B', 'E');
+    await c.track(I(1));
+    await c.split(I(1), [['A', '30'], ['B', '20']]);
+    await c.part(I(1), 'E', '20', 'bucket', 'artist_share', { from: 'A' });
+    await c.load('2026-03', [{ isrc: I(1), net: '100' }]);
+    await buy(c, 'A', { isrc: I(1) });
+    expect((await c.amounts(I(1))).amounts).toEqual({ B: '20', E: '6' });
+    expect((await c.row()).ours).toBe('74');
+    await c.verify();
+  });
+
+  it('G67: merges: a row under an id merged into the seller; the item named by the merged id, 10 of 25 → A 15, B 25, ours 60', async () => {
+    const c = await Case.start();
+    await c.person('A', 'B');
+    await c.second('A2', 'A');
+    await c.track(I(1));
+    await c.split(I(1), [['A2', '25'], ['B', '25']]);
+    await c.f.modules.owners.mergeArtists(c.id('A2'), c.id('A'), 'same person');
+    await c.load('2026-03', [{ isrc: I(1), net: '100' }]);
+    await buy(c, 'A', { isrc: I(1), points: '10', as: 'A2' });
+    expect((await c.amounts(I(1))).amounts).toEqual({ A: '15', B: '25' });
+    expect((await c.row()).ours).toBe('60');
+    await c.verify();
+  });
+
+  it('G68 (C3): an ad on a bought ISRC: the seller (whole) is not charged, a part only for what is not bought; the rest is the label\'s', async () => {
+    const c = await Case.start();
+    const zero = c.f.testLabels['0to8'];
+    await c.person('A', 'B');
+    await c.track(I(1));
+    await c.split(I(1), [['A', '30'], ['B', '20']]);
+    await c.load('2026-03', [{ isrc: I(1), net: '100' }]);
+    await c.f.createAds([{ isrc: I(1), month: '2026-03', amount: '50', labelId: zero }]);
+    // without a buyout: A 30, B 20 by the signed split
+    expect([(await c.balance('A')).total.adsCharged, (await c.balance('B')).total.adsCharged].map((x) => x.toFixed())).toEqual(['30', '20']);
+    await buy(c, 'A', { isrc: I(1), points: '10' });
+    // a part, 10 of 30: A is charged 30 − 10 = 20; B 20; the label bears 10
+    expect([(await c.balance('A')).total.adsCharged, (await c.balance('B')).total.adsCharged].map((x) => x.toFixed())).toEqual(['20', '20']);
+    await buy(c, 'A', { isrc: I(1), date: '2026-02-01' });
+    // whole: A 0; B still 20 (the split as signed decides the parts); the label bears 30
+    const [ad] = (await calculate({ ...c.f.modules, db: c.f.db })).ads;
+    expect([ad?.parts.map((p) => [c.names.get(p.artistId), p.amount.toFixed(), p.recovered.toFixed()]), ad?.unrecovered.toFixed()]).toEqual([
+      [
+        ['A', '30', '0'],
+        ['B', '20', '20'],
+      ],
+      '30',
+    ]);
+    expect([(await c.balance('A')).total.adsCharged, (await c.balance('B')).total.adsCharged].map((x) => x.toFixed())).toEqual(['0', '20']);
+    await c.verify();
+  });
+});
