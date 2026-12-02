@@ -16,7 +16,9 @@
  * needs no schema `buyouts` in the store. `--apply` writes the deals and items (schema `buyouts` only,
  * `source = 'migration'`, one transaction, idempotent by the key of an item) and refuses a store without the schema.
  * `ZERO_SPLITS_FILE` / `ZERO_BUYOUTS_FILE` are read from the environment (`.env`); a relative path is of the repo root.
- * The money difference is attributed per pair (pseudonym × ISRC) to a cause (`money_by_cause.csv`).
+ * The money difference is attributed per pair (pseudonym × ISRC) to a cause (`money_by_cause.csv`) and per pseudonym to
+ * the kind of allocation it is in (`money_by_pseudonym_kind.csv`: row, top, artist_pool, artist_share); the advertising
+ * charged per pseudonym today against after the transfer is `ads_diff_by_pseudonym.csv` and `summary.ads` (C3).
  * `--publishing` (dry run only) compares the publishing money of the facade's source with a source built over the
  * module's splits: since section C of the buyouts SPEC both read the signed splits (the overlay of D-321 is gone), so
  * the difference is 0 by construction, a check that a master buyout never moves publishing (the owner's answer 7):
@@ -77,6 +79,9 @@ function writeCsv(name: string, rows: Record<string, unknown>[]) {
   writeFileSync(join(out, `${name}.csv`), '\uFEFF' + [cols.join(';'), ...rows.map((r) => cols.map((c) => q(r[c])).join(';'))].join('\n') + '\n');
 }
 
+/** The advertising difference of the money comparison (`compareMoney` fills it; `summary.ads`). */
+let adsBlock: Record<string, unknown> | null = null;
+
 const stack = await connectOrg({ dataDir, org: ORG });
 const facadeWith = (modules: Parameters<typeof openFacade>[0]['modules']) =>
   openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 0, sources: stack.sources, modules });
@@ -109,6 +114,7 @@ try {
     console.log(`applied: ${JSON.stringify(res)}`);
   } else if (!flag('--no-money')) {
     summary.money = await compareMoney(plan, processor, new Set(zeroVersions.map((v) => v.isrc)));
+    summary.ads = adsBlock;
     if (flag('--publishing')) summary.publishing = await comparePublishing(plan);
   }
   writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
@@ -146,7 +152,35 @@ async function moneyOf(f: ReturnType<typeof facadeWith>) {
       byArtistIsrc.set(ki, (byArtistIsrc.get(ki) ?? new Decimal(0)).add(x.amount));
     }
   }
-  return { byArtistMonth, byArtistIsrc, label, nick };
+  // per pseudonym × allocation kind (row, top, artist_pool, artist_share, label_share): where a difference comes from
+  const byArtistKind = new Map<string, Decimal>();
+  for (const u of calc.units)
+    for (const x of u.allocations) {
+      const k = `${calc.artistIndex.get(x.artistId)?.id ?? x.artistId}|${x.kind}`;
+      byArtistKind.set(k, (byArtistKind.get(k) ?? new Decimal(0)).add(x.amount));
+    }
+  // the advertising (D-155…D-157, C3 of the buyouts SPEC): per pseudonym its parts and what is charged (the positions
+  // the balance takes off payable, `calc.adPositions`), and the totals of the expenses
+  const ads = { amount: new Decimal(0), recovered: new Decimal(0), unrecovered: new Decimal(0), byArtist: new Map<string, { part: Decimal; charged: Decimal }>() };
+  for (const r of calc.ads) {
+    ads.amount = ads.amount.add(r.amount);
+    ads.unrecovered = ads.unrecovered.add(r.unrecovered);
+    for (const p of r.parts) {
+      const a = ads.byArtist.get(p.artistId) ?? { part: new Decimal(0), charged: new Decimal(0) };
+      a.part = a.part.add(p.amount);
+      ads.byArtist.set(p.artistId, a);
+      nick.set(p.artistId, calc.artistIndex.get(p.artistId)?.pseudonym ?? nick.get(p.artistId) ?? p.artistId);
+    }
+  }
+  for (const list of calc.adPositions.values())
+    for (const p of list) {
+      const id = p.artistId ?? '';
+      const a = ads.byArtist.get(id) ?? { part: new Decimal(0), charged: new Decimal(0) };
+      a.charged = a.charged.add(p.amount);
+      ads.byArtist.set(id, a);
+      ads.recovered = ads.recovered.add(p.amount);
+    }
+  return { byArtistMonth, byArtistIsrc, byArtistKind, label, nick, ads };
 }
 
 async function compareMoney(plan: Plan, processor: { isrc: string; artistId: string }[], zeroIsrcs: ReadonlySet<string>) {
@@ -192,6 +226,43 @@ async function compareMoney(plan: Plan, processor: { isrc: string; artistId: str
     .filter((r) => r.diff !== '0.00')
     .sort((x, y) => new Decimal(y.diff).abs().cmp(new Decimal(x.diff).abs()));
   writeCsv('money_by_pseudonym', artists);
+  // per pseudonym × allocation kind: which step of the layers the difference is in
+  const kinds = [...new Set([...cur.byArtistKind.keys(), ...nw.byArtistKind.keys()])]
+    .map((k) => {
+      const [id, kind] = k.split('|') as [string, string];
+      const before = cur.byArtistKind.get(k) ?? ZERO;
+      const after = nw.byArtistKind.get(k) ?? ZERO;
+      return { pseudonym: nick(id), artist_id: id, kind, before: before.toFixed(2), after: after.toFixed(2), diff: after.sub(before) };
+    })
+    .filter((r) => !r.diff.isZero())
+    .sort((x, y) => y.diff.abs().cmp(x.diff.abs()));
+  writeCsv('money_by_pseudonym_kind', kinds.map((r) => ({ ...r, diff: r.diff.toFixed(2) })));
+  const kindTotals = new Map<string, Decimal>();
+  for (const r of kinds) kindTotals.set(r.kind, (kindTotals.get(r.kind) ?? ZERO).add(r.diff));
+  // the advertising: what an expense charges per pseudonym today against after the transfer (C3: a bought part falls
+  // to the unrecovered part the label bears)
+  const adRows = [...new Set([...cur.ads.byArtist.keys(), ...nw.ads.byArtist.keys()])]
+    .map((id) => {
+      const a = cur.ads.byArtist.get(id) ?? { part: ZERO, charged: ZERO };
+      const b = nw.ads.byArtist.get(id) ?? { part: ZERO, charged: ZERO };
+      return { pseudonym: id === '' ? '(no pseudonym)' : nick(id), artist_id: id, part_before: a.part.toFixed(2), part_after: b.part.toFixed(2), charged_before: a.charged.toFixed(2), charged_after: b.charged.toFixed(2), part_diff: b.part.sub(a.part), charged_diff: b.charged.sub(a.charged) };
+    })
+    .filter((r) => !r.part_diff.isZero() || !r.charged_diff.isZero())
+    .sort((x, y) => y.charged_diff.abs().cmp(x.charged_diff.abs()) || y.part_diff.abs().cmp(x.part_diff.abs()));
+  writeCsv('ads_diff_by_pseudonym', adRows.map((r) => ({ ...r, part_diff: r.part_diff.toFixed(2), charged_diff: r.charged_diff.toFixed(2) })));
+  adsBlock = {
+    note: 'charged = the positions an expense takes off payable (calc.adPositions); unrecovered = the label bears it; part = the share of the expense by the split read',
+    expenses_before: cur.ads.amount.toFixed(2),
+    expenses_after: nw.ads.amount.toFixed(2),
+    charged_before: cur.ads.recovered.toFixed(2),
+    charged_after: nw.ads.recovered.toFixed(2),
+    charged_diff: nw.ads.recovered.sub(cur.ads.recovered).toFixed(2),
+    unrecovered_before: cur.ads.unrecovered.toFixed(2),
+    unrecovered_after: nw.ads.unrecovered.toFixed(2),
+    unrecovered_diff: nw.ads.unrecovered.sub(cur.ads.unrecovered).toFixed(2),
+    pseudonyms_changed: adRows.length,
+    top: adRows.slice(0, 20).map((r) => `${r.pseudonym} charged ${r.charged_diff.toFixed(2)} (part ${r.part_diff.toFixed(2)})`),
+  };
   const months = [...new Set([...perMonth.keys(), ...cur.label.keys(), ...nw.label.keys()])].sort().map((m) => {
     const p = perMonth.get(m) ?? { before: ZERO, after: ZERO, abs: ZERO };
     const lb = cur.label.get(m) ?? { ours: ZERO, c: ZERO, a: ZERO };
@@ -321,6 +392,7 @@ async function compareMoney(plan: Plan, processor: { isrc: string; artistId: str
     ours_total_diff: oursDiff.toFixed(2),
     pseudonyms_changed: artists.length,
     pseudonym_months_changed: rows.length,
+    by_kind: Object.fromEntries([...kindTotals].map(([k, v]) => [k, v.toFixed(2)])),
     by_item_class: classes,
     by_cause: causes,
     top10: artists.slice(0, 10),
