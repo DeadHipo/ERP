@@ -16,6 +16,7 @@ import { createOrgsService } from '../src/orgs/service';
 import { newFacade, tmpPath, TMP, writeBelieve } from './helpers/fixtures';
 import { MANAGER_ANSWER } from './helpers/manager-answers';
 import { testStack } from './helpers/test-sources';
+import { todayIso } from '../src/shared/dates';
 
 // The API contract (operations list, response schemas, OpenAPI document) must match the real routes and the real
 // responses. The scenario below calls every operation of the list once and parses its response with its schema.
@@ -873,7 +874,10 @@ const OPERATOR = 'contract-test';
     expect((await call('patch', '/settlements/cuts/:id', { params: { id: cut.id }, body: { name: 'Contract cut 2' } })).name).toBe('Contract cut 2');
     expect((await call('post', '/settlements/cuts/:id/delete', { params: { id: cut.id } })).id).toBe(cut.id);
     // stage 2: an operation attributed to a cut and back; a transfer of a position past the cut
-    const cutB = await call('post', '/settlements/cuts', { body: { labelId: zero.id, name: 'Contract cut B', cutDate: '2026-12-01' } });
+    // the cut must hold the payout of the button above, dated `todayIso()`: never before today, or the position at the
+    // cut is the unpaid one and the scenario depends on the day it runs (it failed from 2026-12-02)
+    const cutBDate = todayIso() > '2026-12-01' ? todayIso() : '2026-12-01';
+    const cutB = await call('post', '/settlements/cuts', { body: { labelId: zero.id, name: 'Contract cut B', cutDate: cutBDate } });
     expect((await call('post', '/settlements/operations/:id/cut', { params: { id: adjustmentOp.id }, body: { cutId: cutB.id } })).cutId).toBe(cutB.id);
     expect((await call('post', '/settlements/operations/:id/cut', { params: { id: adjustmentOp.id }, body: { cutId: null } })).cutId).toBeNull();
     const transfer = await call('post', '/settlements/cuts/:id/transfer', {
