@@ -11,6 +11,9 @@ import type { ShareRow, SplitRow, SplitsRepository } from '../modules/splits';
 // the artist page, the money) then sees the percents of zero-erp, the people through `links.zero_participant`
 // (D-302). An ISRC outside the download keeps the splits of the module; participations are always the module's.
 // The splits of a zero ISRC are read-only here (`409 splits_from_zero`).
+// D-320 (development): `ZERO_BUYOUTS_FILE` = a csv `isrc;artist_id;…` (`scripts/zero-sync/buyouts-from-rp.ts`, the
+// buyout list of the report processor): the row of that pseudonym on that ISRC is left out of every version of
+// zero-erp (the whole share, every month; its share is the label's), as the report processor withholds it.
 
 /** The title of the one approved document the versions of zero-erp carry («документы не нужны»). */
 export const ZERO_SPLITS_DOCUMENT_TITLE = 'Сплиты из zero-erp';
@@ -37,6 +40,8 @@ export interface ZeroConvertDeps {
    * other, D-126; D-319: a closed participation no longer hides the row of a later version).
    */
   hasParticipation: (isrc: string, artistId: string, from: string, to: string | null) => boolean;
+  /** D-320: the pseudonym's share of this ISRC is bought out (every version). */
+  boughtOut?: (isrc: string, artistId: string) => boolean;
   documentId: string | null;
 }
 
@@ -48,6 +53,8 @@ export interface ZeroSplitStats {
   rows: number;
   unmappedRows: number;
   participationRows: number;
+  /** D-320: rows left out as bought out. */
+  boughtOutRows: number;
 }
 
 const monthOf = (iso: string): string => (iso < '1970-02' ? '1970-01-01' : `${iso.slice(0, 7)}-01`);
@@ -62,7 +69,7 @@ const monthOf = (iso: string): string => (iso < '1970-02' ? '1970-01-01' : `${is
 export function zeroSplitRows(lines: readonly ZeroTrackLine[], deps: ZeroConvertDeps) {
   const splits: SplitRow[] = [];
   const shares: ShareRow[] = [];
-  const stats: ZeroSplitStats = { tracks: 0, versions: 0, sameMonth: 0, rows: 0, unmappedRows: 0, participationRows: 0 };
+  const stats: ZeroSplitStats = { tracks: 0, versions: 0, sameMonth: 0, rows: 0, unmappedRows: 0, participationRows: 0, boughtOutRows: 0 };
   for (const line of lines) {
     if (!line.isrc) continue;
     const isrc = normalizeIsrc(line.isrc);
@@ -94,6 +101,10 @@ export function zeroSplitRows(lines: readonly ZeroTrackLine[], deps: ZeroConvert
           stats.unmappedRows++;
           continue;
         }
+        if (deps.boughtOut?.(isrc, artistId)) {
+          stats.boughtOutRows++;
+          continue;
+        }
         if (deps.hasParticipation(isrc, artistId, from, validTo)) {
           stats.participationRows++;
           continue;
@@ -122,7 +133,17 @@ interface ZeroData {
 
 const cache = new Map<string, { mtimeMs: number; data: Promise<ZeroData> }>();
 
-async function load(file: string, base: SplitsRepository, m: { links: LinksService; owners: OwnersService }): Promise<ZeroData> {
+/** D-320: the pairs `isrc|artist_id` of a buyout csv (header `isrc;artist_id;…`, `;`-separated). */
+export function readBuyoutPairs(text: string): { isrc: string; artistId: string }[] {
+  const [head, ...lines] = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim());
+  const cols = (head ?? '').split(';').map((c) => c.trim());
+  const i = cols.indexOf('isrc');
+  const a = cols.indexOf('artist_id');
+  if (i < 0 || a < 0) throw new Error('the buyout file needs the columns isrc;artist_id');
+  return lines.map((l) => l.split(';')).map((c) => ({ isrc: normalizeIsrc(c[i] ?? ''), artistId: (c[a] ?? '').trim() })).filter((p) => p.isrc && p.artistId);
+}
+
+async function load(file: string, buyoutsFile: string | undefined, base: SplitsRepository, m: { links: LinksService; owners: OwnersService }): Promise<ZeroData> {
   const lines = readFileSync(file, 'utf8')
     .split('\n')
     .filter((l) => l.trim())
@@ -142,11 +163,13 @@ async function load(file: string, base: SplitsRepository, m: { links: LinksServi
     const k = `${p.isrc}|${resolve(p.artistId)}`;
     part.set(k, [...(part.get(k) ?? []), { validFrom: p.validFrom, validTo: p.validTo }]);
   }
+  const bought = new Set(buyoutsFile ? readBuyoutPairs(readFileSync(buyoutsFile, 'utf8')).map((p) => `${p.isrc}|${resolve(p.artistId)}`) : []);
   const doc = docs.find((d) => d.title === ZERO_SPLITS_DOCUMENT_TITLE) ?? null;
   if (!doc) console.warn(`[zero-splits] no approved label_decision «${ZERO_SPLITS_DOCUMENT_TITLE}»: the rows of zero-erp wait as split_unconfirmed`);
   const { splits, shares, stats } = zeroSplitRows(lines, {
     artistOf: (id) => artist.get(id),
     isMc: (id) => mc.has(id),
+    boughtOut: (isrc, id) => bought.has(`${isrc}|${id}`),
     hasParticipation: (isrc, id, from, to) =>
       (part.get(`${isrc}|${id}`) ?? []).some((p) => (to === null || p.validFrom < to) && (p.validTo === null || p.validTo > from)),
     documentId: doc?.id ?? null,
@@ -157,19 +180,19 @@ async function load(file: string, base: SplitsRepository, m: { links: LinksServi
   const byShare = new Map<string, ShareRow[]>();
   for (const sh of shares) byShare.set(sh.splitId, [...(byShare.get(sh.splitId) ?? []), sh]);
   const hidden = new Set((await base.allSplits([...isrcs])).map((s) => s.id));
-  console.log(`[zero-splits] ${file}: ${JSON.stringify(stats)}, ${hidden.size} module splits hidden`);
+  console.log(`[zero-splits] ${file}${buyoutsFile ? ` + ${buyoutsFile} (${bought.size} buyout pairs)` : ''}: ${JSON.stringify(stats)}, ${hidden.size} module splits hidden`);
   return { isrcs, splits, byId: new Map(splits.map((s) => [s.id, s])), byIsrc, shares: byShare, hidden, stats };
 }
 
 /** Wraps the reads of the splits module with the download (one load per organization and file version). */
-export function zeroSplitsWrap(file: string, orgId: string, m: { links: LinksService; owners: OwnersService }) {
+export function zeroSplitsWrap(file: string, orgId: string, m: { links: LinksService; owners: OwnersService }, buyoutsFile?: string) {
   return (base: SplitsRepository): SplitsRepository => {
     const data = (): Promise<ZeroData> => {
-      const mtimeMs = statSync(file).mtimeMs;
-      const key = `${orgId}|${file}`;
+      const mtimeMs = statSync(file).mtimeMs + (buyoutsFile ? statSync(buyoutsFile).mtimeMs : 0);
+      const key = `${orgId}|${file}|${buyoutsFile ?? ''}`;
       const hit = cache.get(key);
       if (hit && hit.mtimeMs === mtimeMs) return hit.data;
-      const fresh = { mtimeMs, data: load(file, base, m) };
+      const fresh = { mtimeMs, data: load(file, buyoutsFile, base, m) };
       fresh.data.catch(() => cache.delete(key));
       cache.set(key, fresh);
       return fresh.data;

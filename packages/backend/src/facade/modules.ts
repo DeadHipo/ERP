@@ -16,7 +16,7 @@ import { zeroSplitsWrap } from './zero-splits-source';
  * `org` (`shared/org-scope.ts`), so a facade over them never sees a row of another organization. The sources module
  * is opened by the caller (`sourcesFor` in `connect-sources.ts`) under the same organization.
  */
-export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string; zeroSplitsFile?: string }) {
+export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string; zeroSplitsFile?: string; zeroBuyoutsFile?: string }) {
   const owners = openOwnersModule(db, org).service;
   const links = openLinksModule(db, org).service;
   // D-303 (development): the splits of the ISRCs of a zero-erp download are read from it
@@ -24,7 +24,10 @@ export function openModules(db: Db, org: OrgScope, opts: { publishingDir: string
   // a relative path is of the repository root (the same for the host and the dev containers)
   const repoPath = (p: string) => (isAbsolute(p) ? p : resolve(import.meta.dirname, '..', '..', '..', '..', p));
   const zeroFile = zeroRaw ? repoPath(zeroRaw) : undefined;
-  const splits = openSplitsModule(db, org, zeroFile ? zeroSplitsWrap(zeroFile, org.id, { links, owners }) : undefined).service;
+  // D-320 (development): the buyout list over the splits of zero-erp
+  const buyoutsRaw = opts.zeroBuyoutsFile ?? process.env.ZERO_BUYOUTS_FILE;
+  const buyoutsFile = zeroFile && buyoutsRaw ? repoPath(buyoutsRaw) : undefined;
+  const splits = openSplitsModule(db, org, zeroFile ? zeroSplitsWrap(zeroFile, org.id, { links, owners }, buyoutsFile) : undefined).service;
   const labels = openLabelsModule(db, org).service;
   return {
     owners,
