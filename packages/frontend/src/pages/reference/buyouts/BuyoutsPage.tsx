@@ -1,116 +1,95 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { ColDef } from 'ag-grid-community';
+import { PlusIcon } from '@heroicons/react/24/outline';
 import type { BuyoutDealListItem } from '@erp/shared/api-responses';
 import { BUYOUT_DEAL_STATES, type BuyoutDealState } from '@erp/shared/buyouts';
 import { buyoutQueries } from '../../../api/queries/buyouts';
 import { ActionButton } from '../../../components/ActionButton';
-import { EntityLink } from '../../../components/EntityLink';
 import { Money } from '../../../components/Money';
 import { PageHeader } from '../../../components/PageHeader';
 import { QueryView } from '../../../components/PageState';
 import { DataGrid } from '../../../components/grid/DataGrid';
-import { EntityPicker } from '../../../components/fields/EntityPicker';
+import { SearchInput } from '../../../components/fields/SearchInput';
 import { SelectField } from '../../../components/fields/SelectField';
 import { formatDateTime } from '../../../lib/datetime';
 import { ru } from '../../../i18n/ru';
 import { centsToText } from '../../owners/components/cents';
+import { useUrlParam } from '../../catalog/components/url';
 import { CreateDealDialog } from './dialogs';
 
 const t = ru.buyouts;
 const ALL = 'all';
 
+/** The colour of a deal's state in the grid. */
+const STATE_CLASS: Record<BuyoutDealState, string> = {
+  active: 'text-success',
+  waiting_document: 'text-warning',
+  inactive_document: 'text-danger',
+  cancelled: 'text-muted',
+};
+
+/** The text of a deal the search looks in: the owner, the document, the pseudonyms and the ISRCs. */
+const searchText = (d: BuyoutDealListItem) =>
+  [d.ownerName ?? d.ownerId, d.documentTitle ?? '', ...d.pseudonyms, ...d.isrcs].join(' ').toLowerCase();
+
 /**
- * P38 «Выкупы» `/buyouts` (D-322): the registry of the buyouts of the master (`GET /buyouts`), filtered by state and
- * owner; a deal opens its card (P39); «Новая сделка» creates one (`POST /buyouts`) and opens it.
+ * P38 «Выкупы» `/buyouts?q&state` (D-322; the look of P5 / P7 / P15, D-332): the registry of the buyouts of the master
+ * (`GET /buyouts`, the state on the server), the toolbar of the catalog (the round «Новая сделка», the search over the
+ * loaded deals: owner, document, pseudonym, ISRC; the state without a visible label); a row or its chevron opens the
+ * deal card (P39).
  */
 export function BuyoutsPage() {
   const navigate = useNavigate();
-  const [state, setState] = useState<string>(ALL);
-  const [ownerId, setOwnerId] = useState<string | null>(null);
+  const [q, setQ] = useUrlParam('q');
+  const [state, setState] = useUrlParam('state');
   const [creating, setCreating] = useState(false);
-  const query = {
-    ...(state !== ALL ? { state: state as BuyoutDealState } : {}),
-    ...(ownerId ? { ownerId } : {}),
-  };
-  const list = useQuery(buyoutQueries.list(query));
-  const columns = useMemo<ColDef<BuyoutDealListItem>[]>(
-    () => [
-      {
-        colId: 'deal',
-        headerName: t.cols.deal,
-        valueGetter: (p) => p.data?.createdAt,
-        cellRenderer: (p: { data?: BuyoutDealListItem }) =>
-          p.data ? (
-            <Link to={`/buyouts/${encodeURIComponent(p.data.id)}`} className="text-accent underline" data-testid={`buyout-link-${p.data.id}`}>
-              {formatDateTime(p.data.createdAt)}
-            </Link>
-          ) : null,
-      },
-      {
-        colId: 'owner',
-        headerName: t.cols.owner,
-        valueGetter: (p) => p.data?.ownerName ?? p.data?.ownerId,
-        cellRenderer: (p: { data?: BuyoutDealListItem }) =>
-          p.data ? <EntityLink kind="owner" id={p.data.ownerId} label={p.data.ownerName ?? p.data.ownerId} /> : null,
-      },
-      {
-        colId: 'state',
-        headerName: t.cols.state,
-        valueGetter: (p) => (p.data ? t.dealState[p.data.state] : ''),
-      },
-      { colId: 'document', headerName: t.cols.document, valueGetter: (p) => (p.data ? (p.data.documentTitle ?? t.noDocument) : '') },
-      { colId: 'items', headerName: t.cols.items, valueGetter: (p) => p.data?.activeItemCount },
-      { colId: 'pseudonyms', headerName: t.cols.pseudonyms, valueGetter: (p) => p.data?.pseudonyms.join(', ') },
-      { colId: 'isrcs', headerName: t.cols.isrcs, valueGetter: (p) => p.data?.isrcs.join(', ') },
-      {
-        colId: 'price',
-        headerName: t.cols.price,
-        sortable: false,
-        cellRenderer: (p: { data?: BuyoutDealListItem }) => (p.data ? <Money value={centsToText(p.data.priceCents)} /> : null),
-      },
-    ],
-    [],
-  );
+  const list = useQuery(buyoutQueries.list(state && state !== ALL ? { state: state as BuyoutDealState } : {}));
+  const onOpen = useCallback((id: string | null) => {
+    if (id) void navigate(`/buyouts/${encodeURIComponent(id)}`);
+  }, [navigate]);
+  const needle = q.trim().toLowerCase();
   return (
     <div data-testid="buyouts-page">
-      <PageHeader
-        title={t.title}
-        subtitle={t.subtitle}
-        toolbar={
-          <ActionButton name="create-buyout" op="POST /buyouts" onPress={() => setCreating(true)}>
-            {t.create}
-          </ActionButton>
-        }
-      />
-      <div className="mb-3 grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2">
-        <SelectField
-          name="buyouts-state"
-          label={t.filters.state}
-          value={state}
-          onChange={setState}
-          options={[{ id: ALL, label: t.filters.all }, ...BUYOUT_DEAL_STATES.map((s) => ({ id: s, label: t.dealState[s] }))]}
-        />
-        <EntityPicker name="buyouts-owner" label={t.filters.owner} kind="owners" value={ownerId} onChange={(id) => setOwnerId(id)} />
+      <PageHeader title={t.title} />
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <ActionButton name="create-buyout" op="POST /buyouts" icon={<PlusIcon className="size-4" />} onPress={() => setCreating(true)}>
+          {t.create}
+        </ActionButton>
+        <SearchInput name="buyouts-q" label={ru.common.search} placeholder={t.qPlaceholder} value={q} onChange={setQ} />
+        <div className="w-56">
+          <SelectField
+            name="buyouts-state"
+            label={t.filters.state}
+            hideLabel
+            value={state || ALL}
+            onChange={(v) => setState(v === ALL ? '' : v)}
+            options={[{ id: ALL, label: t.filters.all }, ...BUYOUT_DEAL_STATES.map((s) => ({ id: s, label: t.dealState[s] }))]}
+          />
+        </div>
       </div>
       <QueryView query={list}>
-        {(data) =>
-          data.items.length === 0 ? (
+        {(data) => {
+          const rows = needle === '' ? data.items : data.items.filter((d) => searchText(d).includes(needle));
+          return rows.length === 0 ? (
             <p className="text-sm text-muted" data-testid="buyouts-none">
               {t.none}
             </p>
           ) : (
             <DataGrid
-              rowData={data.items}
-              columnDefs={columns}
+              rowData={rows}
+              columnDefs={COLUMNS}
               getRowId={(r) => r.id}
               rowTestId={(r) => `buyout-deal-${r.id}`}
               rowAttributes={(r) => ({ 'data-state': r.state })}
-              autoHeight
+              gridStateKey="grid"
+              rowHeight={60}
+              openKey={null}
+              onOpen={onOpen}
             />
-          )
-        }
+          );
+        }}
       </QueryView>
       {creating ? (
         <CreateDealDialog
@@ -121,5 +100,73 @@ export function BuyoutsPage() {
         />
       ) : null}
     </div>
+  );
+}
+
+const c = t.cols;
+
+/** As the server-paged grids of P5 / P7 (D-262): no column filters (the search above does it), the cells centred. */
+const LOOK: ColDef<BuyoutDealListItem> = { filter: false, cellStyle: { display: 'flex', alignItems: 'center' } };
+
+const COLUMNS: ColDef<BuyoutDealListItem>[] = ([
+  {
+    colId: 'deal',
+    headerName: c.deal,
+    minWidth: 260,
+    flex: 2,
+    valueGetter: (p) => p.data?.ownerName ?? p.data?.ownerId,
+    cellRenderer: (p: { data?: BuyoutDealListItem }) => (p.data ? <DealCell deal={p.data} /> : null),
+  },
+  {
+    colId: 'pseudonyms',
+    headerName: c.pseudonyms,
+    minWidth: 180,
+    flex: 2,
+    valueGetter: (p) => p.data?.pseudonyms.join(', '),
+    cellRenderer: (p: { data?: BuyoutDealListItem }) =>
+      p.data ? (
+        <span className="block min-w-0 truncate" title={p.data.pseudonyms.join(', ')}>
+          {p.data.pseudonyms.join(', ') || '—'}
+        </span>
+      ) : null,
+  },
+  { colId: 'items', headerName: c.tracks, maxWidth: 110, valueGetter: (p) => p.data?.activeItemCount },
+  {
+    colId: 'state',
+    headerName: c.state,
+    minWidth: 150,
+    valueGetter: (p) => (p.data ? t.dealState[p.data.state] : ''),
+    cellRenderer: (p: { data?: BuyoutDealListItem }) =>
+      p.data ? (
+        <span data-col="state" className={STATE_CLASS[p.data.state]}>
+          {t.dealState[p.data.state]}
+        </span>
+      ) : null,
+  },
+  {
+    colId: 'price',
+    headerName: c.price,
+    minWidth: 120,
+    sortable: false,
+    cellRenderer: (p: { data?: BuyoutDealListItem }) => (p.data ? <Money value={centsToText(p.data.priceCents)} /> : null),
+  },
+] satisfies ColDef<BuyoutDealListItem>[]).map((col) => ({ ...LOOK, ...col }));
+
+/** The owner as the link to the deal, under it the document (or «ждёт договора») and the date the deal was created. */
+function DealCell({ deal }: { deal: BuyoutDealListItem }) {
+  return (
+    <span className="flex min-w-0 flex-col leading-tight">
+      <Link
+        to={`/buyouts/${encodeURIComponent(deal.id)}`}
+        className="truncate text-accent hover:underline"
+        data-testid={`buyout-link-${deal.id}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {deal.ownerName ?? deal.ownerId}
+      </Link>
+      <span className="truncate text-xs text-muted" data-testid={`buyout-subtitle-${deal.id}`}>
+        {[deal.documentTitle ?? t.noDocument, formatDateTime(deal.createdAt).slice(0, 10)].join(' · ')}
+      </span>
+    </span>
   );
 }

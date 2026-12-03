@@ -239,6 +239,7 @@ export function DataGrid<T>(props: {
             filter: false,
             resizable: false,
             suppressMovable: true,
+            cellStyle: { display: 'flex', alignItems: 'center' },
             cellRenderer: (p: { data?: T }) => {
               if (p.data === undefined) return null;
               const key = getRowId(p.data);

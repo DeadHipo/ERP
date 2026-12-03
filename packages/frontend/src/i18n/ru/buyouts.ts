@@ -3,16 +3,16 @@ import type { BuyoutDealState, BuyoutItemState } from '@erp/shared/buyouts';
 /** P38 «Выкупы» and P39 the deal card (D-322): the registry of the buyouts of the master. */
 export const buyouts = {
   title: 'Выкупы',
-  subtitle: 'Реестр выкупов мастера: сделка с владельцем, в ней треки и псевдонимы. Сплит остаётся как подписан, выкуп накладывается при расчёте.',
+  qPlaceholder: 'Владелец, псевдоним, ISRC или договор',
   none: 'Сделок нет',
   create: 'Новая сделка',
-  filters: { state: 'Состояние', owner: 'Владелец', all: 'все' },
+  filters: { state: 'Состояние', all: 'все состояния' },
   cols: {
     deal: 'Сделка',
     owner: 'Владелец',
     state: 'Состояние',
     document: 'Договор',
-    items: 'Позиций',
+    tracks: 'Треков',
     isrcs: 'ISRC',
     pseudonyms: 'Псевдонимы',
     price: 'Цена',
