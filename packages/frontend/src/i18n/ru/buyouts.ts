@@ -48,6 +48,10 @@ export const buyouts = {
     priceTotal: 'Итого: {amount}',
     noPrice: 'Операций цены нет (цена — операция «выкуп» с документом сделки)',
     back: '← Все выкупы',
+    tabs: { items: 'Позиции', price: 'Цена' },
+    kpiItems: 'Позиций',
+    kpiPseudonyms: 'Псевдонимов',
+    kpiPrice: 'Цена',
   },
   itemCols: {
     isrc: 'ISRC',

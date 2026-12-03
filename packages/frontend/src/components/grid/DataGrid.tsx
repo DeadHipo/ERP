@@ -281,6 +281,12 @@ export function DataGrid<T>(props: {
   openKeyRef.current = openKey;
   const rowTestId = props.rowTestId;
   const rowAttributes = props.rowAttributes;
+  // the attributes of a row are set when the row is created: new data under the same row id (a refetch after an
+  // action changed a state) redraws the rows, so `rowAttributes` read the new data
+  const hasRowAttributes = rowAttributes !== undefined;
+  useEffect(() => {
+    if (hasRowAttributes && props.rowData) apiRef.current?.redrawRows();
+  }, [hasRowAttributes, props.rowData]);
   const processRowPostCreate = useCallback(
     (p: { eRow: HTMLElement; node: { data?: T } }) => {
       if (rowTestId && p.node.data) p.eRow.setAttribute('data-testid', rowTestId(p.node.data));
