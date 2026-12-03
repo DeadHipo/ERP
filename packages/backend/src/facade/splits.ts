@@ -148,20 +148,6 @@ export function splitsApi(ctx: FacadeContext, marks: BuyoutMarks) {
         return { documentId: doc.id, assigned, skipped };
       });
     },
-    async buyout(input: { isrcs: string[]; sellerArtistId: string; effectiveFrom: string; documentId: string }, viewer: Viewer = ALL_VIEWER) {
-      await checkRowWrite(viewer, input.isrcs, [input.documentId]);
-      return db.transaction(async () => {
-        const doc = await owners.getDocument(input.documentId);
-        if (doc.kind !== 'buyout')
-          throw new ValidationError('A buyout is confirmed by a document of kind "buyout"');
-        await owners.getArtist(input.sellerArtistId);
-        // Older splits may still hold an artist id that was merged into the seller (D-074, D-095).
-        const idx = await owners.artistIndex();
-        const seller = idx.get(input.sellerArtistId)?.id ?? input.sellerArtistId;
-        const sellerArtistIds = [...idx].filter(([, v]) => v.id === seller).map(([k]) => k);
-        return splits.buyout({ ...input, effectiveFrom: floorToMonth(input.effectiveFrom), sellerArtistIds });
-      });
-    },
     /** Creates a participation; its start and end are floored to the month start (M52, D-130). */
     async createParticipation(input: ParticipationInput, viewer: Viewer = ALL_VIEWER) {
       await checkRowWrite(viewer, [input.isrc], [input.documentId]);

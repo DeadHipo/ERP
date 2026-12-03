@@ -23,7 +23,18 @@ export const queueDocuments: Scenario[] = [
       const q1 = await c.assumption('Q1', 'Q1: less other participants');
       await c.split(1, [['A', '23'], ['L', '20', q1], ['D', '7']]);
       const buyout = await c.doc('buyout', 'buyout');
-      await f.buyout({ isrcs: [c.isrc(1)], sellerArtistId: c.id('A'), effectiveFrom: '2026-05-01', documentId: buyout });
+      // a version of the old buy-out shape (the seller 0 from 2026-05, B8 of the buyouts SPEC: such versions stay in the
+      // live data, «0 так 0»); the rows keep their own documents, so L stays an assumption in 05
+      await f.changeSplit({
+        isrc: c.isrc(1),
+        from: '2026-05-01',
+        shares: [
+          { artistId: c.id('A'), percent: '0' },
+          { artistId: c.id('L'), percent: '20', documentId: q1 },
+          { artistId: c.id('D'), percent: '7' },
+        ],
+        documentId: buyout,
+      });
       await c.load('2026-03', [{ j: 1, net: '100' }]);
       await c.load('2026-05', [{ j: 1, net: '100' }]);
     },

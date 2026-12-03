@@ -30,7 +30,7 @@
  *    is compared in both splits a pair can be read by: the ERP version before the first fall of the pair
  *    (`erpShareFirst`, for a pair of source 1; a second step is compared with it too, as the registry names the
  *    pair's whole sale) and the zero-erp version in force at the month read from (`zeroShare`, when the ISRC is
- *    in the download of `ZERO_SPLITS_FILE`, read without `ZERO_BUYOUTS_FILE`). Either is enough: after `--apply` the
+ *    in the download of `ZERO_SPLITS_FILE`). Either is enough: after `--apply` the
  *    buyout layer takes the points off the zero-erp share where zero-erp holds the ISRC and off the ERP share elsewhere,
  *    and the owner's answers name both (answer 4: registry 25, ERP split 20; answer 3: DJ Ikeraus, registry 17.5 =
  *    zero-erp 17.5 < ERP 25). A share of 0 (the seller not in that split) is not compared. A pair covered only in
@@ -137,7 +137,7 @@ export interface PlanInputs {
   publishingTerms: PublishingTermIn[];
   songSplits: SongSplitIn[];
   /**
-   * The versions of zero-erp (`origin = 'zero'`, `ZERO_SPLITS_FILE` read without `ZERO_BUYOUTS_FILE`) of the ISRCs in
+   * The versions of zero-erp (`origin = 'zero'`, `ZERO_SPLITS_FILE`) of the ISRCs in
    * the download: the seller's share a part is compared with (the owner's answers 3 and 4). Absent = none.
    */
   zeroVersions?: VersionIn[];

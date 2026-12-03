@@ -403,27 +403,6 @@ describe('participations (D-126)', () => {
         ['2026-04-01', null],
       ],
     );
-    const bo = await approvedDoc(f, 'buyout');
-    const out = await f.buyout({
-      isrcs: ['QZTST2600002'],
-      sellerArtistId: b,
-      effectiveFrom: '2026-03-15',
-      documentId: bo.id,
-    });
-    expect(out[0]?.validFrom).toBe('2026-03-01');
-    const idx = await f.modules.splits.index();
-    expect(
-      idx
-        .at('QZTST2600002', '2026-03-01')
-        ?.shares.find((x) => x.artistId === b)
-        ?.percent.toFixed(),
-    ).toBe('0');
-    expect(
-      idx
-        .at('QZTST2600002', '2026-02-28')
-        ?.shares.find((x) => x.artistId === b)
-        ?.percent.toFixed(),
-    ).toBe('10');
   });
 });
 

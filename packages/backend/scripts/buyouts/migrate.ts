@@ -1,29 +1,30 @@
 /**
  * D-323 (SPEC B6): the transfer of the master buyouts into the registry `buyouts` (D-321) from three sources: the
  * buyouts written into the ERP's split versions, the owner's registry «Выкупленные записи — сплиты после выкупа.xlsx»
- * and the buyout list of the report processor (`zero-sync/buyouts-from-rp.ts`, the file of `ZERO_BUYOUTS_FILE`). The
- * rules are in `migrate-plan.ts`.
+ * and the buyout list of the report processor (the csv `isrc;artist_id;…` of D-320). The rules are in `migrate-plan.ts`.
+ * Applied on the live store on 2026-12-03 (D-332); the file of D-320 left with B8 (D-334): the current world is now
+ * the store's registry, so a dry run after the transfer shows what a repeat would change.
  *
  *   npx tsx packages/backend/scripts/buyouts/migrate.ts <registry.xlsx> <rp_buyouts.csv> [--apply] [--org <id>]
  *       [--out <dir>] [--operator <login>] [--rp-date YYYY-MM-DD] [--no-money]
  *
  * Dry run by default: nothing is written to the store. The report goes to `data/mvp-load/buyouts/<date>/` (a csv per
  * class + `summary.json`), with the money compared: `calculate()` with the items of the transfer laid over the splits
- * in memory and WITHOUT `ZERO_BUYOUTS_FILE`, against the current one (with `ZERO_BUYOUTS_FILE`): Σ per pseudonym and
+ * in memory, against the current one (the items of the store's registry): Σ per pseudonym and
  * month, the largest differences. Every item starts at 1970-01-01 (D-324); the per class money is split at the month the
  * buyout was read from (`readFrom`). The items are handed to `calculate()` as data (`modules.buyoutItems`: the layer
  * `buyout` and the advertising read them, section C of the buyouts SPEC), so the dry run
  * needs no schema `buyouts` in the store. `--apply` writes the deals and items (schema `buyouts` only,
  * `source = 'migration'`, one transaction, idempotent by the key of an item) and refuses a store without the schema.
- * `ZERO_SPLITS_FILE` / `ZERO_BUYOUTS_FILE` are read from the environment (`.env`); a relative path is of the repo root.
+ * `ZERO_SPLITS_FILE` is read from the environment (`.env`); a relative path is of the repo root.
  * The money difference is attributed per pair (pseudonym × ISRC) to a cause (`money_by_cause.csv`) and per pseudonym to
  * the kind of allocation it is in (`money_by_pseudonym_kind.csv`: row, top, artist_pool, artist_share); the advertising
  * charged per pseudonym today against after the transfer is `ads_diff_by_pseudonym.csv` and `summary.ads` (C3).
  * `--publishing` (dry run only) compares the publishing money of the facade's source with a source built over the
  * module's splits: since section C of the buyouts SPEC both read the signed splits (the overlay of D-321 is gone), so
  * the difference is 0 by construction, a check that a master buyout never moves publishing (the owner's answer 7):
- * (a) in today's settings (with `ZERO_BUYOUTS_FILE`, no item in the store) and (b) in the world after `--apply` (the
- * items in memory, no `ZERO_BUYOUTS_FILE`); `publishing_diff_{today,after_apply}.csv`.
+ * (a) in today's settings (the store's items) and (b) in the world after `--apply` (the items in memory);
+ * `publishing_diff_{today,after_apply}.csv`.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -88,14 +89,14 @@ const facadeWith = (modules: Parameters<typeof openFacade>[0]['modules']) =>
 
 try {
   // the ERP's own versions: no download of zero-erp, no registry items
-  const own = facadeWith({ zeroSplitsFile: '', zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve([]) });
+  const own = facadeWith({ zeroSplitsFile: '', buyoutItems: () => Promise.resolve([]) });
   const registry = await readRegistry(resolve(registryPath));
   const processor = readProcessor(resolve(rpPath));
   const store = await readStoreInputs(own, processor.map((p) => p.isrc));
-  // the versions of zero-erp (without the buyout list of D-320): the seller's share a part is compared with
+  // the versions of zero-erp: the seller's share a part is compared with
   const zeroFile = envPath('ZERO_SPLITS_FILE');
   const zeroVersions = zeroFile
-    ? await readZeroVersions(facadeWith({ zeroSplitsFile: zeroFile, zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve([]) }), [
+    ? await readZeroVersions(facadeWith({ zeroSplitsFile: zeroFile, buyoutItems: () => Promise.resolve([]) }), [
         ...store.versions.map((v) => v.isrc),
         ...registry.sales.map((x) => x.isrc),
         ...processor.map((p) => p.isrc),
@@ -185,14 +186,13 @@ async function moneyOf(f: ReturnType<typeof facadeWith>) {
 
 async function compareMoney(plan: Plan, processor: { isrc: string; artistId: string }[], zeroIsrcs: ReadonlySet<string>) {
   const zeroSplits = envPath('ZERO_SPLITS_FILE');
-  const zeroBuyouts = envPath('ZERO_BUYOUTS_FILE');
-  if (!zeroSplits) console.warn('ZERO_SPLITS_FILE is not set: both worlds read the ERP versions, and ZERO_BUYOUTS_FILE does not act (D-320)');
+  if (!zeroSplits) console.warn('ZERO_SPLITS_FILE is not set: both worlds read the ERP versions');
   const items: ActiveBuyoutItem[] = planActiveItems(plan);
   const t0 = Date.now();
-  const cur = await moneyOf(facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: zeroBuyouts, buyoutItems: () => Promise.resolve([]) }));
+  const cur = await moneyOf(facadeWith({ zeroSplitsFile: zeroSplits }));
   console.log(`current calculate(): ${Math.round((Date.now() - t0) / 1000)} s`);
   const t1 = Date.now();
-  const nwFacade = facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve(items) });
+  const nwFacade = facadeWith({ zeroSplitsFile: zeroSplits, buyoutItems: () => Promise.resolve(items) });
   const nw = await moneyOf(nwFacade);
   console.log(`transfer calculate(): ${Math.round((Date.now() - t1) / 1000)} s`);
 
@@ -313,8 +313,8 @@ async function compareMoney(plan: Plan, processor: { isrc: string; artistId: str
   );
   const classes = [...byClass].map(([cls, v]) => ({ class: cls, pairs: v.pairs.size, before_buyout_month: v.beforeStart.toFixed(2), from_buyout_month: v.fromStart.toFixed(2) }));
   writeCsv('money_by_item_class', classes);
-  // the cause of each pair's difference against today (today = ZERO_BUYOUTS_FILE: the processor's list drops the
-  // seller's row on the ISRCs of the zero-erp download only)
+  // the cause of each pair's difference against today (today = the store's registry; before the transfer it was the
+  // processor's list of D-320, which dropped the seller's row on the ISRCs of the zero-erp download only)
   const index0 = await nwFacade.modules.owners.artistIndex();
   const inList = new Set(processor.map((p) => `${index0.get(p.artistId)?.id ?? p.artistId}|${p.isrc}`));
   const itemsOfPair = new Map<string, Plan['items']>();
@@ -385,7 +385,6 @@ async function compareMoney(plan: Plan, processor: { isrc: string; artistId: str
   const res = {
     note: 'by_cause: the causes sum to artists_total_diff up to the cent rounding of the pair rows',
     zeroSplitsFile: zeroSplits || null,
-    zeroBuyoutsFile: zeroBuyouts || null,
     items: items.length,
     artists_total_diff: sumDiff.toFixed(2),
     artists_abs_diff: sumAbs.toFixed(2),
@@ -418,12 +417,11 @@ function publishingOf(calc: Awaited<ReturnType<typeof calculate>>) {
 
 /**
  * The publishing money: the facade's source against one built over the module's splits (both signed since section C), in one
- * world (one facade): only `m.publishing` differs. `world`: today (`ZERO_BUYOUTS_FILE`, the store's items) or after
- * `--apply` (the items in memory, no `ZERO_BUYOUTS_FILE`).
+ * world (one facade): only `m.publishing` differs. `world`: today (the store's items) or after
+ * `--apply` (the items in memory).
  */
 async function comparePublishing(plan: Plan) {
   const zeroSplits = envPath('ZERO_SPLITS_FILE');
-  const zeroBuyouts = envPath('ZERO_BUYOUTS_FILE');
   const ZERO = new Decimal(0);
   let index: Awaited<ReturnType<ReturnType<typeof facadeWith>['modules']['owners']['artistIndex']>> = new Map();
   const nick = (k: string) => (k.startsWith('owner:') ? k : (index.get(k)?.pseudonym ?? k));
@@ -454,9 +452,8 @@ async function comparePublishing(plan: Plan) {
   };
   const res = {
     note: 'today: by construction 0 (both sources read the signed splits since section C of the buyouts SPEC); after_apply: the old source against the new one with the items of the transfer',
-    // the live store has no items (and no schema `buyouts` before the owner's migration): none, as the store would give
-    today: await one('today', facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: zeroBuyouts, buyoutItems: () => Promise.resolve([]) })),
-    after_apply: await one('after_apply', facadeWith({ zeroSplitsFile: zeroSplits, zeroBuyoutsFile: '', buyoutItems: () => Promise.resolve(planActiveItems(plan)) })),
+    today: await one('today', facadeWith({ zeroSplitsFile: zeroSplits })),
+    after_apply: await one('after_apply', facadeWith({ zeroSplitsFile: zeroSplits, buyoutItems: () => Promise.resolve(planActiveItems(plan)) })),
   };
   // what the owner sees at --apply: today's publishing (the new code) against the new code after --apply
   const t = after.get('today') as ReturnType<typeof publishingOf>;

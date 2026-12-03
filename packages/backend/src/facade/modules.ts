@@ -18,7 +18,7 @@ import { zeroSplitsWrap } from './zero-splits-source';
  * is opened by the caller (`sourcesFor` in `connect-sources.ts`) under the same organization.
  *
  * The splits are read as signed (section C of the buyouts SPEC: the overlay of D-321 is gone; the buyout is the layer
- * `layers/buyout.ts`), through `zeroSplitsWrap` when configured (D-303 / D-320).
+ * `layers/buyout.ts`), through `zeroSplitsWrap` when configured (D-303).
  *
  * `buyoutItems` (D-323, the dry run of the transfer): the items of the registry the money reads (`buyouts.activeItems()`
  * in `calculate()`) and the marks of the split reads come from this function instead of the module (in memory, no row
@@ -27,7 +27,6 @@ import { zeroSplitsWrap } from './zero-splits-source';
 export interface ModuleOptions {
   publishingDir: string;
   zeroSplitsFile?: string;
-  zeroBuyoutsFile?: string;
   buyoutItems?: () => Promise<ActiveBuyoutItem[]>;
 }
 
@@ -39,10 +38,7 @@ export function openModules(db: Db, org: OrgScope, opts: ModuleOptions) {
   // a relative path is of the repository root (the same for the host and the dev containers)
   const repoPath = (p: string) => (isAbsolute(p) ? p : resolve(import.meta.dirname, '..', '..', '..', '..', p));
   const zeroFile = zeroRaw ? repoPath(zeroRaw) : undefined;
-  // D-320 (development): the buyout list over the splits of zero-erp
-  const buyoutsRaw = opts.zeroBuyoutsFile ?? process.env.ZERO_BUYOUTS_FILE;
-  const buyoutsFile = zeroFile && buyoutsRaw ? repoPath(buyoutsRaw) : undefined;
-  const zero = zeroFile ? zeroSplitsWrap(zeroFile, org.id, { links, owners }, buyoutsFile) : undefined;
+  const zero = zeroFile ? zeroSplitsWrap(zeroFile, org.id, { links, owners }) : undefined;
   const module = openBuyoutsModule(db, org).service;
   const items = opts.buyoutItems;
   const buyouts: typeof module = items

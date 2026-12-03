@@ -340,60 +340,6 @@ export function createSplitsService(db: Db, org: OrgScope, wrap?: (base: SplitsR
     },
 
     /**
-     * Buyout: the seller's share becomes 0 on the listed ISRCs from the effective date; our share (the remainder)
-     * grows automatically. The buyout payment itself is not part of any balance.
-     */
-    async buyout(input: {
-      isrcs: string[];
-      sellerArtistId: string;
-      effectiveFrom: string;
-      documentId: string;
-      /** Every id that stands for the seller (the facade adds artists merged into it); default: the seller only. */
-      sellerArtistIds?: string[];
-    }): Promise<SplitView[]> {
-      const sellerIds = new Set(input.sellerArtistIds ?? [input.sellerArtistId]);
-      sellerIds.add(input.sellerArtistId);
-      if (!input.documentId)
-        throw new RuleViolationError('A buyout requires a buyout document', 'document_required');
-      const from = assertDate(input.effectiveFrom);
-      return repo.transaction(async () => {
-        const changed: SplitView[] = [];
-        for (const raw of input.isrcs) {
-          const isrc = assertIsrc(raw);
-          const all = await repo.splitsOfIsrc(isrc);
-          const current = all.find((s) => covers(s, from));
-          if (!current) throw new NotFoundError('Split in force for', `${isrc} at ${from}`);
-          // The seller's share becomes 0 from the effective date on, also in splits that start later.
-          const affected = [current, ...all.filter((s) => s.validFrom > from && s.validTo !== s.validFrom)];
-          for (const s of affected) {
-            const shares = await repo.sharesOf([s.id]);
-            const seller = shares.filter((x) => sellerIds.has(x.artistId));
-            if (s === current && seller.length === 0)
-              throw new ValidationError(`Seller is not in the split of ${isrc}`);
-            if (seller.every((x) => new Decimal(x.percent).isZero())) continue;
-            const next = shares.map((x) => ({
-              artistId: x.artistId,
-              percent: sellerIds.has(x.artistId) ? '0' : x.percent,
-              // the other rows keep their own documents (an assumption row stays one, D-127) and their MC mark (D-216)
-              documentId: x.documentId,
-              isMc: x.isMc,
-            }));
-            changed.push(
-              await service.changeSplit({
-                isrc,
-                from: s === current ? from : s.validFrom,
-                shares: next,
-                documentId: input.documentId,
-                origin: 'buyout',
-              }),
-            );
-          }
-        }
-        return changed;
-      });
-    },
-
-    /**
      * Creates a participation: `percent` of `base` paid to the recipient pseudonym, funded from `fundedFrom`.
      * Refused: an overlap for the same (ISRC, recipient, funded_from, source artist) `participation_overlap`; a recipient that is a
      * split row on the ISRC in the period `double_participation`; Σ `top` above 100 `top_above_100`.

@@ -79,12 +79,10 @@ describe('README 5: buyout payment is not part of the balance', () => {
     });
     await f.confirmSplit(s.id, (await approvedAppendix(f)).id);
     await f.modules.owners.createTrack({ isrc: I1, upc: UPC, title: 'T' });
-    await f.buyout({
-      isrcs: [I1],
-      sellerArtistId: sellerId,
-      effectiveFrom: '2026-07-01',
-      documentId: (await approvedDoc(f, 'buyout')).id,
-    });
+    await f.createBuyout(
+      { ownerId: owner.id, documentId: (await approvedDoc(f, 'buyout', owner.id)).id, items: [{ isrc: I1, artistId: sellerId, buyoutDate: '2026-07-01' }] },
+      'tester',
+    );
     await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I1, upc: UPC, net: '100' }]), f.testLabels['0to8']);
     const b = await f.ownerBalance(owner.id);
     expect(await f.modules.settlements.listOperations({ ownerId: owner.id })).toHaveLength(0);

@@ -468,7 +468,7 @@ second apply answers `unchanged`). An `org_admin` session or `AUTH_MODE=off` on 
    an empty `pseudonym` and `percent` 100 (the class `label_only`); from the owner's `split_changes.json`:
    `npx tsx packages/backend/scripts/stage2/load-label-splits.ts <json> --apply` (one approved document per basis group,
    the file reference points to the pack). Rows with pseudonyms come through P28 as in recipe 13.
-3. The buyouts of the registry: `npx tsx packages/backend/scripts/stage2/load-buyouts.ts <folder 7> --apply`: a
+3. (Gone with B8 of the buyouts SPEC, D-334: a buyout is an item of the registry `buyouts`, `scripts/buyouts/migrate.ts`; the loader below is in the git history.) The buyouts of the registry: `npx tsx packages/backend/scripts/stage2/load-buyouts.ts <folder 7> --apply`: a
    `buyout` document per contract, `facade.buyout` from the signing month (the owner's answer 2: the whole seller share;
    `buyout_overrides.json` for an explicit month), the Main prices as `buyout` operations (`external_id` = `main:<row>`).
    Read `data/mvp-load/stage2/buyouts_report.csv`: `already_zero` (in the splits already), `pct_differs` (the registry's
@@ -516,7 +516,7 @@ the data of the live store, in order (every script is a dry run without `--apply
 `AUTH_MODE=off`):
 
 1. The nine label strings of September as aliases on P17 (or `POST /labels/:id/aliases`): six to 0to8, three to NoGhost (§8.2/3).
-2. The buyouts by the registry of 2026-11-03: `npx tsx packages/backend/scripts/stage3/apply-buyout-workbook.ts "<…>/Выкупленные записи — сплиты после выкупа.xlsx" "<…>/transition_buyouts.csv" --apply`.
+2. (Gone with B8 of the buyouts SPEC, D-334: the script is in the git history; its buyouts were transferred into the registry, D-332.) The buyouts by the registry of 2026-11-03: `npx tsx packages/backend/scripts/stage3/apply-buyout-workbook.ts "<…>/Выкупленные записи — сплиты после выкупа.xlsx" "<…>/transition_buyouts.csv" --apply`.
    The first month of the label per seller is «первый месяц лейбла» of the csv; a seller row ≥ the bought percent is
    zeroed (`facade.buyout`), a larger row loses the bought part (`changeSplit`). Read `data/mvp-load/stage3/buyout_workbook_report.csv`
    (`no_split_at_date`, `seller_not_in_split`, `pseudonym_ambiguous` wait for the owner). After the cut only LDRR

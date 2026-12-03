@@ -1,6 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Case, I } from './helpers/golden-case';
 import { approvedDoc } from './helpers/fixtures';
 import { testStack } from './helpers/test-sources';
@@ -9,12 +8,10 @@ import { calculate, type Calculation } from '../src/facade/calculation';
 import { openFacade } from '../src/facade';
 import { openModules } from '../src/facade/modules';
 import { orgScope } from '../src/shared/org-scope';
-import { ZERO_SPLITS_DOCUMENT_TITLE } from '../src/facade/zero-splits-source';
 import { BUYOUT_FROM_START, type BuyoutItemInput } from '../src/modules/buyouts';
 import { pubV2Source } from '../src/facade/publishing-source';
 import { tmpPath } from './helpers/fixtures';
 import ExcelJS from 'exceljs';
-import { Decimal } from '../src/shared/money';
 
 // D-321: the buyout registry and the money (SPEC B3, rewritten for section C: the buyout is the master layer
 // `layers/buyout.ts` after the carves, the splits are read as signed everywhere). The money of the seller's share goes
@@ -288,142 +285,6 @@ describe('the buyout registry in the money (D-321, the layer of section C)', () 
       ['2026-04-01', [['A', '25'], ['B', '20']]],
     ]);
     expect((await c.amounts(I(1), '2026-04')).amounts).toEqual({ B: '20' });
-  });
-});
-
-describe('case 10: the registry «whole share, from the start» = the buyout list of D-320 in money, except where a carve took from the seller', () => {
-  afterEach(() => {
-    process.env.ZERO_SPLITS_FILE = '';
-    process.env.ZERO_BUYOUTS_FILE = '';
-  });
-
-  const version = (id: string, n: number, from: string, people: [string | null, string, boolean?][]) => ({
-    id,
-    version: n,
-    status: 'current',
-    effectiveFrom: from,
-    effectiveTo: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    participants: people.map(([participantId, sharePercent, isLabelShare]) => ({ participantId, sharePercent, isLabelShare: isLabelShare ?? false })),
-  });
-
-  /** B / C / ours per unit, and the C reasons. */
-  const money = (calc: Calculation) =>
-    calc.units
-      .map((u) => {
-        const sum = (cat: 'B' | 'C') => u.allocations.filter((a) => a.category === cat).reduce((s, a) => s.add(a.amount), u.net.sub(u.net)).toFixed();
-        return `${u.account}|${u.isrc}|${u.reportingMonth}|${u.salesMonth}|${u.labelName} B=${sum('B')} C=${sum('C')} ours=${u.ours.toFixed()} label=${u.labelShare.toFixed()}/${u.labelShareCategory}`;
-      })
-      .sort();
-  /** The money of every pseudonym per unit (a row with 0 counts like an absent one). */
-  const perArtist = (calc: Calculation) => {
-    const out = new Map<string, string>();
-    for (const u of calc.units)
-      for (const a of u.allocations) {
-        const k = `${u.isrc}|${u.reportingMonth}|${a.artistId}|${a.category}|${a.reason ?? ''}`;
-        out.set(k, (out.has(k) ? a.amount.add(out.get(k) as string) : a.amount).toFixed());
-      }
-    return [...out].filter(([, v]) => v !== '0').sort();
-  };
-
-  it('a world with ZERO_SPLITS_FILE + ZERO_BUYOUTS_FILE and the same world with registry items instead of the file: equal B / C / ours per unit and owner balances on the ISRCs without a carve from the seller; on the ISRC with a pool the difference is exactly the fix of section C', async () => {
-    const c = await Case.start();
-    await c.person('A', 'B', 'C', 'P');
-    await c.second('A2', 'A');
-    for (const i of [I(1), I(2)]) await c.track(i);
-    // the module's own split of I(3) (outside the download): the registry acts there too, the file does not
-    await c.track(I(3));
-    await c.split(I(3), [['B', '40']], { from: '2025-01-01' });
-    // a pool of 7 % of net on I(2) (the module's participation): the file drops C's row, so A bears it all; the registry
-    // keeps C's signed row through the carves, so C bears its part pro rata before the buyout moves C's rest
-    await c.part(I(2), 'P', '7', 'net', 'artist_pool', { validFrom: '2025-01-01' });
-    const f0 = c.f;
-    await f0.setZeroParticipants(
-      [
-        { zeroParticipantId: 'zA', zeroName: 'A', artistId: c.id('A'), source: 'manual' },
-        { zeroParticipantId: 'zA2', zeroName: 'A2', artistId: c.id('A2'), source: 'manual' },
-        { zeroParticipantId: 'zB', zeroName: 'B', artistId: c.id('B'), source: 'manual' },
-        { zeroParticipantId: 'zC', zeroName: 'C', artistId: c.id('C'), source: 'manual' },
-      ],
-      'tester',
-    );
-    const d = await f0.modules.owners.createDocument({ kind: 'label_decision', title: ZERO_SPLITS_DOCUMENT_TITLE, fileRef: 'dummy://zero.pdf', ownerId: null, requiresApproval: false });
-    expect(d.status).toBe('approved');
-    await f0.modules.owners.mergeArtists(c.id('A2'), c.id('A'), 'same person');
-    for (const m of MONTHS) await c.load(m, [{ isrc: I(1), net: '100' }, { isrc: I(2), net: '60' }, { isrc: I(3), net: '10' }]);
-
-    const dir = join(TMP, 'buyouts-d320');
-    mkdirSync(dir, { recursive: true });
-    const stamp = Date.now();
-    const splitsFile = join(dir, `history-${stamp}.jsonl`);
-    writeFileSync(
-      splitsFile,
-      [
-        { trackId: 't1', isrc: I(1), splits: [version('v1', 1, '1970-01-01T00:00:00.000Z', [[null, '50', true], ['zA', '25'], ['zB', '25']]), version('v2', 2, '2026-03-05T00:00:00.000Z', [[null, '30', true], ['zA2', '30'], ['zB', '30'], ['zC', '10']])] },
-        { trackId: 't2', isrc: I(2), splits: [version('w1', 1, '1970-01-01T00:00:00.000Z', [['zA', '50'], ['zC', '20']])] },
-      ]
-        .map((l) => JSON.stringify(l))
-        .join('\n') + '\n',
-    );
-    const buyoutsFile = join(dir, `buyouts-${stamp}.csv`);
-    writeFileSync(buyoutsFile, `isrc;artist_id;pseudonym\n${I(1)};${c.id('A')};A\n${I(2)};${c.id('C')};C\n`);
-
-    const stack = await testStack();
-    const open = () => openFacade({ db: stack.db, orgId: stack.orgId, dataDir: dir, payoutThresholdCents: 0, sources: c.f.modules.sources }); // the sources of the world (a new testSources() would reset the loaded files)
-    const names = ['A', 'B', 'C', 'P'];
-    const snapshot = async (f: ReturnType<typeof open>) => {
-      const calc = await calculate({ ...f.modules, db: f.db });
-      const balances: Record<string, string> = {};
-      const earned: Record<string, string> = {};
-      for (const n of names) {
-        const b = await f.ownerBalance(c.owners.get(n) as string);
-        balances[n] = text(b);
-        earned[n] = b.total.earned.toFixed();
-      }
-      return { money: money(calc), artists: perArtist(calc), balances, earned };
-    };
-    const off = (xs: string[], isrc: string) => xs.filter((x) => !x.includes(`|${isrc}|`));
-    const on = (xs: string[], isrc: string) => xs.filter((x) => x.includes(`|${isrc}|`));
-    const offA = (xs: [string, string][], isrc: string) => xs.filter(([k]) => !k.startsWith(`${isrc}|`));
-    const onA = (xs: [string, string][], isrc: string) => xs.filter(([k]) => k.startsWith(`${isrc}|`));
-
-    // world 1: the buyout list of the report processor (D-320)
-    process.env.ZERO_SPLITS_FILE = splitsFile;
-    process.env.ZERO_BUYOUTS_FILE = buyoutsFile;
-    const listWorld = await snapshot(open());
-    // the list really takes something: A and C get nothing on their listed ISRC
-    expect(listWorld.artists.filter(([k]) => k.startsWith(`${I(1)}|`) && k.includes(`|${c.id('A')}|`))).toEqual([]);
-
-    // world 2: the same splits, no list, registry items «whole share, from the start» on the same pairs
-    const b = f0.modules.buyouts;
-    const dealA = await b.createDeal({ ownerId: c.owners.get('A') as string, createdBy: 'tester' });
-    await b.addItems(dealA.id, [{ isrc: I(1), artistId: c.id('A'), buyoutDate: '2026-01-01', startDate: BUYOUT_FROM_START }], 'tester');
-    const dealC = await b.createDeal({ ownerId: c.owners.get('C') as string, createdBy: 'tester' });
-    await b.addItems(dealC.id, [{ isrc: I(2), artistId: c.id('C'), buyoutDate: '2026-01-01', startDate: BUYOUT_FROM_START }], 'tester');
-    process.env.ZERO_BUYOUTS_FILE = '';
-    const registryWorld = await snapshot(open());
-
-    // no carve from the seller (I(1), I(3)): byte for byte the list
-    expect(off(registryWorld.money, I(2))).toEqual(off(listWorld.money, I(2)));
-    expect(offA(registryWorld.artists, I(2))).toEqual(offA(listWorld.artists, I(2)));
-    for (const n of ['B', 'C']) expect(registryWorld.balances[n], n).toEqual(listWorld.balances[n]);
-    // P (the pool, a participation of I(2)) earns the same; only the period figures of its ISRC (others, ours) move by the fix
-    expect(registryWorld.earned.P).toBe(listWorld.earned.P);
-    // the pool on I(2), net 60 a month: the list: A 30 bears the pool 4.2 alone → A 25.8, ours 30; the registry: rows
-    // A 30 / C 12 bear it pro rata (A 3, C 1.2) → A 27, C's 10.8 to the label → ours 28.8: A +1.2 a month, ours −1.2
-    const units = (w: typeof listWorld) => on(w.money, I(2)).map((x) => x.replace(/^[^|]+\|/, ''));
-    expect(units(listWorld)).toEqual(MONTHS.map((m) => `${I(2)}|${m}|${m}|Test Label B=30 C=0 ours=30 label=30/ours`));
-    expect(units(registryWorld)).toEqual(MONTHS.map((m) => `${I(2)}|${m}|${m}|Test Label B=31.2 C=0 ours=28.8 label=28.8/ours`));
-    const amountOf = (w: typeof listWorld, who: string) => onA(w.artists, I(2)).filter(([k]) => k.includes(`|${c.id(who)}|`)).map(([, v]) => v);
-    expect(amountOf(listWorld, 'A')).toEqual(['25.8', '25.8', '25.8']);
-    expect(amountOf(registryWorld, 'A')).toEqual(['27', '27', '27']);
-    expect([amountOf(listWorld, 'P'), amountOf(registryWorld, 'P')]).toEqual([['4.2', '4.2', '4.2'], ['4.2', '4.2', '4.2']]);
-    expect(new Decimal(registryWorld.earned.A as string).sub(listWorld.earned.A as string).toFixed()).toBe('3.6');
-
-    // and the registry over the list changes nothing (both at once: the list already took the seller's row)
-    process.env.ZERO_BUYOUTS_FILE = buyoutsFile;
-    const both = await snapshot(open());
-    expect(both).toEqual(listWorld);
   });
 });
 

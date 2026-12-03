@@ -5,6 +5,13 @@ import { MASTER_LAYERS, type NamedLayer } from '../src/facade/layers';
 import { approvedDoc, assumptionDoc, confirmedOwner, writeB17 } from './helpers/fixtures';
 import { ACC1, ACC2, Case, I, single, UPC } from './helpers/golden-case';
 
+/** A whole-share item of the buyout registry (D-321) on a deal of the seller's owner, under a document of kind buyout. */
+async function registryItem(c: Case, seller: string, item: { isrc: string; buyoutDate: string; startDate: string; documentId: string }) {
+  const b = c.f.modules.buyouts;
+  const deal = await b.createDeal({ ownerId: c.owners.get(seller) as string, documentId: item.documentId, createdBy: 'tester' });
+  await b.addItems(deal.id, [{ isrc: item.isrc, artistId: c.id(seller), buyoutDate: item.buyoutDate, startDate: item.startDate }], 'tester');
+}
+
 // The master golden cases of docs/agents/12_golden_cases.md, end to end on the private stack: every expected number
 // is the hand-computed decimal string of 12 §"Master cases"; every case also runs the checks of 12 §"Checks every
 // master case also asserts" (reconciliation identity, discrepancy 0, explain sums to the unit, owner balances).
@@ -188,12 +195,8 @@ describe('golden master cases (12 §Master cases), end to end', () => {
       shares: [{ artistId: c.id('A'), percent: '25' }],
       documentId: buy.id,
     });
-    await c.f.buyout({
-      isrcs: [I(1)],
-      sellerArtistId: c.id('A'),
-      effectiveFrom: '2026-05-10',
-      documentId: buy.id,
-    });
+    // the full buy-out is an item of the registry (B8 of the buyouts SPEC: the split keeps A 25), acting from 2026-05
+    await registryItem(c, 'A', { isrc: I(1), buyoutDate: '2026-05-10', startDate: '2026-05-10', documentId: buy.id });
     for (const m of ['2026-02', '2026-03', '2026-05']) await c.load(m, [{ isrc: I(1), net: '100' }]);
     expect((await c.amounts(I(1), '2026-02')).amounts).toEqual({ A: '50' });
     expect((await c.row('2026-02')).ours).toBe('50');
@@ -223,12 +226,7 @@ describe('golden master cases (12 §Master cases), end to end', () => {
     expect(s.assumptions.map((x) => [x.documentId, x.basis, x.amount.toFixed()])).toEqual([
       [q1.id, 'document', '20'],
     ]);
-    await c.f.buyout({
-      isrcs: [I(1)],
-      sellerArtistId: c.id('A'),
-      effectiveFrom: '2026-05-01',
-      documentId: (await approvedDoc(c.f, 'buyout')).id,
-    });
+    await registryItem(c, 'A', { isrc: I(1), buyoutDate: '2026-05-01', startDate: '2026-05-01', documentId: (await approvedDoc(c.f, 'buyout')).id });
     await c.load('2026-05', [{ isrc: I(1), net: '100' }]);
     expect((await c.amounts(I(1), '2026-05')).amounts).toEqual({ L: '20', D: '7' });
     expect(await c.row('2026-05')).toMatchObject({ B: '7', C: '20', ours: '73' });

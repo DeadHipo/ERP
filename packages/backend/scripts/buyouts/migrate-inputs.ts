@@ -46,7 +46,7 @@ export async function readRegistry(path: string): Promise<{ sales: RegistrySale[
   return { sales, unparsed, contracts };
 }
 
-/** The processor's list converted by `zero-sync/buyouts-from-rp.ts`: `isrc;artist_id;pseudonym;rp_artist;scope`. */
+/** The processor's list converted by `zero-sync/buyouts-from-rp.ts` (removed by D-334, in the git history): `isrc;artist_id;pseudonym;rp_artist;scope`. */
 export function readProcessor(path: string): ProcessorPair[] {
   const [head, ...lines] = readFileSync(path, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim());
   const cols = (head ?? '').split(';').map((c) => c.trim());
@@ -60,7 +60,7 @@ export function readProcessor(path: string): ProcessorPair[] {
 
 /**
  * The store's part of the inputs, read through a facade whose splits are the ERP's own (open it with
- * `modules: { zeroSplitsFile: '', zeroBuyoutsFile: '', buyoutItems: async () => [] }`).
+ * `modules: { zeroSplitsFile: '', buyoutItems: async () => [] }`).
  */
 export async function readStoreInputs(f: Facade, isrcsOfInterest: string[]): Promise<Omit<PlanInputs, 'sales' | 'unparsed' | 'contracts' | 'processor' | 'processorDate'>> {
   const { owners, splits, settlements, links } = f.modules;
@@ -103,7 +103,7 @@ export async function readStoreInputs(f: Facade, isrcsOfInterest: string[]): Pro
 
 /**
  * The versions of zero-erp of these ISRCs (`origin = 'zero'`), read through a facade opened with `ZERO_SPLITS_FILE` and
- * WITHOUT `ZERO_BUYOUTS_FILE` and items (`modules: { zeroSplitsFile, zeroBuyoutsFile: '', buyoutItems: async () => [] }`):
+ * without items (`modules: { zeroSplitsFile, buyoutItems: async () => [] }`):
  * the seller's row is still there.
  */
 export async function readZeroVersions(f: Facade, isrcs: string[]): Promise<VersionIn[]> {

@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readBuyoutPairs, zeroSplitRows, type ZeroTrackLine } from '../src/facade/zero-splits-source';
+import { zeroSplitRows, type ZeroTrackLine } from '../src/facade/zero-splits-source';
 import { openFacade } from '../src/facade';
 import { newFacade } from './helpers/fixtures';
 import { testSources, testStack } from './helpers/test-sources';
@@ -59,7 +59,7 @@ describe('the versions of zero-erp as split rows (pure)', () => {
       ['zero:w1', 'a1', '50', false],
       ['zero:w1', 'a2', '15', false],
     ]);
-    expect(stats).toEqual({ tracks: 2, versions: 3, sameMonth: 1, rows: 7, unmappedRows: 1, participationRows: 0, boughtOutRows: 0 });
+    expect(stats).toEqual({ tracks: 2, versions: 3, sameMonth: 1, rows: 7, unmappedRows: 1, participationRows: 0 });
   });
 
   it('leaves out a pseudonym that has a participation on the ISRC (one or the other)', () => {
@@ -109,46 +109,9 @@ describe('the versions of zero-erp as split rows (pure)', () => {
   });
 });
 
-describe('D-320: a buyout list over the versions of zero-erp', () => {
-  it('reads the pairs of the csv', () => {
-    expect(readBuyoutPairs('\uFEFFisrc;artist_id;pseudonym\r\nqztst2600001;a2;Beta\n;a3;x\nQZTST2600002;;y\n')).toEqual([{ isrc: A, artistId: 'a2' }]);
-    expect(() => readBuyoutPairs('isrc;nick\nQZTST2600001;x\n')).toThrow();
-  });
-
-  it('leaves the bought-out pseudonym out of every version of that ISRC only; the label takes its share', () => {
-    const { shares, stats } = zeroSplitRows(
-      [
-        {
-          isrc: A,
-          splits: [
-            version('v1', 1, '1970-01-01T00:00:00.000Z', [[null, '50', true], ['z1', '30'], ['z2', '20']]),
-            version('v2', 2, '2026-10-01T00:00:00.000Z', [[null, '40', true], ['z1', '30'], ['z2', '30']]),
-          ],
-        },
-        { isrc: B, splits: [version('w1', 1, '1970-01-01T00:00:00.000Z', [['z1', '30'], ['z2', '20']])] },
-      ],
-      {
-        artistOf: (id) => ({ z1: 'a1', z2: 'a2' })[id],
-        isMc: () => false,
-        hasParticipation: () => false,
-        boughtOut: (isrc, id) => isrc === A && id === 'a2',
-        documentId: null,
-      },
-    );
-    expect(shares.map((s) => [s.splitId, s.artistId, s.percent])).toEqual([
-      ['zero:v1', 'a1', '30'],
-      ['zero:v2', 'a1', '30'],
-      ['zero:w1', 'a1', '30'],
-      ['zero:w1', 'a2', '20'],
-    ]);
-    expect(stats.boughtOutRows).toBe(2);
-  });
-});
-
 describe('the splits module read through a download (facade)', () => {
   afterEach(() => {
     process.env.ZERO_SPLITS_FILE = '';
-    process.env.ZERO_BUYOUTS_FILE = '';
   });
 
   it('answers the splits of a zero ISRC from the file, keeps the others and refuses a write on a zero ISRC', async () => {
@@ -179,12 +142,5 @@ describe('the splits module read through a download (facade)', () => {
     await expect(f.modules.splits.createSplit({ isrc: A, validFrom: '1960-01-01', validTo: '1965-01-01', shares: [{ artistId: beta.id, percent: '10' }] })).rejects.toMatchObject({ code: 'splits_from_zero' });
     expect((await f.modules.splits.createSplit({ isrc: 'QZTST2600003', validFrom: '2026-01-01', shares: [{ artistId: beta.id, percent: '10' }] })).isrc).toBe('QZTST2600003');
 
-    // D-320: the buyout list takes the bought-out pseudonym off the zero ISRC; the module's ISRC is untouched
-    const buyouts = join(dir, `buyouts-${Date.now()}.csv`);
-    writeFileSync(buyouts, `isrc;artist_id;pseudonym\n${A};${alpha.id};Alpha\n${B};${beta.id};Beta\n`);
-    process.env.ZERO_BUYOUTS_FILE = buyouts;
-    const g = openFacade({ db: stack.db, orgId: stack.orgId, dataDir: dir, payoutThresholdCents: 0, sources: testSources() });
-    expect((await g.modules.splits.listSplits({ isrc: A })).map((s) => [s.id, s.shares.length, s.ourShare])).toEqual([['zero:v1', 0, '100']]);
-    expect((await g.modules.splits.listSplits({ isrc: B })).map((s) => s.shares.map((x) => [x.artistId, x.percent]))).toEqual([[[beta.id, '20']]]);
   });
 });

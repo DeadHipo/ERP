@@ -44,7 +44,7 @@ export interface FacadeConfig {
   payoutThresholdCents: number;
   paymentService?: PaymentService;
   /**
-   * What `openModules` takes besides the publishing directory (D-303, D-320, D-323): the zero-erp files instead of the
+   * What `openModules` takes besides the publishing directory (D-303, D-323): the zero-erp file instead of the
    * environment (`''` = none) and the buyout items of a dry run. Absent = the environment and the module, as always.
    */
   modules?: Omit<ModuleOptions, 'publishingDir'>;

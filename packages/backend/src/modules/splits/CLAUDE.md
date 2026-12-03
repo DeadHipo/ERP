@@ -4,8 +4,8 @@ Stores per ISRC and period the artist rows (percent of net, each row optionally 
 participations (a percent of a base to a recipient pseudonym, funded from one bucket: the top of the net, the artist
 pool, one artist's amount, or the label share), each with a document. It validates percents, periods, "Σ off-the-top
 (`top`) ≤ 100" (`top_above_100`) and the rule "a pseudonym is a row or a participation on an ISRC and date, never
-both" (`double_participation`, checked from both sides), and computes no money. A buyout is a split change; our share
-is never stored.
+both" (`double_participation`, checked from both sides), and computes no money. A buyout is not a split change (the
+registry `buyouts` and the layer `buyout`, D-328; `buyout()` left with B8, D-334); our share is never stored.
 
 Storage: schema `splits`, `migrations/postgres/0002_splits.sql` and `0008_participations.sql` (tables `splits`,
 `split_shares` with `document_id` and `is_mc` (D-216, migration 0032: an MC row does not bear the pool carves of other

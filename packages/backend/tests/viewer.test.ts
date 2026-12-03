@@ -108,7 +108,6 @@ describe('the viewer of a label (D-171)', () => {
     const share = (pseudonym: string) => [{ newArtistPseudonym: pseudonym, percent: '10' }];
     await expect(f.createSplit({ isrc: I(2), validFrom: '2026-01-01', shares: share('n1') }, vA)).rejects.toMatchObject(forbidden);
     await expect(f.changeSplit({ isrc: I(2), from: '2026-05-01', shares: share('n1'), documentId: w.docAny.id }, vA)).rejects.toMatchObject(forbidden);
-    await expect(f.buyout({ isrcs: [I(2)], sellerArtistId: c.id('PB'), effectiveFrom: '2026-05-01', documentId: w.docAny.id }, vA)).rejects.toMatchObject(forbidden);
     await expect(f.createSplit({ isrc: I(9), validFrom: '2026-01-01', shares: share('n2'), documentId: w.docB.id }, vA)).rejects.toMatchObject(forbidden);
     expect((await f.createSplit({ isrc: I(9), validFrom: '2026-01-01', shares: share('n3'), documentId: w.docAny.id }, vA)).isrc).toBe(I(9));
     const p = { artistId: c.id('PA'), percent: '5', base: 'bucket' as const, fundedFrom: 'label_share' as const, validFrom: '2026-01-01' };

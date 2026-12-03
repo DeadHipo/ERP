@@ -109,40 +109,4 @@ describe('splits (README 5)', () => {
       ['2026-03-01', null, '40'],
     ]);
   });
-
-  it('a buyout is a split change: the seller share becomes 0 on the listed ISRCs, confirmed by a buyout document', async () => {
-    const f = await newFacade();
-    const s = await f.createSplit({
-      isrc: ISRC,
-      validFrom: '2025-01-01',
-      shares: [
-        { newArtistPseudonym: 'Seller', percent: '30' },
-        { newArtistPseudonym: 'Other', percent: '20' },
-      ],
-    });
-    const seller = s.shares.find((x) => x.percent === '30')?.artistId as string;
-    const notBuyout = await approvedDoc(f, 'appendix');
-    await expect(
-      async () =>
-        await f.buyout({
-          isrcs: [ISRC],
-          sellerArtistId: seller,
-          effectiveFrom: '2026-05-01',
-          documentId: notBuyout.id,
-        }),
-    ).rejects.toThrow(/buyout/);
-    const doc = await approvedDoc(f, 'buyout');
-    await f.buyout({
-      isrcs: [ISRC],
-      sellerArtistId: seller,
-      effectiveFrom: '2026-05-01',
-      documentId: doc.id,
-    });
-    const after = await f.modules.splits.splitAt(ISRC, '2026-07-01');
-    expect(after?.shares.find((x) => x.artistId === seller)?.percent.toFixed()).toBe('0');
-    expect(after?.ourShare.toFixed()).toBe('80');
-    expect((await f.modules.splits.splitAt(ISRC, '2026-04-01'))?.ourShare.toFixed()).toBe('50');
-    // the buyout payment is not a settlement operation: nothing was written there
-    expect(await f.modules.settlements.allOperations()).toHaveLength(0);
-  });
 });
