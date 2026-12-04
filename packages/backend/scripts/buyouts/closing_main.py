@@ -88,7 +88,7 @@ months = list(csv.DictReader(open(os.path.join(out, 'выкуп_по_месяц�
 sellers = {r['artistId']: r for r in csv.DictReader(open(os.path.join(out, 'закрытия_по_продавцам.csv'), encoding='utf-8'), delimiter=';')}
 
 per = {}
-mrows = [['продавец', 'ник Main', 'месяц', 'B выкупленных (ERP)', 'доход Main за месяц', 'выплачено от месяца', 'в закрытие']]
+mrows = [['deal', 'договор', 'продавец', 'ник Main', 'месяц', 'B выкупленных (ERP)', 'доход Main за месяц', 'выплачено от месяца', 'в закрытие']]
 for r in months:
     sid = r['artistId']
     s = per.setdefault(sid, {'pseudonym': r['продавец'], 'B': D(0), 'close': D(0), 'missing': D(0), 'buyout': r['дата выкупа'], 'doc': r['договор']})
@@ -110,7 +110,7 @@ for r in months:
         f = part[m]
     c = b * f
     s['close'] += c
-    mrows.append([r['продавец'], nick, m, '%.2f' % b, '%.2f' % inc.get(nick, {}).get(m, D(0)), '%.4f' % f, '%.2f' % c])
+    mrows.append([r['deal'], r['договор'], r['продавец'], nick, m, '%.2f' % b, '%.2f' % inc.get(nick, {}).get(m, D(0)), '%.4f' % f, '%.2f' % c])
 
 rows = [['продавец', 'ник Main', 'договор', 'дата выкупа', 'B выкупленных до выкупа (ERP)', 'из них в месяцах без дохода в Main',
          'выплачено Main всего', 'из них Royalties / Advance / Sample / Other', 'остаток выплат сверх дохода Main',
