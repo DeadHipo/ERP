@@ -2012,6 +2012,32 @@ export type BuyoutDeal = z.infer<typeof buyoutDealSchema>;
 
 /** `POST /buyouts` and `POST /buyouts/:id/items`: the deal after the write and the warnings of the items added. */
 export const buyoutWriteSchema = buyoutDealSchema.extend({ warnings: z.array(buyoutWarningSchema) });
+
+/** `GET` / `POST /buyouts/:id/closing` (D-335): per seller and book the recommended and the active closing. */
+export const buyoutClosingSchema = z.object({
+  dealId: z.string().describe('The buyout deal'),
+  documentId: z.string().nullable().describe('The contract the closing cites; null = the deal waits for it (no closing yet)'),
+  sellers: z.array(
+    z.object({
+      artistId: z.string().describe('The seller (the live pseudonym id)'),
+      pseudonym: z.string().describe('The pseudonym of the seller'),
+      buyoutDate: date.nullable().describe('The earliest buyout date of the seller in the deal (the date of the closing); null = no live item left'),
+      boundMonth: z.string().nullable().describe('YYYY-MM: the recommendation counts the report months before it'),
+      isrcCount: z.number().int().describe('The ISRCs the seller sells live in the deal'),
+      books: z.array(
+        z.object({
+          labelId: z.string().nullable().describe('The book (own label) of the closing; null = files without a label'),
+          labelName: z.string().nullable().describe('The name of the book'),
+          recommended: money.describe("The seller's confirmed row money on the bought ISRCs before the bound month (USD, cents)"),
+          closing: z
+            .object({ operationId: z.string().describe('The adjustment operation of the closing'), amount: money.describe("What the seller's position gains (USD)"), date, comment: z.string(), createdAt: z.string() })
+            .nullable(),
+        }),
+      ),
+    }),
+  ),
+});
+export type BuyoutClosing = z.infer<typeof buyoutClosingSchema>;
 export type Operation = z.infer<typeof operationSchema>;
 
 // ---- audit (D-140) ----

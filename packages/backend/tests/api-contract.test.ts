@@ -854,6 +854,13 @@ const OPERATOR = 'contract-test';
     // D-322: the price of the deal is the operation of kind buyout citing its document
     const priced = await call('get', '/buyouts/:id', { params: { id: deal.id } });
     expect([priced.priceCents, priced.priceOperations.map((o: { id: string }) => o.id)]).toEqual([1000, [buyoutOp.id]]);
+    // D-335: the closing of the deal: the recommendation per seller and book, a set and its removal (0)
+    const closing = await call('get', '/buyouts/:id/closing', { params: { id: deal.id } });
+    expect(closing.sellers.map((x: { artistId: string }) => x.artistId)).toEqual([a1.id]);
+    const closed = await call('post', '/buyouts/:id/closing', { params: { id: deal.id }, body: { artistId: a1.id, bookLabelId: zero.id, amount: '2.00' } });
+    expect(closed.sellers[0].books.find((b: { labelId: string | null }) => b.labelId === zero.id)?.closing?.amount).toBe('2.00');
+    const reopened = await call('post', '/buyouts/:id/closing', { params: { id: deal.id }, body: { artistId: a1.id, bookLabelId: zero.id, amount: '0' } });
+    expect(reopened.sellers[0].books.every((b: { closing: unknown }) => b.closing === null)).toBe(true);
     const adjustmentOp = await call('post', '/settlements/operations', {
       body: { kind: 'adjustment', direction: 'in', amount: '-1.50', ownerId: owner.id, date: '2026-08-01', documentId: adjustBasis.id, comment: 'adjustment', labelId: zero.id },
       labelId: zero.id,

@@ -62,7 +62,8 @@ export const KIND_DOCUMENT_KINDS = {
   buyout: ['buyout'],
   forgiveness: ['adjustment_basis', 'contract', 'other', 'label_decision'],
   writeoff: ['adjustment_basis', 'other'],
-  adjustment: ['adjustment_basis'],
+  // D-335: the closing of a buyout deal is an adjustment based on the deal's own buyout contract
+  adjustment: ['adjustment_basis', 'buyout'],
 } as const satisfies Record<OperationKind, readonly DocumentKind[]>;
 
 /** The kinds with a recoup scope (`scope`, the area a position is recouped from): every other kind has none. */
@@ -96,10 +97,17 @@ export const CUT_TRANSFER = 'cut-transfer:';
 /** The external reference of the rows of the migration of the start into the cut «Кабинет 15.10» (D-203, D-204). */
 export const START_TO_CUT = 'start-to-cut:';
 
+/**
+ * The external reference of the closing of a buyout deal (D-335): `buyout-closing:<dealId>`. One adjustment per seller
+ * and book: what the seller was paid for the bought tracks before the buyout leaves his position with them.
+ */
+export const BUYOUT_CLOSING = 'buyout-closing:';
+
 /** Where an operation came from, by its external reference (D-207): what the screens name beside its kind. */
-export type OperationOrigin = 'cabinet' | 'cut_transfer';
+export type OperationOrigin = 'cabinet' | 'cut_transfer' | 'buyout_closing';
 export function operationOrigin(externalRef: string | null | undefined): OperationOrigin | null {
   if (externalRef?.startsWith(START_TO_CUT)) return 'cabinet';
   if (externalRef?.startsWith(CUT_TRANSFER)) return 'cut_transfer';
+  if (externalRef?.startsWith(BUYOUT_CLOSING)) return 'buyout_closing';
   return null;
 }

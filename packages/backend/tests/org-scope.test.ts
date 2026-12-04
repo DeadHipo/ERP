@@ -453,6 +453,9 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'POST /buyouts/:id/items': (x) => ({ params: { id: x.deal }, body: { items: [{ isrc: x.isrc, artistId: A.artist, buyoutDate: '2026-06-01' }] } }),
     'POST /buyouts/:id/cancel': (x) => ({ params: { id: x.deal }, body: { reason: 'r' } }),
     'POST /buyouts/items/:id/cancel': (x) => ({ params: { id: x.buyoutItem }, body: { reason: 'r' } }),
+    // D-335: the closing of B's deal is unknown under a
+    'GET /buyouts/:id/closing': (x) => ({ params: { id: x.deal } }),
+    'POST /buyouts/:id/closing': (x) => ({ params: { id: x.deal }, body: { artistId: x.artist, bookLabelId: x.label, amount: '1' } }),
     'POST /splits/:id/confirm': (x) => ({ params: { id: x.split }, body: { documentId: A.document } }),
     'GET /participations': (x) => ({ query: { isrc: x.isrc } }),
     'POST /participations': (x) => ({ body: { isrc: 'QZTST2697777', artistId: x.artist, percent: '5', base: 'net', fundedFrom: 'top', validFrom: '2026-01-01', documentId: A.document } }),

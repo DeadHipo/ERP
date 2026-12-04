@@ -15,3 +15,7 @@ in its one snapshot and the layer `facade/layers/buyout.ts` moves the seller's m
 the buyouts SPEC; which items act — no document or an approved one — is decided there, `buyoutIndex`). The split
 versions are never written by a buyout here; the splits are read as signed everywhere. DDL `migrations/postgres/0046_buyouts.sql`,
 Drizzle `schema.ts` (schema `buyouts`; change both); every statement through `shared/org-scope.ts`.
+
+The closing of a deal (D-335) is not stored here: it is a settlements `adjustment` with `externalRef = 'buyout-closing:<dealId>'`
+written by `facade/buyout-closing.ts` (`GET|POST /buyouts/:id/closing`); the facade's `cancelBuyout` / `updateBuyout`
+wrap the ones of `buyouts-api.ts` to deactivate the closings and to keep the document they cite.

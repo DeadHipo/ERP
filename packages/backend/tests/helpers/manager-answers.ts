@@ -52,6 +52,8 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   'POST /buyouts/:id/items': 'x',
   'POST /buyouts/:id/cancel': 'x',
   'POST /buyouts/items/:id/cancel': 'x',
+  'GET /buyouts/:id/closing': 'x',
+  'POST /buyouts/:id/closing': 'x',
   'GET /participations': 'R',
   'POST /participations': 'R',
   'POST /participations/:id/close': 'x',

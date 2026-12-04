@@ -144,6 +144,8 @@ export const OPERATION_COVERAGE = {
   'PATCH /buyouts/:id': { page: 'P39', route: '/buyouts/:id', note: 'D-322: action-edit-buyout → field-buyout-buyer-label, field-buyout-document, field-buyout-clear-document, field-buyout-note, action-buyout-edit-submit' },
   'POST /buyouts/:id/items': { page: 'P39', route: '/buyouts/:id', note: 'D-322: action-add-buyout-items → field-buyout-items (rows field-buyout-isrc-<i>, field-buyout-seller-<i>, field-buyout-points-<i>), field-buyout-date, field-buyout-from-start, action-buyout-items-submit; P6 «Выкуп» → «в существующую сделку»' },
   'POST /buyouts/:id/cancel': { page: 'P39', route: '/buyouts/:id', note: 'D-322: action-cancel-buyout → field-cancel-reason, confirm' },
+  'GET /buyouts/:id/closing': { page: 'P39', route: '/buyouts/:id', note: 'D-335: the tab «Закрытие»: buyout-closing-<artistId>-<labelId> (data-recommended, data-closing)' },
+  'POST /buyouts/:id/closing': { page: 'P39', route: '/buyouts/:id', note: 'D-335: action-buyout-close-<artistId>-<labelId> → field-closing-amount, field-closing-comment, action-buyout-closing-submit; action-buyout-unclose-<artistId>-<labelId> (amount 0)' },
   'POST /buyouts/items/:id/cancel': { page: 'P39', route: '/buyouts/:id', note: 'D-322: action-cancel-buyout-item-<id> → field-cancel-reason, confirm' },
   // the sublabels (D-217…D-220): P36 / P37
   'GET /sublabels': { page: 'P36', route: '/sublabels', note: 'D-220: the tab list (sublabel-<id>, data-tracks-now, data-without-document); P37 reads it for the name' },

@@ -3,12 +3,12 @@ import { ru } from '../../i18n/ru';
 
 const t = ru.cuts.origin;
 
-/** D-207: where an operation came from, named beside its kind (the reconciliation with the cabinet, a transfer of a cut). */
+/** D-207: where an operation came from, named beside its kind (the reconciliation with the cabinet, a transfer of a cut, the closing of a buyout, D-335). */
 export function OriginNote(props: { externalRef: string | null | undefined }) {
   const origin = operationOrigin(props.externalRef);
   if (!origin) return null;
   return (
-    <span className="text-xs text-accent" data-col="origin" data-origin={origin} title={origin === 'cabinet' ? t.cabinetHint : t.cut_transferHint}>
+    <span className="text-xs text-accent" data-col="origin" data-origin={origin} title={t[`${origin}Hint`]}>
       {t[origin]}
     </span>
   );

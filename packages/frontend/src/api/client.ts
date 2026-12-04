@@ -318,6 +318,11 @@ export const buyouts = {
     call('POST', `/buyouts/${id(dealId)}/cancel`, { body, schema: R.buyoutDealSchema }),
   cancelItem: (itemId: string, body: z.input<typeof S.cancelBuyoutBody>) =>
     call('POST', `/buyouts/items/${id(itemId)}/cancel`, { body, schema: R.buyoutDealSchema }),
+  /** D-335: per seller and book the recommended closing and the active one. */
+  closing: (dealId: string) => call('GET', `/buyouts/${id(dealId)}/closing`, { schema: R.buyoutClosingSchema }),
+  /** D-335: set (or with 0 remove) the closing of one seller in one book. */
+  setClosing: (dealId: string, body: z.input<typeof S.setBuyoutClosingBody>) =>
+    call('POST', `/buyouts/${id(dealId)}/closing`, { body, schema: R.buyoutClosingSchema }),
 };
 
 export const splits = {

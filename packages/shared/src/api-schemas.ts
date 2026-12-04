@@ -173,6 +173,14 @@ export const addBuyoutItemsBody = z.object({ items: z.array(buyoutItemSpec).min(
 
 export const cancelBuyoutBody = z.object({ reason: z.string().trim().min(1).describe('Why it is cancelled (required)') });
 
+/** `POST /buyouts/:id/closing` (D-335): the closing of one seller in one book; 0 removes it. */
+export const setBuyoutClosingBody = z.object({
+  artistId: z.string().min(1).describe('The seller (a pseudonym of a live item of the deal)'),
+  bookLabelId: z.string().min(1).describe('The book (own label) the closing lands in'),
+  amount: z.string().regex(/^\d+(\.\d{1,2})?$/, 'expected a non-negative USD amount with up to 2 decimals').describe('What the seller\'s position gains (USD ≥ 0; 0 removes the closing)'),
+  comment: z.string().trim().max(500).nullish(),
+});
+
 export const confirmSplitBody = z.object({ documentId: z.string().min(1) });
 
 export const publishingTermsBody = z.object({

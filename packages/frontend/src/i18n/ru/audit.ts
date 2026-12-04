@@ -46,6 +46,7 @@ export const audit = {
     'POST /buyouts/:id/items': 'добавлены позиции выкупа',
     'POST /buyouts/:id/cancel': 'отменена сделка выкупа',
     'POST /buyouts/items/:id/cancel': 'отменена позиция выкупа',
+    'POST /buyouts/:id/closing': 'закрытие выкупа',
     'POST /tracks/:isrc/label': 'задан лейбл каталога ISRC',
     'PATCH /tracks/:isrc/meta': 'изменена мета записи',
     'POST /tracks/:isrc/platforms': 'добавлена площадка записи',

@@ -110,7 +110,7 @@ describe('operation import: the row classes', () => {
       /* 18 */ { owner: own, date: d, amount: '10', kind: 'adjustment', document: 'No such title' },
       /* 19 */ { owner: own, date: d, amount: '10', kind: 'adjustment', document: 'Twice' },
       /* 20 */ { owner: own, date: d, amount: '10', kind: 'buyout', external_id: 'X20' },
-      /* 21 */ { owner: own, date: d, amount: '10', kind: 'adjustment', document: buyoutDoc.id },
+      /* 21 */ { owner: own, date: d, amount: '10', kind: 'adjustment', document: advanceBasis.id }, // D-335: a buyout document is an adjustment's basis now
       /* 22 */ { owner: own, date: d, amount: '10', kind: 'adjustment', document: secondsBasis.id },
       /* 23 */ { pseudonym: one, date: d, amount: '10', kind: 'deduction', confirmation: 'dummy://proof.pdf' },
       /* 24 */ { owner: own, date: d, amount: '10', kind: 'payout', external_id: 'X24', channel: 'c'.repeat(101) },

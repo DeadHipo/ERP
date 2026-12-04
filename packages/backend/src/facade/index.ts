@@ -41,6 +41,7 @@ import { releasesDirectoryApi } from './releases-directory';
 import { tracksApi } from './tracks';
 import { moneyApi } from './money';
 import { buyoutMarks, buyoutsApi } from './buyouts-api';
+import { buyoutClosingApi } from './buyout-closing';
 
 export type { FacadeConfig, ShareSpec } from './context';
 
@@ -92,6 +93,7 @@ export function openFacade(config: FacadeConfig) {
   const splitsPart = splitsApi(ctx, buyoutMarks(ctx, buyouts));
   const payoutsPart = payoutsApi(ctx);
   const artistPart = artistViewApi(ctx, splitsPart);
+  const buyoutsPart = buyoutsApi(ctx, buyouts);
   return {
     db,
     /** The organization every module of this facade is opened under (D-170). */
@@ -126,7 +128,9 @@ export function openFacade(config: FacadeConfig) {
     ...sublabelsApi(ctx, { links }),
     ...zeroMapApi(ctx, { links, artistBalance: artistPart.artistBalance }),
     ...sublabelReportApi(ctx, { links }),
-    ...buyoutsApi(ctx, buyouts),
+    ...buyoutsPart,
+    // D-335: the closing of a deal; its cancel and document change also look after the closing
+    ...buyoutClosingApi(ctx, buyouts, payoutsPart, buyoutsPart),
   };
 }
 

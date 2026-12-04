@@ -122,12 +122,14 @@ describe('module boundaries (README 4)', () => {
       .filter((f) => /from '[^']*modules\/buyouts'/.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(join(SRC, 'facade').length + 1))
       .sort();
-    expect(readers).toEqual(['buyouts-api.ts', 'modules.ts']);
+    // D-335: buyout-closing.ts (the closing of a deal) reads the live items to leave the deal's own out of its one
+    // calculate() of the recommendation; it writes only an operation through payoutsApi
+    expect(readers).toEqual(['buyout-closing.ts', 'buyouts-api.ts', 'modules.ts']);
     const callers = filesOf(join(SRC, 'facade'))
       .filter((f) => /\.activeItems\(/.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(join(SRC, 'facade').length + 1))
       .sort();
-    expect(callers).toEqual(['buyouts-api.ts', 'calculation.ts', 'modules.ts']);
+    expect(callers).toEqual(['buyout-closing.ts', 'buyouts-api.ts', 'calculation.ts', 'modules.ts']);
     const calc = [
       ...filesOf(join(SRC, 'facade', 'layers')),
       ...['calculation.ts', 'balance.ts', 'scope.ts', 'owner-scope.ts', 'label-scope.ts', 'ads.ts'].map((f) => join(SRC, 'facade', f)),

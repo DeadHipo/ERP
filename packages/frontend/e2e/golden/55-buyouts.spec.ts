@@ -5,7 +5,8 @@ import { apiPost, choose, confirm, labelOf, openAs, pick, toastOk } from '../hel
 // created on «Выкупы» (no document: «ждёт договора»), an item of 10 points of the seller's 40 is added on the card,
 // the document of kind «выкуп» is attached (the deal acts); the Rules tab of the track shows the effective 30 % beside
 // the signed 40 % with «выкуплено с ДД.ММ.ГГГГ» linking to the deal and the «выкуплен» badge; the cancel of the deal
-// takes the mark away. Nothing seeded changes.
+// takes the mark away; the tab «Закрытие» sets and changes the closing of the seller, the cancel removes it (D-335).
+// Nothing seeded changes.
 
 test.describe.configure({ mode: 'serial' });
 
@@ -80,6 +81,24 @@ test('S63 the mark on the split: effective 30 %, signed 40 %, the link to the de
   await expect(page).toHaveURL(new RegExp(`/buyouts/${dealId}$`));
 });
 
+test('S63 the closing (D-335): nothing earned, 0.00 recommended; 5.00 closed, changed, then removed by the cancel', async ({ page }) => {
+  await openAs(page, `/buyouts/${dealId}?tab=closing`);
+  const row = page.getByTestId(`buyout-closing-${artistId}-${labelOf('0to8')}`);
+  await expect(row).toHaveAttribute('data-recommended', '0.00');
+  await expect(row).toHaveAttribute('data-closing', '');
+  await page.getByTestId(`action-buyout-close-${artistId}-${labelOf('0to8')}`).click();
+  const dialog = page.getByTestId('form-dialog');
+  await dialog.getByTestId('field-closing-amount').fill('5');
+  await dialog.getByTestId('action-buyout-closing-submit').click();
+  await toastOk(page, 'Закрытие сохранено');
+  await expect(row).toHaveAttribute('data-closing', '5.00');
+  await page.getByTestId(`action-buyout-close-${artistId}-${labelOf('0to8')}`).click();
+  await dialog.getByTestId('field-closing-amount').fill('7.50');
+  await dialog.getByTestId('action-buyout-closing-submit').click();
+  await toastOk(page, 'Закрытие сохранено');
+  await expect(row).toHaveAttribute('data-closing', '7.50');
+});
+
 test('S63 the cancel: a reason is required, the deal stays in the registry, the mark is gone', async ({ page }) => {
   await openAs(page, `/buyouts/${dealId}`);
   await page.getByTestId('action-cancel-buyout').click();
@@ -89,6 +108,10 @@ test('S63 the cancel: a reason is required, the deal stays in the registry, the 
   await toastOk(page, 'Сделка отменена');
   await expect(page.getByTestId('buyout-deal')).toHaveAttribute('data-state', 'cancelled');
   await expect(page.getByTestId('buyout-cancelled')).toContainText('S63 e2e: cancelled');
+  // the closing left with the deal (D-335)
+  await page.getByTestId('tab-closing').click();
+  await expect(page.getByTestId('buyout-closing')).toBeVisible();
+  await expect(page.locator('[data-testid^="buyout-closing-"][data-closing="7.50"]')).toHaveCount(0);
   await openAs(page, `/tracks/${I}?tab=rules`);
   await expect(page.getByTestId(`share-${artistId}`).last()).toContainText('40 %');
   await expect(page.getByTestId(`share-buyout-${artistId}`)).toHaveCount(0);

@@ -22,6 +22,7 @@ import { dayText, fromStart } from '../../../lib/buyouts';
 import { formatDateTime } from '../../../lib/datetime';
 import { fmt, ru } from '../../../i18n/ru';
 import { centsToText } from '../../owners/components/cents';
+import { Closing } from './Closing';
 import { AddItemsDialog, CancelDialog, EditDealDialog } from './dialogs';
 
 const t = ru.buyouts;
@@ -47,7 +48,8 @@ const ITEM_CLASS: Record<BuyoutItemState, string> = {
  * P39 the card of a buyout deal `/buyouts/:id` (D-322; the look of the track card P6, D-333): the header with the owner,
  * the state, the document and the counts; the tabs «Позиции» (a grid as P38: the track named by the directory, the
  * seller, the points, the dates, the computed state; the change, the items, the cancels above it) and «Цена» (the
- * operations of kind «выкуп» citing the document).
+ * operations of kind «выкуп» citing the document) and «Закрытие» (D-335: what was paid to the sellers for the bought
+ * tracks before the buyout, closed by a frozen amount per seller and book).
  */
 export function BuyoutPage() {
   const { id = '' } = useParams();
@@ -144,6 +146,7 @@ function DealCard({ deal }: { deal: BuyoutDeal }) {
             ),
           },
           { id: 'price', label: t.card.tabs.price, content: <Price deal={deal} /> },
+          { id: 'closing', label: t.card.tabs.closing, content: <Closing deal={deal} live={live} /> },
         ]}
       />
       {open?.kind === 'edit' ? <EditDealDialog deal={deal} onClose={close} /> : null}
