@@ -415,6 +415,60 @@ describe('the money of a pseudonym from its reach (D-165)', () => {
     expect(april.tracks.map((t) => [t.isrc, t.net.toFixed(), t.amount.toFixed()])).toEqual([[I(1), '200', '90']]);
   });
 
+  it('D-336: the master rows of pseudonyms (scope artists, grain artist) are their earned / waiting, read from the union reach; scoped = full; the period, the label, the sublabel and the catalog page', async () => {
+    const { c } = await artistsWorld();
+    const f = c.f;
+    const ids = ['A', 'A2', 'B', 'R', 'P'].map((n) => c.id(n));
+    const rowsOf = (x: { rows: { artistId?: string; sums: { B: Decimal; C: Decimal; net: Decimal } }[] }) =>
+      Object.fromEntries(x.rows.map((r) => [r.artistId as string, [r.sums.B.toFixed(), r.sums.C.toFixed(), r.sums.net.toFixed()]]));
+    const all = await f.masterRows({ scope: { kind: 'artists', ids }, grain: 'artist' });
+    // the golden numbers of the world (see the test above): the money is the pseudonym's own part
+    expect(rowsOf(all)).toEqual({
+      [c.id('A')]: ['135', '0', '135'],
+      [c.id('A2')]: ['16', '0', '16'],
+      [c.id('B')]: ['0', '15', '15'],
+      [c.id('R')]: ['10', '0', '10'],
+      [c.id('P')]: ['30', '0', '30'],
+    });
+    expect(all.totals.net.toFixed()).toBe('206');
+    // each row is the earned / waiting of the balance of the pseudonym (this world has no publishing)
+    for (const id of ids) {
+      const b = await f.artistBalance(id);
+      expect(rowsOf(all)[id]?.slice(0, 2), id).toEqual([b.total.earned.toFixed(), b.total.waiting.toFixed()]);
+    }
+    // one pseudonym asked: only its row, from a calculation of its reach; the very row of the full read and of the full list
+    const reads = await spy();
+    const one = await f.masterRows({ scope: { kind: 'artists', ids: [c.id('A')] }, grain: 'artist' });
+    expect(reads.map((r) => r.filter.isrcs)).toEqual([[I(1)]]);
+    expect(text(one)).toBe(text(await withFullReads(c, () => f.masterRows({ scope: { kind: 'artists', ids: [c.id('A')] }, grain: 'artist' }))));
+    expect(rowsOf(one)).toEqual({ [c.id('A')]: ['135', '0', '135'] });
+    // every pseudonym without a list = the list of all of them
+    expect(text((await f.masterRows({ scope: { kind: 'artists' }, grain: 'artist' })).rows)).toBe(text(all.rows));
+    // the period is the report month: April alone
+    const april = await f.masterRows({ scope: { kind: 'artists', ids }, grain: 'artist', period: { from: '2026-04', to: '2026-04' } });
+    expect(rowsOf(april)).toEqual({ [c.id('A')]: ['90', '0', '90'], [c.id('A2')]: ['12', '0', '12'], [c.id('P')]: ['20', '0', '20'] });
+    // under a label: the book of its files (April is Echo8's)
+    const echo = await f.masterRows({ scope: { kind: 'artists', ids }, grain: 'artist' }, f.testLabels.Echo8);
+    expect(text(echo.rows)).toBe(text(april.rows));
+    // a sublabel: only the units of its terms (I(1) from April on)
+    const sub = (await f.createSublabel('Sub Artists')).id;
+    await f.addSublabelTerms(sub, { percent: '50', validFrom: '2026-04', items: [{ isrc: I(1) }] }, { dryRun: false }, 'tester');
+    const bySub = await f.masterRows({ scope: { kind: 'artists', ids }, grain: 'artist', sublabelId: sub });
+    expect(rowsOf(bySub)).toEqual({ [c.id('A')]: ['90', '0', '90'], [c.id('P')]: ['20', '0', '20'] });
+    // the same filter on a list of ISRCs keeps the units of the terms only
+    const isrcSub = await f.masterRows({ scope: { kind: 'isrcs' }, grain: 'isrc', sublabelId: sub });
+    expect(isrcSub.rows.map((r) => [r.isrc, r.sums.net.toFixed()])).toEqual([[I(1), '200']]);
+    await expect(f.masterRows({ scope: { kind: 'artists', ids }, grain: 'artist', sublabelId: 'no-such-sublabel' })).rejects.toThrow();
+    expect((await f.masterRows({ scope: { kind: 'artists', ids: [] }, grain: 'artist' })).rows).toEqual([]);
+    // the catalog of the pseudonyms: found, filtered, sorted, paged; the sublabel keeps the pseudonyms on its ISRCs
+    const page = await f.artistCatalogPage({ sublabel: sub });
+    expect(page.items.map((a) => a.pseudonym)).toEqual(['A', 'P']);
+    const sorted = await f.artistCatalogPage({ sort: 'tracks', dir: 'desc', limit: 2 });
+    expect([sorted.total >= 5, sorted.items.length, sorted.limit, sorted.offset]).toEqual([true, 2, 2, 0]);
+    expect((await f.artistCatalogPage({ q: 'owner a2', status: 'confirmed' })).items.map((a) => a.pseudonym)).toEqual([]);
+    expect((await f.artistCatalogPage({ q: 'owner a' })).items.map((a) => a.pseudonym)).toEqual(['A', 'A2']);
+  });
+
   it('the balances of a list of pseudonyms are their single balances from one calculation of the union reach; the list rows count their rules (D-167)', async () => {
     const { c } = await artistsWorld();
     const f = c.f;

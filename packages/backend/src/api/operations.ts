@@ -506,6 +506,18 @@ const operations: ApiOperation[] = [
   },
   {
     method: 'get',
+    path: '/artists/catalog',
+    access: 'org',
+    ability: { action: 'read', subject: 'artists', scope: 'label' },
+    tag: 'artists',
+    summary:
+      'One page of the pseudonyms (D-336, P11): the items of GET /artists (under a label those visible under it), found by `q` in the pseudonym or the owner\'s name, filtered by `status` and `sublabel` (a split row or a participation, any period, on an ISRC of a live term of it), sorted by pseudonym, owner or tracks; always paged (50 by default, at most 500). No money: the master money of the rows is POST /money/master/query (scope artists, grain artist)',
+    query: S.artistCatalogQuery,
+    response: R.artistCatalogPageSchema,
+    errors: ['404 not_found: the sublabel or the label is unknown'],
+  },
+  {
+    method: 'get',
     path: '/artists/balances',
     explain: true,
     access: 'org',
@@ -675,11 +687,11 @@ const operations: ApiOperation[] = [
     readOnly: true,
     tag: 'tracks',
     summary:
-      'The master money as rows (D-248): B, C (by reason), ours and net of one release (the lines of a UPC that carry an ISRC) or of a list of ISRCs, one row per ISRC, per report month or per both, with the sums of all of them, from one calculation of those units alone. A read sent as a POST (D-246): no X-Operator, no audit row, nothing written. Under a label (?label=) only the units of its files and, for a list, only the ISRCs of those files; a key without units has no row. The same money as GET /tracks/summary?isrcs=, without names; the money of a release is read only here since D-257 (GET /releases/:upc gives the tracks without money)',
+      'The master money as rows (D-248): B, C (by reason), ours and net of one release (the lines of a UPC that carry an ISRC) or of a list of ISRCs, one row per ISRC, per report month or per both, with the sums of all of them, from one calculation of those units alone. D-336: the scope artists (the units of the reach of a list of pseudonyms), the grain artist (per pseudonym its own B and C after the splits, the carves and the buyouts, net = B + C) and `sublabelId` (only the units of an ISRC in a month of a live term of the sublabel). A read sent as a POST (D-246): no X-Operator, no audit row, nothing written. Under a label (?label=) only the units of its files and, for a list, only the ISRCs of those files; a key without units has no row. The same money as GET /tracks/summary?isrcs=, without names; the money of a release is read only here since D-257 (GET /releases/:upc gives the tracks without money)',
     query: S.masterQueryQuery,
     body: S.masterQueryBody,
     response: R.masterRowsSchema,
-    errors: ['400 validation_error: more than 5000 ISRCs, a string that is not an ISRC, a month that is not YYYY-MM, an unknown grain or scope, a key the body does not have (the label is named in the query only)', '404 not_found: the label is unknown'],
+    errors: ['400 validation_error: more than 5000 ISRCs, a string that is not an ISRC, a month that is not YYYY-MM, an unknown grain or scope, a key the body does not have (the label is named in the query only)', '404 not_found: the label or the sublabel is unknown'],
   },
   {
     method: 'get',

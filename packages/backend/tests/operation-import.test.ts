@@ -67,7 +67,7 @@ describe('operation import: reading the file', () => {
 
 describe('operation import: the row classes', () => {
   it('every class of the preview on one file; nothing is written by a preview', async () => {
-    const { f, o, L, owner, second, artists, advanceBasis, adjustBasis, buyoutDoc, secondsBasis } = await world();
+    const { f, o, L, owner, second, artists, advanceBasis, adjustBasis, secondsBasis } = await world();
     await o.createOwner({ name: 'Twin Owner Synth', kind: 'person' });
     await o.createOwner({ name: 'Twin Owner Synth', kind: 'person' });
     await o.createArtist({ pseudonym: 'Twin Synth', ownerId: owner.id });

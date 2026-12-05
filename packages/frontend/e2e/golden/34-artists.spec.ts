@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectMoneyCalls, openAs, sc, settled } from '../helpers';
 
-// P11 «Псевдонимы» as a table (D-167): the rows without money from `GET /artists`, the money of the rows on the screen
-// from one `GET /artists/balances?ids=` (the union reach of the visible pseudonyms). Read on S24/1 (A-241: a split of
-// 50, the owner's migration payout carries no pseudonym) and S23 (NG-231: the sublabel recipient, earned 25, the
-// advance of 50 recouped by 25). Reads only; the actors of these scenarios ran before (24, 33).
+// P11 «Псевдонимы» as the catalogs of the tracks and the releases (D-336): the rows are one page of
+// `GET /artists/catalog`, the money of the rows on the screen is one `POST /money/master/query` (scope artists, grain
+// artist: the pseudonym's own master B and C for the period and the sublabel of the page). Read on S24/1 (A-241: a
+// split of 50, the owner's migration payout carries no pseudonym: the list shows royalty, not the balance). Reads only.
 
 const cell = (row: ReturnType<Page['getByTestId']>, col: string) => row.locator(`[data-col="${col}"]`);
 async function expectMoney(row: ReturnType<Page['getByTestId']>, values: Record<string, string>) {
@@ -15,7 +15,6 @@ test('S24/1 A-241: the row names the owner (a link), its tracks, rules and contr
   const k = sc(24, 1);
   await openAs(page, '/artists?q=A-241');
   await expect(page.getByTestId('artists-grid')).toBeVisible();
-  await expect(page.getByTestId('artists-visible-money')).toBeVisible();
   const row = page.getByTestId(`artist-${k.artists.A}`);
   await expect(row).toBeVisible();
   await expect(page.getByTestId('artists-count')).toContainText('1');
@@ -31,12 +30,13 @@ test('S24/1 A-241: the row names the owner (a link), its tracks, rules and contr
   await expect(cell(row, 'undocumented')).toHaveText('0');
   await settled(page);
   await expect(row.getByTestId('money-pending')).toHaveCount(0);
-  await expectMoney(row, { earned: '50', waiting: '0', recouped: '0', adsCharged: '0', paid: '0', remaining: '50' });
+  await expectMoney(row, { earned: '50', waiting: '0', total: '50' });
+  await expect(page.getByTestId('artists-period')).toHaveText('Мастер за всё время');
   expectMoneyCalls(page, 1);
 });
 
 // D-232: S23 NG-231 removed with the sublabel rule
-test('the links open the pseudonym (P12) and the owner (P10); «Посчитать все» is one calculation of every pseudonym', async ({ page }) => {
+test('the links open the pseudonym (P12) and the owner (P10); a period without income reads «—»; the export saves a csv of the rows', async ({ page }) => {
   const k = sc(24, 1);
   await openAs(page, '/artists?q=A-241');
   await page.getByTestId(`artist-pseudonym-${k.artists.A}`).getByRole('link').click();
@@ -47,11 +47,16 @@ test('the links open the pseudonym (P12) and the owner (P10); «Посчитат
   await page.getByTestId(`artist-owner-${k.artists.A}`).getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`/owners/${k.owners.A}`));
   await expect(page.getByTestId('owner-page-title')).toHaveText('Owner A-241');
-  await openAs(page, '/artists?q=A-241&all=1');
-  await expect(page.getByTestId('artists-all-money')).toBeVisible();
+  await openAs(page, '/artists?q=A-241&from=2019-01&to=2019-01');
+  await expect(page.getByTestId('artists-period')).toHaveText('Мастер за 2019-01 — 2019-01');
+  const row = page.getByTestId(`artist-${k.artists.A}`);
   await settled(page);
-  await expectMoney(page.getByTestId(`artist-${k.artists.A}`), { earned: '50', remaining: '50' });
+  await expect(cell(row, 'earned')).toHaveAttribute('data-no-money', 'true');
   expectMoneyCalls(page, 1);
-  await page.getByTestId('action-visible-only').click();
-  await expect(page.getByTestId('artists-visible-money')).toBeVisible();
+  await openAs(page, '/artists?q=A-241');
+  await expect(page.getByTestId(`artist-${k.artists.A}`)).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByTestId('action-artists-export').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^псевдонимы_мастер_.*\.csv$/);
 });

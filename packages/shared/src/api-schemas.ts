@@ -333,6 +333,22 @@ export const operationsQuery = z.object({
 /** `GET /owners`, `GET /artists`: the list, restricted to the owners / pseudonyms visible under a label (D-168). */
 export const ownersQuery = labelQuery.extend(pageQuery.shape);
 export const artistsQuery = labelQuery.extend(pageQuery.shape);
+/**
+ * `GET /artists/catalog` (D-336, P11): one page of the pseudonyms, found, filtered and sorted on the server, as the
+ * catalogs of the tracks and the releases; their master money is `POST /money/master/query` (scope artists, grain artist).
+ */
+export const artistCatalogQuery = labelQuery.extend({
+  ...pageQuery.shape,
+  q: z.string().max(200).optional().describe('D-336: text to find (any case) in the pseudonym or the name of its owner'),
+  status: z.enum(['no_owner', 'unconfirmed', 'confirmed']).optional().describe('D-336: only the pseudonyms of this status'),
+  sublabel: z
+    .string()
+    .max(64)
+    .optional()
+    .describe('D-336: only the pseudonyms with a split row or a participation (any period) on an ISRC of a live term of this sublabel; 404 unknown'),
+  sort: z.enum(['pseudonym', 'owner', 'tracks']).optional().describe('D-336: the order: by pseudonym (default), by the name of the owner (none last) or by the number of tracks'),
+  dir: z.enum(['asc', 'desc']).optional().describe('D-336: the direction of the order (default asc)'),
+});
 
 /** `GET /search` (N10): `kinds` is a comma list of owners, artists, tracks, documents, labels. */
 export const searchQuery = z.object({
@@ -576,6 +592,14 @@ export const masterQueryBody = z.strictObject({
         .describe('The UPCs, at most 5000 (a repeated one counts once); [] = no rows, no calculation'),
     }),
     z.strictObject({
+      kind: z.literal('artists').describe('artists (D-336): the money of the units of the reach of a list of pseudonyms (their split rows, participations and advertising), or of every ISRC when the list is not given'),
+      ids: z
+        .array(z.string().min(1).max(64))
+        .max(500)
+        .optional()
+        .describe('The pseudonym ids, at most 500 (a merged id stands for its survivor; an unknown one is ignored); not given = every pseudonym; [] = no rows, no calculation. At the grain artist only these pseudonyms have rows'),
+    }),
+    z.strictObject({
       kind: z.literal('isrcs').describe('isrcs: the money of a list of ISRCs, or of every ISRC when the list is not given'),
       isrcs: z
         .array(z.string().max(32))
@@ -587,14 +611,22 @@ export const masterQueryBody = z.strictObject({
     }),
   ]),
   grain: z
-    .enum(['isrc', 'month', 'isrc,month', 'upc'])
-    .describe('What a row is: isrc = one per ISRC, month = one per report month, isrc,month = one per ISRC and report month, upc = one per UPC (D-272)'),
+    .enum(['isrc', 'month', 'isrc,month', 'upc', 'artist'])
+    .describe(
+      'What a row is: isrc = one per ISRC, month = one per report month, isrc,month = one per ISRC and report month, upc = one per UPC (D-272), artist = one per pseudonym with an allocation: its own B and C after the splits, the carves and the buyouts, net = B + C, ours 0 (D-336)',
+    ),
   period: z
     .strictObject({
       from: month.optional().describe('First report month, YYYY-MM, inclusive; none = no lower bound'),
       to: month.optional().describe('Last report month, YYYY-MM, inclusive; none = no upper bound; before `from` = no rows'),
     })
     .optional(),
+  sublabelId: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe('D-336: only the units of an ISRC in a report month of a live term of this sublabel (from inclusive, to exclusive); 404 unknown'),
 });
 export type MasterQueryBody = z.infer<typeof masterQueryBody>;
 export const masterQueryQuery = labelQuery;

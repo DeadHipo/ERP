@@ -339,6 +339,11 @@ const OPERATOR = 'contract-test';
     await call('get', '/artists/:id/balance', { params: { id: a1.id }, query: { from: '2026-07', to: '2026-07' } });
     const balances = await call('get', '/artists/balances', { query: { ids: `${a1.id},${a2.id}` } });
     expect(balances.items.map((i: { artistId: string }) => i.artistId).sort()).toEqual([a1.id, a2.id].sort());
+    // D-336: the pseudonyms page by page, then the master money of the page (scope artists, grain artist)
+    const artistPage = await call('get', '/artists/catalog', { query: { q: 'synth', sort: 'owner', dir: 'asc', limit: '100', offset: '0' } });
+    expect((artistPage.items as { id: string }[]).map((a) => a.id).sort()).toEqual([a1.id, a2.id].sort());
+    expect(artistPage).toMatchObject({ total: 2, limit: 100, offset: 0 });
+    await call('post', '/money/master/query', { body: { scope: { kind: 'artists', ids: [a1.id, a2.id] }, grain: 'artist', period: { from: '2026-07' } } });
     const t1 = await call('post', '/tracks', { body: { title: 'Track One', isrc: I1, upc: UPC } });
     await call('post', '/tracks', { body: { title: 'Track Two', isrc: I2, upc: UPC } });
     await call('post', '/tracks', { body: { title: 'Track Three', isrc: I3, upc: UPC } });

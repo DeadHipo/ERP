@@ -35,6 +35,7 @@ describe('operation coverage', () => {
     const refusals = entries.flatMap(([key, e]) => ('refusal' in e ? [{ key, reason: e.refusal }] : []));
     expect(refusals.map((r) => r.key).sort()).toEqual(
       [
+        'GET /artists/balances', // D-336: P11 reads the master money; the balance of a pseudonym is P12
         'GET /health',
         'GET /reconciliation',
         'GET /releases/registry',

@@ -40,6 +40,7 @@ import { releaseMetaApi } from './release-meta';
 import { releasesDirectoryApi } from './releases-directory';
 import { tracksApi } from './tracks';
 import { moneyApi } from './money';
+import { artistsCatalogApi } from './artists-catalog';
 import { buyoutMarks, buyoutsApi } from './buyouts-api';
 import { buyoutClosingApi } from './buyout-closing';
 
@@ -115,7 +116,8 @@ export function openFacade(config: FacadeConfig) {
     ...releaseMetaApi(ctx),
     ...releasesDirectoryApi(ctx),
     ...tracksApi(ctx),
-    ...moneyApi(ctx),
+    ...moneyApi(ctx, { links }),
+    ...artistsCatalogApi(ctx, { links, artistList: artistPart.artistList }),
     ...splitImportApi(ctx, splitsPart),
     ...releaseRegistryApi(ctx),
     ...onboardingApi(ctx),

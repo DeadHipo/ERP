@@ -2127,6 +2127,7 @@ export type MoneySums = z.infer<typeof moneySumsSchema>;
 export const masterRowSchema = z.object({
   isrc: z.string().optional().describe(`${D.isrc}; only at the grains isrc and isrc,month`),
   upc: z.string().optional().describe(`D-272: ${D.upc}; only at the grain upc`),
+  artistId: z.string().optional().describe(`D-336: ${D.artistId}; only at the grain artist`),
   month: month.optional().describe('The report month of the row, YYYY-MM; absent at the grain isrc'),
   sums: moneySumsSchema.describe('The money of the units of the row: net = B + C + ours'),
   months: z
@@ -2136,14 +2137,14 @@ export const masterRowSchema = z.object({
       count: z.number().int().describe('How many report months the row has'),
     })
     .optional()
-    .describe('The report months of the units of the row (not money); only at the grain isrc'),
+    .describe('The report months of the units of the row (not money); only at the grains isrc and artist (the units where the pseudonym has an allocation)'),
 });
 export type MasterRow = z.infer<typeof masterRowSchema>;
 
 /** `POST /money/master/query` (D-248): the rows by their keys, ascending, and the sums of every unit asked. */
 export const masterRowsSchema = z.object({
   rows: z.array(masterRowSchema).describe('One row per key of the grain that has units, sorted by its key (ISRC, then month; or UPC; or month)'),
-  totals: moneySumsSchema.describe('The money of every unit of the answer: the sum of the rows'),
+  totals: moneySumsSchema.describe('The money of every unit of the answer: the sum of the rows (at the grain artist the sum of the rows of the pseudonyms, not the units)'),
   calculatedAt: timestamp,
 });
 export type MasterRows = z.infer<typeof masterRowsSchema>;
@@ -2175,6 +2176,15 @@ export const trackCatalogPageSchema = z.object({
   offset: z.number().int().describe('The ISRCs skipped before this page'),
 });
 export type TrackCatalogPage = z.infer<typeof trackCatalogPageSchema>;
+
+/** `GET /artists/catalog` (D-336): one page of pseudonyms, rows without money. */
+export const artistCatalogPageSchema = z.object({
+  items: z.array(artistListItemSchema).describe('D-336: the pseudonyms of the page, in the order asked, as the items of GET /artists'),
+  total: z.number().int().describe('D-336: pseudonyms of the whole list after the search and the filters, before limit and offset'),
+  limit: z.number().int().describe('D-336: the size of this page (default 50, at most 500)'),
+  offset: z.number().int().describe('D-336: the pseudonyms skipped before this page'),
+});
+export type ArtistCatalogPage = z.infer<typeof artistCatalogPageSchema>;
 
 /** `GET /releases/catalog` (D-271): one page of UPCs. */
 export const releaseCatalogPageSchema = z.object({

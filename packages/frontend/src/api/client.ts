@@ -223,6 +223,8 @@ export const owners = {
 export const artists = {
   /** Under a label (D-168): the pseudonyms visible under it. */
   list: (query: z.input<typeof S.artistsQuery> = {}) => call('GET', '/artists', { query, schema: list(R.artistListItemSchema) }),
+  /** P11 (D-336): one page of the pseudonyms, found, filtered and sorted by the server; no money. */
+  catalog: (query: z.input<typeof S.artistCatalogQuery> = {}) => call('GET', '/artists/catalog', { query, schema: R.artistCatalogPageSchema }),
   create: (body: z.input<typeof S.createArtistBody>) =>
     call('POST', '/artists', { body, schema: R.artistSchema }),
   /** The card of a pseudonym (P12, D-165); a merged id answers for the survivor. */

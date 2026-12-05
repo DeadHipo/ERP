@@ -412,6 +412,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'POST /owners/:id/payouts': (x) => ({ params: { id: x.owner }, body: { labelId: A.label } }),
     'GET /artists': (x) => ({ query: { label: x.label } }),
     'GET /artists/balances': (x) => ({ query: { ids: x.artist } }),
+    'GET /artists/catalog': (x) => ({ query: { label: x.label } }), // D-336
     'GET /artists/duplicates': () => ({}),
     'POST /artists': (x) => ({ body: { pseudonym: 'Into A', ownerId: x.owner } }),
     'GET /artists/:id': (x) => ({ params: { id: x.artist } }),

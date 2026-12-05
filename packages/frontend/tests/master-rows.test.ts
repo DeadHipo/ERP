@@ -42,7 +42,9 @@ describe('the key of the master rows (D-251)', () => {
 
   it('is a money key that carries the label, the scope, the grain and the period', () => {
     const key = masterKeys.rows(LABEL, scope, 'isrc', { from: '2026-01' });
-    expect(key).toEqual(['money', 'master', LABEL, scope, 'isrc', { from: '2026-01', to: null }]);
+    expect(key).toEqual(['money', 'master', LABEL, scope, 'isrc', { from: '2026-01', to: null }, null]);
+    // D-336: the sublabel of the request is part of the key
+    expect(masterKeys.rows(LABEL, scope, 'isrc', undefined, 'sub-1').at(-1)).toBe('sub-1');
     expect(isMoneyKey(key)).toBe(true);
     expect(isMoneyKey(masterKeys.rows('', { kind: 'isrcs' }, 'isrc,month'))).toBe(true);
   });

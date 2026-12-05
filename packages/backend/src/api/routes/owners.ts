@@ -60,6 +60,8 @@ export function ownersRouter(facade: Facade) {
     res.status(201).json(await facade.createPayout(param(req, 'id'), b));
   });
 
+  // D-336: one page of the pseudonyms, found, filtered and sorted by the server (before /artists/:id)
+  r.get('/artists/catalog', async (req, res) => res.json(await facade.artistCatalogPage(parse(S.artistCatalogQuery, req.query))));
   r.get('/artists', async (req, res) =>
     timed('GET /artists', async () => {
       const { limit, offset, ...q } = parse(S.artistsQuery, req.query);

@@ -15,6 +15,7 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   'POST /owners/:id/payouts': 'x',
   'GET /artists': 'L',
   'GET /artists/balances': 'L',
+  'GET /artists/catalog': 'L', // D-336: the pseudonyms page by page, as GET /artists
   'GET /artists/duplicates': 'R',
   'POST /artists': 'O',
   'GET /artists/:id': 'R',

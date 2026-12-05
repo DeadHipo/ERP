@@ -48,7 +48,8 @@ export const OPERATION_COVERAGE = {
   'GET /artists': { page: 'P11', route: '/artists', note: 'also the pseudonyms of the rows of P14 that carry only an artist id (useArtistNames)' },
   'GET /artists/duplicates': { page: 'P11', route: '/artists/duplicates' },
   'GET /zero/participants/:id/balance': { refusal: 'D-304: not a screen of the ERP: the artist card of zero-erp reads it with the read token' },
-  'GET /artists/balances': { page: 'P11', route: '/artists', note: 'the money of the visible rows (ids=, D-167) or of every pseudonym (action-compute-all)' },
+  'GET /artists/catalog': { page: 'P11', route: '/artists', note: 'D-336: the rows of P11 page by page (q, status, sublabel, sort pseudonym|owner|tracks); also action-artists-export by pages of 500' },
+  'GET /artists/balances': { refusal: 'D-336: P11 reads the master money of its rows from POST /money/master/query (scope artists, grain artist); the balance of a pseudonym is P12; kept for API and MCP users' },
   'POST /artists': { page: 'P11', route: '/artists', note: 'action-create-artist' },
   'GET /artists/:id': { page: 'P12', route: '/artists/:id', note: 'the card: owner, merged ids, tracks, contracts, splits, participations, sublabel rules, documents; also the chosen pseudonym of the P22 filter' },
   'GET /artists/:id/balance': { page: 'P12', route: '/artists/:id', note: 'the one money call of the page (the reach of the pseudonym, D-165), shared by the tabs' },
@@ -81,7 +82,7 @@ export const OPERATION_COVERAGE = {
   'PATCH /tracks/platforms/:id': { page: 'P6', route: '/tracks/:isrc', note: 'D-238: action-edit-platform-<id> → action-platform-submit' },
   'POST /tracks/platforms/:id/remove': { page: 'P6', route: '/tracks/:isrc', note: 'D-238: action-remove-platform-<id> → ConfirmDialog' },
   'POST /tracks/query': { page: 'P8', route: '/releases/:upc', note: 'D-250: useTracks (api/queries/tracks.ts) through the batch loader api/tracks-loader.ts: the title, version, cover (track-name-<isrc>, track-version-<isrc>) and the pseudonyms of the track rows; also the shown rows of P5' },
-  'POST /money/master/query': { page: 'P8', route: '/releases/:upc', note: 'D-253: useMasterRows (api/queries/money.ts), one request per block: components/money-blocks/TracksMoneyBlock (grain isrc: release-track-<isrc>, release-tracks-total) and MonthsMoneyBlock (grain month: release-month-<month>, release-months-total); D-255: also the second phase of P5 /tracks (pages/catalog/TracksPage.tsx, grain isrc, one request: the ISRCs of the rows on the screen, or no list under «Посчитать все» all=1; the cells follow MoneyValue of money-blocks, a row without units reads «—»)' },
+  'POST /money/master/query': { page: 'P8', route: '/releases/:upc', note: 'D-253: useMasterRows (api/queries/money.ts), one request per block: components/money-blocks/TracksMoneyBlock (grain isrc: release-track-<isrc>, release-tracks-total) and MonthsMoneyBlock (grain month: release-month-<month>, release-months-total); D-255: also the second phase of P5 /tracks (pages/catalog/TracksPage.tsx, grain isrc, one request: the ISRCs of the rows on the screen, or no list under «Посчитать все» all=1; the cells follow MoneyValue of money-blocks, a row without units reads «—»); D-336: P11 /artists (scope artists = the pseudonyms on the screen, grain artist, the period from|to and sublabelId of the page; the export asks every pseudonym)' },
   'GET /tracks/:isrc/explain': { refusal: 'superseded by /tracks/:isrc/money and /breakdown/:month on the screens; kept for API users' },
 
   'GET /releases/catalog': { page: 'P7', route: '/releases', note: 'D-273: the grid of P7 by pages (DataGrid source): the UPCs found, sorted and paged by the server' },
