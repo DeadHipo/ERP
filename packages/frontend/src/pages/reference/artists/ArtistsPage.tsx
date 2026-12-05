@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColDef } from 'ag-grid-community';
@@ -14,7 +14,8 @@ import { EntityLink } from '../../../components/EntityLink';
 import { Money } from '../../../components/Money';
 import { PageHeader } from '../../../components/PageHeader';
 import { PageState, StaleBadge } from '../../../components/PageState';
-import { StatusChip, statusLabel } from '../../../components/StatusChip';
+import { statusLabel } from '../../../components/StatusChip';
+import { PreviewOverlay } from '../../../components/preview/EntityPanel';
 import { DataGrid, type GridSource } from '../../../components/grid/DataGrid';
 import { SelectField } from '../../../components/fields/SelectField';
 import { TextField } from '../../../components/fields/TextField';
@@ -25,6 +26,7 @@ import { saveCsv } from '../../../lib/download';
 import { fmt, ru } from '../../../i18n/ru';
 import { useUrlParam } from '../../catalog/components/url';
 import { CreateArtistDialog } from './CreateArtistDialog';
+import { ArtistPreview } from './ArtistPreview';
 
 const t = ru.reference.artists;
 const STATUSES = ['no_owner', 'unconfirmed', 'confirmed'] as const;
@@ -42,7 +44,7 @@ const MONEY_FIELD: Record<MoneyCol, 'B' | 'C' | 'net'> = { earned: 'B', waiting:
 const PageMoney = createContext<{ asked: ReadonlySet<string>; rows: Map<string, MasterRow> | undefined }>({ asked: new Set(), rows: undefined });
 
 /** The server's order of a grid column (D-336); a column the server cannot sort is not sortable. */
-const sortOf = (colId: string | undefined): 'pseudonym' | 'owner' | 'tracks' => (colId === 'owner' || colId === 'tracks' ? colId : 'pseudonym');
+const sortOf = (colId: string | undefined): 'pseudonym' | 'owner' | 'tracks' => (colId === 'tracks' ? colId : 'pseudonym');
 
 /**
  * P11 «Псевдонимы» `/artists?q&status&sublabel&from&to` (D-336), as the catalogs of the tracks and the releases: the rows
@@ -89,10 +91,31 @@ export function ArtistsPage() {
     [queryClient, labelId, askedQ, statusValue, sublabel],
   );
   const [visible, setVisible] = useState<readonly string[]>([]);
+  // the rows on the screen in their order: the panel moves to the neighbours
+  const [shown, setShown] = useState<readonly Row[]>([]);
   const onVisibleRowsChanged = useCallback((rows: Row[]) => {
     const next = rows.map((r) => r.id).sort();
     setVisible((prev) => (prev.join(',') === next.join(',') ? prev : next));
+    setShown((prev) => (prev.map((r) => r.id).join(',') === rows.map((r) => r.id).join(',') ? prev : rows));
   }, []);
+  // D-337: the panel of a pseudonym (`?open=<id>`): its tracks with their money for the period and the sublabel
+  const [open, setOpen] = useUrlParam('open');
+  const onOpen = useCallback((key: string | null) => setOpen(key ?? ''), [setOpen]);
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  const neighbour = (id: string, by: -1 | 1) => {
+    const i = shown.findIndex((r) => r.id === id);
+    return i < 0 ? undefined : shown[i + by];
+  };
+  const step = (by: -1 | 1) => {
+    const target = neighbour(openRef.current, by);
+    if (target === undefined) return;
+    openRef.current = target.id;
+    setOpen(target.id);
+  };
+  const openRow = shown.find((r) => r.id === open);
   const pageMoney = useMasterRows({ kind: 'artists', ids: [...visible] }, 'artist', {
     period,
     ...(sublabel ? { sublabelId: sublabel } : {}),
@@ -201,6 +224,19 @@ export function ArtistsPage() {
           <PageState variant="error" error={pageMoney.error} onRetry={() => void pageMoney.refetch()} />
         </div>
       ) : null}
+      <PreviewOverlay open={open !== '' && openRow !== undefined} onClose={() => setOpen('')} label={t.previewLabel}>
+        {openRow ? (
+          <ArtistPreview
+            key={openRow.id}
+            artist={openRow}
+            period={period}
+            sublabelId={sublabel}
+            onClose={() => setOpen('')}
+            onPrev={neighbour(open, -1) ? () => step(-1) : undefined}
+            onNext={neighbour(open, 1) ? () => step(1) : undefined}
+          />
+        ) : null}
+      </PreviewOverlay>
       <PageMoney.Provider value={moneyOfPage}>
         <div data-testid="artists-grid">
           <DataGrid
@@ -209,7 +245,10 @@ export function ArtistsPage() {
             getRowId={(r) => r.id}
             rowTestId={(r) => `artist-${r.id}`}
             gridStateKey="grid"
+            rowHeight={52}
             onVisibleRowsChanged={onVisibleRowsChanged}
+            openKey={open || null}
+            onOpen={onOpen}
           />
         </div>
       </PageMoney.Provider>
@@ -265,92 +304,42 @@ function MoneyCell({ id, col }: { id: string; col: MoneyCol }) {
   );
 }
 
-const money = (colId: MoneyCol, headerName: string, headerTooltip: string): ColDef<Row> => ({
-  colId,
-  headerName,
-  headerTooltip,
-  sortable: false,
-  minWidth: 140,
-  wrapHeaderText: true,
-  autoHeaderHeight: true,
-  valueGetter: (p) => p.data?.id,
-  cellRenderer: (p: P) => (p.data ? <MoneyCell id={p.data.id} col={colId} /> : null),
-});
-const count = (colId: 'tracks' | 'contracts' | 'undocumented', headerName: string, headerTooltip?: string, sortable = false): ColDef<Row> => ({
-  colId,
-  headerName,
-  headerTooltip: headerTooltip ?? headerName,
-  minWidth: 100,
-  maxWidth: 140,
-  sortable,
-  valueGetter: (p) => p.data?.[colId],
-  cellRenderer: (p: P) =>
-    p.data ? (
-      <span data-col={colId} className={colId === 'undocumented' && p.data.undocumented > 0 ? 'text-warning' : undefined}>
-        {p.data[colId]}
-      </span>
-    ) : null,
-});
-
-/** The columns of P11 (D-336): the pseudonym, owner and tracks sort on the server; the money does not sort (it is of the page). */
+/**
+ * The columns of P11 (D-337): the pseudonym (its owner under it), the tracks and the sum of the period; the pseudonym and
+ * the tracks sort on the server, the sum does not (it is of the page). B and C apart are in the panel and the csv.
+ */
 const COLUMNS: ColDef<Row>[] = [
   {
     colId: 'pseudonym',
     headerName: t.cols.pseudonym,
-    minWidth: 180,
+    minWidth: 220,
+    flex: 2,
     valueGetter: (p) => p.data?.pseudonym,
     cellRenderer: (p: P) =>
       p.data ? (
-        <span data-testid={`artist-pseudonym-${p.data.id}`}>
+        <span className="flex flex-col leading-tight" data-testid={`artist-pseudonym-${p.data.id}`}>
           <EntityLink kind="artist" id={p.data.id} label={p.data.pseudonym} />
-          {p.data.previousIds > 0 ? (
-            <span className="ml-2 text-xs text-muted" title={t.mergedHint} data-testid={`artist-merged-${p.data.id}`}>
-              {fmt(t.merged, { n: p.data.previousIds })}
-            </span>
-          ) : null}
+          <span className="truncate text-xs text-muted" data-testid={`artist-owner-${p.data.id}`} data-owner={p.data.owner?.id ?? ''}>
+            {p.data.owner?.name ?? ru.reference.common.none}
+          </span>
         </span>
       ) : null,
   },
   {
-    colId: 'owner',
-    headerName: t.cols.owner,
-    minWidth: 170,
-    valueGetter: (p) => p.data?.owner?.name ?? '',
-    cellRenderer: (p: P) =>
-      p.data ? (
-        <span data-testid={`artist-owner-${p.data.id}`} data-owner={p.data.owner?.id ?? ''}>
-          {p.data.owner ? <EntityLink kind="owner" id={p.data.owner.id} label={p.data.owner.name} /> : <span className="text-muted">{ru.reference.common.none}</span>}
-        </span>
-      ) : null,
+    colId: 'tracks',
+    headerName: t.cols.tracks,
+    minWidth: 100,
+    maxWidth: 140,
+    valueGetter: (p) => p.data?.tracks,
+    cellRenderer: (p: P) => (p.data ? <span data-col="tracks">{p.data.tracks}</span> : null),
   },
   {
-    colId: 'status',
-    headerName: t.cols.status,
-    minWidth: 140,
-    maxWidth: 170,
+    colId: 'total',
+    headerName: t.cols.sum,
+    headerTooltip: t.totalHint,
     sortable: false,
-    valueGetter: (p) => (p.data ? statusLabel('artistStatus', p.data.status) : ''),
-    cellRenderer: (p: P) => (p.data ? <StatusChip kind="artistStatus" value={p.data.status} /> : null),
+    minWidth: 150,
+    valueGetter: (p) => p.data?.id,
+    cellRenderer: (p: P) => (p.data ? <MoneyCell id={p.data.id} col="total" /> : null),
   },
-  count('tracks', t.cols.tracks, undefined, true),
-  {
-    colId: 'rules',
-    headerName: t.cols.rules,
-    headerTooltip: t.rulesHint,
-    minWidth: 130,
-    maxWidth: 160,
-    sortable: false,
-    valueGetter: (p) => (p.data ? `${p.data.splitRows} / ${p.data.participations}` : ''),
-    cellRenderer: (p: P) =>
-      p.data ? (
-        <span data-col="rules">
-          <span data-col="splitRows">{p.data.splitRows}</span> / <span data-col="participations">{p.data.participations}</span>
-        </span>
-      ) : null,
-  },
-  count('contracts', t.cols.contracts),
-  count('undocumented', t.cols.undocumented, t.undocumentedHint),
-  money('earned', t.cols.earned, t.earnedHint),
-  money('waiting', t.cols.waiting, t.waitingHint),
-  money('total', t.cols.total, t.totalHint),
 ];

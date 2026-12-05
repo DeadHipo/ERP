@@ -22,7 +22,7 @@ export type MasterScope =
   | { kind: 'isrcs'; isrcs?: string[] }
   | { kind: 'upcs'; upcs: string[] }
   | { kind: 'artists'; ids?: string[] };
-export type MasterGrain = 'isrc' | 'month' | 'isrc,month' | 'upc' | 'artist';
+export type MasterGrain = 'isrc' | 'month' | 'isrc,month' | 'upc' | 'artist' | 'artist,isrc';
 
 export interface MasterQuery {
   scope: MasterScope;
@@ -48,7 +48,7 @@ export interface MasterRow {
 const noSums = (): MoneySums => ({ net: ZERO, B: ZERO, C: ZERO, ours: ZERO, cByReason: {} });
 
 /** The key of a unit at a grain; an ISRC has no `|`, so the pair key sorts by ISRC, then by month. */
-const keyOf: Record<Exclude<MasterGrain, 'artist'>, (u: UnitResult) => string> = {
+const keyOf: Record<Exclude<MasterGrain, 'artist' | 'artist,isrc'>, (u: UnitResult) => string> = {
   isrc: (u) => u.isrc,
   month: (u) => u.reportingMonth,
   'isrc,month': (u) => `${u.isrc}|${u.reportingMonth}`,
@@ -59,14 +59,17 @@ const keyOf: Record<Exclude<MasterGrain, 'artist'>, (u: UnitResult) => string> =
  * The rows of the grain `artist` (D-336): per pseudonym of an allocation, its own B and C (by reason) over the units, so
  * the money of the pseudonym after the splits, the carves and the buyouts; net = B + C, ours 0. Nothing is multiplied:
  * the amounts are the allocations of the calculation. `only` keeps the pseudonyms asked (the scope `artists`).
+ * D-337: `byIsrc` = the grain `artist,isrc`, the same per pseudonym and ISRC (the tracks of the panel of P11).
  */
-function artistRows(units: UnitResult[], only: ReadonlySet<string> | undefined): MasterRow[] {
-  const acc = new Map<string, { sums: MoneySums; months: Set<string> }>();
+function artistRows(units: UnitResult[], only: ReadonlySet<string> | undefined, byIsrc = false): MasterRow[] {
+  const acc = new Map<string, { artistId: string; isrc: string; sums: MoneySums; months: Set<string> }>();
   for (const u of units)
     for (const a of u.allocations) {
       if (only !== undefined && !only.has(a.artistId)) continue;
-      let r = acc.get(a.artistId);
-      if (!r) acc.set(a.artistId, (r = { sums: noSums(), months: new Set() }));
+      // an artist id and an ISRC have no `|`: the key sorts by pseudonym, then by ISRC
+      const key = byIsrc ? `${a.artistId}|${u.isrc}` : a.artistId;
+      let r = acc.get(key);
+      if (!r) acc.set(key, (r = { artistId: a.artistId, isrc: u.isrc, sums: noSums(), months: new Set() }));
       r.months.add(u.reportingMonth);
       if (a.category === 'B') r.sums.B = r.sums.B.add(a.amount);
       else {
@@ -76,10 +79,11 @@ function artistRows(units: UnitResult[], only: ReadonlySet<string> | undefined):
     }
   return [...acc.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([artistId, r]) => {
+    .map(([, r]) => {
       const ms = [...r.months].sort();
       return {
-        artistId,
+        artistId: r.artistId,
+        ...(byIsrc ? { isrc: r.isrc } : {}),
         sums: { ...r.sums, net: r.sums.B.add(r.sums.C) },
         months: { from: ms[0] as string, to: ms.at(-1) as string, count: ms.length },
       };
@@ -177,8 +181,8 @@ export function moneyApi(ctx: FacadeContext, m: { links: LinksService }) {
       }
 
       const { grain } = q;
-      if (grain === 'artist') {
-        const rows = artistRows(units, onlyArtists);
+      if (grain === 'artist' || grain === 'artist,isrc') {
+        const rows = artistRows(units, onlyArtists, grain === 'artist,isrc');
         return { rows, totals: sumRows(rows), calculatedAt: new Date().toISOString() };
       }
       const rows = [...groupBy(units, keyOf[grain]).entries()]

@@ -442,6 +442,15 @@ describe('the money of a pseudonym from its reach (D-165)', () => {
     expect(reads.map((r) => r.filter.isrcs)).toEqual([[I(1)]]);
     expect(text(one)).toBe(text(await withFullReads(c, () => f.masterRows({ scope: { kind: 'artists', ids: [c.id('A')] }, grain: 'artist' }))));
     expect(rowsOf(one)).toEqual({ [c.id('A')]: ['135', '0', '135'] });
+    // D-337: the panel's grain artist,isrc — one row per ISRC of the pseudonym, the totals = its artist row
+    for (const id of ids) {
+      const byIsrc = await f.masterRows({ scope: { kind: 'artists', ids: [id] }, grain: 'artist,isrc' });
+      expect(byIsrc.rows.every((r) => r.artistId === id && typeof r.isrc === 'string'), id).toBe(true);
+      expect(new Set(byIsrc.rows.map((r) => r.isrc)).size, id).toBe(byIsrc.rows.length);
+      expect([byIsrc.totals.B.toFixed(), byIsrc.totals.C.toFixed(), byIsrc.totals.net.toFixed()], id).toEqual(rowsOf(all)[id]);
+    }
+    const aByIsrc = await f.masterRows({ scope: { kind: 'artists', ids: [c.id('A')] }, grain: 'artist,isrc' });
+    expect(aByIsrc.rows.map((r) => [r.isrc, r.sums.net.toFixed()])).toEqual([[I(1), '135']]);
     // every pseudonym without a list = the list of all of them
     expect(text((await f.masterRows({ scope: { kind: 'artists' }, grain: 'artist' })).rows)).toBe(text(all.rows));
     // the period is the report month: April alone

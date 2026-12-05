@@ -152,7 +152,7 @@ test('S38 P21 «Операции без лейбла»: the old advance, set to 
   await openAs(page, `/artists?q=${k.names.A}&label=${k.labels.Echo8}`);
   await settled(page);
   const artistRow = page.getByTestId(`artist-${k.artists.A}`);
-  await expect(artistRow.locator('[data-col="earned"]').getByTestId('money')).toHaveAttribute('title', '30');
+  await expect(artistRow.locator('[data-col="total"]').getByTestId('money')).toHaveAttribute('title', '30');
   await openAs(page, `/tracks?q=${isrc(38, 1, 1).slice(0, 11)}&label=${k.labels.Echo8}`);
   await expect(page.getByTestId(`track-${isrc(38, 1, 2)}`)).toBeVisible();
   await expect(page.getByTestId(`track-${isrc(38, 1, 1)}`)).toHaveCount(0);

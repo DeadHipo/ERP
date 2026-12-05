@@ -31,7 +31,13 @@ export const reference = {
       earned: 'Заработано (B)',
       waiting: 'Ждёт (C)',
       total: 'Всего',
+      sum: 'Сумма',
     },
+    /** D-337: the panel of a pseudonym. */
+    previewLabel: 'Псевдоним',
+    byTrack: 'По трекам: {n}',
+    track: 'Трек',
+    noMoney: 'За период денег нет.',
     /** D-336: the master money of the pseudonyms of the page for the period (and the sublabel). */
     sublabel: 'Саблейбл',
     from: 'С месяца',

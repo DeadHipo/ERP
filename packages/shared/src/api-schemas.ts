@@ -611,9 +611,9 @@ export const masterQueryBody = z.strictObject({
     }),
   ]),
   grain: z
-    .enum(['isrc', 'month', 'isrc,month', 'upc', 'artist'])
+    .enum(['isrc', 'month', 'isrc,month', 'upc', 'artist', 'artist,isrc'])
     .describe(
-      'What a row is: isrc = one per ISRC, month = one per report month, isrc,month = one per ISRC and report month, upc = one per UPC (D-272), artist = one per pseudonym with an allocation: its own B and C after the splits, the carves and the buyouts, net = B + C, ours 0 (D-336)',
+      'What a row is: isrc = one per ISRC, month = one per report month, isrc,month = one per ISRC and report month, upc = one per UPC (D-272), artist = one per pseudonym with an allocation: its own B and C after the splits, the carves and the buyouts, net = B + C, ours 0 (D-336); artist,isrc = the same per pseudonym and ISRC (D-337)',
     ),
   period: z
     .strictObject({

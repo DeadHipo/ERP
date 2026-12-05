@@ -2125,9 +2125,9 @@ export type MoneySums = z.infer<typeof moneySumsSchema>;
 
 /** A row of the master money (D-248): the sums of the units of one key of the grain. */
 export const masterRowSchema = z.object({
-  isrc: z.string().optional().describe(`${D.isrc}; only at the grains isrc and isrc,month`),
+  isrc: z.string().optional().describe(`${D.isrc}; only at the grains isrc, isrc,month and artist,isrc`),
   upc: z.string().optional().describe(`D-272: ${D.upc}; only at the grain upc`),
-  artistId: z.string().optional().describe(`D-336: ${D.artistId}; only at the grain artist`),
+  artistId: z.string().optional().describe(`D-336: ${D.artistId}; only at the grains artist and artist,isrc`),
   month: month.optional().describe('The report month of the row, YYYY-MM; absent at the grain isrc'),
   sums: moneySumsSchema.describe('The money of the units of the row: net = B + C + ours'),
   months: z
@@ -2137,7 +2137,7 @@ export const masterRowSchema = z.object({
       count: z.number().int().describe('How many report months the row has'),
     })
     .optional()
-    .describe('The report months of the units of the row (not money); only at the grains isrc and artist (the units where the pseudonym has an allocation)'),
+    .describe('The report months of the units of the row (not money); only at the grains isrc, artist and artist,isrc (the units where the pseudonym has an allocation)'),
 });
 export type MasterRow = z.infer<typeof masterRowSchema>;
 
