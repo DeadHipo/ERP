@@ -255,11 +255,6 @@ export const forgiveBody = z.object({
   documentId: z.string().min(1).describe('The basis: adjustment_basis, contract, other or label_decision of the owner'),
   comment: z.string().min(1),
 });
-export const mergeOwnersBody = z.object({
-  fromId: z.string(),
-  intoId: z.string(),
-  reason: z.string().min(1),
-});
 
 export const queueQuery = z.object({
   account: z.string().optional().describe('The Believe account'),

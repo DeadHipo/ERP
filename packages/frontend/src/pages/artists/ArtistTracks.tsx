@@ -79,7 +79,7 @@ function rowsOf(d: ArtistDetail, date: string): Row[] {
  */
 export function ArtistTracks(props: { detail: ArtistDetail }) {
   const d = props.detail;
-  const mine = useMemo(() => new Set([d.artist.id, ...d.previousIds]), [d.artist.id, d.previousIds]);
+  const mine = useMemo(() => new Set([d.artist.id]), [d.artist.id]);
   const all = useMemo(() => rowsOf(d, today()), [d]);
   const isrcs = useMemo(() => all.flatMap((row) => (row.isrc ? [row.isrc] : [])), [all]);
   const tracks = useTracks(isrcs);

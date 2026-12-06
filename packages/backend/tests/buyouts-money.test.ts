@@ -152,34 +152,6 @@ describe('the buyout registry in the money (D-321, the layer of section C)', () 
     await c.verify();
   });
 
-  it('case 6: a row under an id merged into the seller is bought too', async () => {
-    const c = await world(async (c) => {
-      await c.second('A2', 'A');
-      await c.split(I(1), [['A2', '25'], ['B', '25']], { from: '2025-01-01' });
-      await c.f.modules.owners.mergeArtists(c.id('A2'), c.id('A'), 'same person');
-    });
-    expect((await c.amounts(I(1), '2026-02')).amounts).toEqual({ A: '25', B: '25' });
-    await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2026-03-01' }]);
-    expect(await perMonth(c)).toEqual({
-      '2026-02': { A: '25', B: '25' },
-      '2026-03': { B: '25' },
-      '2026-04': { B: '25' },
-    });
-    // the item named by the merged id acts the same
-    const c2 = await world(async (c2) => {
-      await c2.second('A2', 'A');
-      await c2.split(I(1), [['A2', '25'], ['B', '25']], { from: '2025-01-01' });
-      await c2.f.modules.owners.mergeArtists(c2.id('A2'), c2.id('A'), 'same person');
-    });
-    const deal = await c2.f.modules.buyouts.createDeal({ ownerId: c2.owners.get('A') as string, createdBy: 'tester' });
-    await c2.f.modules.buyouts.addItems(deal.id, [{ isrc: I(1), artistId: c2.id('A2'), buyoutDate: '2026-04-01' }], 'tester');
-    expect(await perMonth(c2)).toEqual({
-      '2026-02': { A: '25', B: '25' },
-      '2026-03': { A: '25', B: '25' },
-      '2026-04': { B: '25' },
-    });
-  });
-
   it('case 7: start 15.03, buyout 20.04: A 0 from the March report; cancelling the item gives A its share back in every month', async () => {
     const c = await world(async (c) => {
       await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });

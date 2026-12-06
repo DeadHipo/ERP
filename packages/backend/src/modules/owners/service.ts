@@ -1051,66 +1051,6 @@ export function createOwnersService(db: Db, org: OrgScope) {
       });
     },
 
-    // ---- merge ----
-    /**
-     * Merges an owner created without documents (e.g. an unknown publishing writer) into the confirmed original.
-     * The merged record survives with merged_into set; references to it resolve to the original.
-     */
-    async mergeOwners(fromId: string, intoId: string, reason: string): Promise<void> {
-      if (fromId === intoId) throw new ValidationError('Cannot merge an owner into itself');
-      await repo.transaction(async () => {
-        const fromOwner = await requireLiveOwner(fromId);
-        const intoOwner = await requireLiveOwner(intoId);
-        // A person (e.g. an unknown publishing author) is never merged into a label, nor the other way round.
-        if (fromOwner.kind !== intoOwner.kind) {
-          throw new RuleViolationError(
-            'Owners of different kinds (person / label) cannot be merged',
-            'merge_kind_mismatch',
-          );
-        }
-        const confirmed = await confirmedOwnerIds();
-        // Direction is fixed: the unconfirmed record merges into the confirmed original (02, "Объединение записей").
-        if (confirmed.has(fromId) || !confirmed.has(intoId)) {
-          throw new RuleViolationError(
-            'Only an owner without approved documents can be merged, and only into a confirmed owner',
-            'merge_direction',
-          );
-        }
-        await repo.moveArtistsToOwner(fromId, intoId);
-        await repo.moveAliases(fromId, intoId);
-        await repo.moveDocuments(fromId, intoId);
-        await repo.moveContracts(fromId, intoId);
-        await repo.setOwnerMergedInto(fromId, intoId);
-        await repo.insertMerge({ id: newId(), entity: 'owner', fromId, intoId, reason, at: nowIso() });
-      });
-    },
-
-    /** Merges duplicate artist records of the same owner (or an artist without owner into an existing one). */
-    async mergeArtists(fromId: string, intoId: string, reason: string): Promise<void> {
-      if (fromId === intoId) throw new ValidationError('Cannot merge an artist into itself');
-      await repo.transaction(async () => {
-        const from = await repo.getArtist(fromId);
-        const into = await repo.getArtist(intoId);
-        if (!from) throw new NotFoundError('Artist', fromId);
-        if (!into) throw new NotFoundError('Artist', intoId);
-        if (from.mergedInto || into.mergedInto)
-          throw new RuleViolationError(
-            'Both artists must be live records (no merge chains or cycles)',
-            'artist_merged',
-          );
-        if (from.ownerId && from.ownerId !== into.ownerId) {
-          throw new RuleViolationError(
-            'Artists with different owners cannot be merged (open question 99/11)',
-            'merge_owner_conflict',
-          );
-        }
-        await repo.moveContractArtists(fromId, intoId);
-        await repo.setArtistMergedInto(fromId, intoId);
-        await repo.insertMerge({ id: newId(), entity: 'artist', fromId, intoId, reason, at: nowIso() });
-      });
-    },
-
-    listMerges: () => repo.listMerges(),
 
     // ---- catalog (D-172): the label history of an ISRC and the release registry. Navigation, not money: the
     // calculation never reads them. The label id is opaque here (the facade checks it is an own label) and the

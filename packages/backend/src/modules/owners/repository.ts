@@ -1,12 +1,11 @@
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { Db } from '../../shared/pg-db';
-import { orgFree, orgQuery, orgRow, orgRows, orgWhere, type OrgFree, type OrgScope } from '../../shared/org-scope';
+import { orgFree, orgRow, orgRows, orgWhere, type OrgFree, type OrgScope } from '../../shared/org-scope';
 import {
   artists,
   contractArtists,
   contracts,
   documents,
-  merges,
   ownerAliases,
   owners,
   releaseMeta,
@@ -25,7 +24,6 @@ export type TrackRow = OrgFree<typeof tracks.$inferSelect>;
 export type DocumentRow = OrgFree<typeof documents.$inferSelect>;
 export type ContractRow = OrgFree<typeof contracts.$inferSelect>;
 export type ContractArtistRow = OrgFree<typeof contractArtists.$inferSelect>;
-export type MergeRow = OrgFree<typeof merges.$inferSelect>;
 export type TrackLabelRow = OrgFree<typeof trackLabels.$inferSelect>;
 export type ReleaseRow = OrgFree<typeof releases.$inferSelect>;
 export type TrackMetaRow = OrgFree<typeof trackMeta.$inferSelect>;
@@ -49,7 +47,6 @@ const RELEASE_UPSERT_CHUNK = 2_000;
 /** All SQL of module 1 lives here (schema `owners`); every statement is of the organization `org` (D-170). */
 export function createOwnersRepository(db: Db, org: OrgScope) {
   const orm = () => db.orm();
-  const q = orgQuery(db, org);
   const C = {
     owners: orgFree(owners),
     ownerAliases: orgFree(ownerAliases),
@@ -58,7 +55,6 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
     documents: orgFree(documents),
     contracts: orgFree(contracts),
     contractArtists: orgFree(contractArtists),
-    merges: orgFree(merges),
     trackLabels: orgFree(trackLabels),
     releases: orgFree(releases),
     trackMeta: orgFree(trackMeta),
@@ -81,9 +77,6 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
         .where(orgWhere(org, owners, isNull(owners.mergedInto)))
         .orderBy(byBytes(owners.name)),
     allOwners: () => orm().select(C.owners).from(owners).where(orgWhere(org, owners)),
-    setOwnerMergedInto: async (id: string, into: string) => {
-      await orm().update(owners).set({ mergedInto: into }).where(orgWhere(org, owners, eq(owners.id, id)));
-    },
     ownersByNameNorm: (norm: string) =>
       orm()
         .select(C.owners)
@@ -106,16 +99,7 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
           .from(ownerAliases)
           .where(orgWhere(org, ownerAliases, eq(ownerAliases.aliasNorm, norm)))
       ).map((r) => r.ownerId),
-    /** Aliases of `from` go to `into`; an alias `into` already has keeps its own spelling. */
-    moveAliases: async (from: string, into: string) => {
-      await q(
-        `INSERT INTO owners.owner_aliases (org_id, owner_id, alias, alias_norm)
-         SELECT org_id, $3, alias, alias_norm FROM owners.owner_aliases WHERE org_id = $1 AND owner_id = $2
-         ON CONFLICT DO NOTHING`,
-        [from, into],
-      );
-      await orm().delete(ownerAliases).where(orgWhere(org, ownerAliases, eq(ownerAliases.ownerId, from)));
-    },
+
 
     insertArtist: async (row: OrgFree<typeof artists.$inferInsert>) => {
       await orm().insert(artists).values(orgRow(org, row));
@@ -137,12 +121,7 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
     setArtistOwner: async (id: string, ownerId: string) => {
       await orm().update(artists).set({ ownerId }).where(orgWhere(org, artists, eq(artists.id, id)));
     },
-    moveArtistsToOwner: async (from: string, into: string) => {
-      await orm().update(artists).set({ ownerId: into }).where(orgWhere(org, artists, eq(artists.ownerId, from)));
-    },
-    setArtistMergedInto: async (id: string, into: string) => {
-      await orm().update(artists).set({ mergedInto: into }).where(orgWhere(org, artists, eq(artists.id, id)));
-    },
+
 
     insertTrack: async (row: OrgFree<typeof tracks.$inferInsert>) => {
       await orm().insert(tracks).values(orgRow(org, row));
@@ -221,9 +200,7 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
     updateDocument: async (id: string, patch: Partial<OrgFree<typeof documents.$inferInsert>>) => {
       await orm().update(documents).set(patch).where(orgWhere(org, documents, eq(documents.id, id)));
     },
-    moveDocuments: async (from: string, into: string) => {
-      await orm().update(documents).set({ ownerId: into }).where(orgWhere(org, documents, eq(documents.ownerId, from)));
-    },
+
 
     setContractThreshold: async (id: string, payoutThresholdCents: number | null) => {
       await orm().update(contracts).set({ payoutThresholdCents }).where(orgWhere(org, contracts, eq(contracts.id, id)));
@@ -235,9 +212,7 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
     contractsOfOwner: (ownerId: string) =>
       orm().select(C.contracts).from(contracts).where(orgWhere(org, contracts, eq(contracts.ownerId, ownerId))),
     allContracts: () => orm().select(C.contracts).from(contracts).where(orgWhere(org, contracts)),
-    moveContracts: async (from: string, into: string) => {
-      await orm().update(contracts).set({ ownerId: into }).where(orgWhere(org, contracts, eq(contracts.ownerId, from)));
-    },
+
     linkContractArtist: async (contractId: string, artistId: string) => {
       await orm().insert(contractArtists).values(orgRow(org, { contractId, artistId })).onConflictDoNothing();
     },
@@ -250,20 +225,8 @@ export function createOwnersRepository(db: Db, org: OrgScope) {
             .where(orgWhere(org, contractArtists, anyOf(contractArtists.contractId, contractIds))),
     allContractArtists: () =>
       orm().select(C.contractArtists).from(contractArtists).where(orgWhere(org, contractArtists)),
-    moveContractArtists: async (from: string, into: string) => {
-      await q(
-        `INSERT INTO owners.contract_artists (org_id, contract_id, artist_id)
-         SELECT org_id, contract_id, $3 FROM owners.contract_artists WHERE org_id = $1 AND artist_id = $2
-         ON CONFLICT DO NOTHING`,
-        [from, into],
-      );
-      await orm().delete(contractArtists).where(orgWhere(org, contractArtists, eq(contractArtists.artistId, from)));
-    },
 
-    insertMerge: async (row: OrgFree<typeof merges.$inferInsert>) => {
-      await orm().insert(merges).values(orgRow(org, row));
-    },
-    listMerges: (): Promise<MergeRow[]> => orm().select(C.merges).from(merges).where(orgWhere(org, merges)),
+
 
     /** Fast bulk lookup used by the facade: every (isrc, upc) pair known in module 1. */
     /** Substring search for the global search (N10); live owners and artists only, at most `limit` rows per kind. */

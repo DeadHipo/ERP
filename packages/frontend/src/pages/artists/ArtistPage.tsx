@@ -7,7 +7,7 @@ import { Money } from '../../components/Money';
 import { QueryView, StaleBadge } from '../../components/PageState';
 import { StatusChip } from '../../components/StatusChip';
 import { useBreadcrumbLabel } from '../../components/breadcrumb-label';
-import { fmt, ru } from '../../i18n/ru';
+import { ru } from '../../i18n/ru';
 import { useLabel } from '../../lib/label';
 import { AdsOfEntity } from '../ads/AdsOfEntity';
 import { AssignOwnerAction } from '../reference/artists/AssignOwnerAction';
@@ -37,11 +37,6 @@ export function ArtistPage() {
       <QueryView query={detail}>
         {(d) => (
           <div className="flex flex-col gap-3">
-            {d.merged ? (
-              <div data-testid="artist-merged" className="rounded-xl border border-warning/40 bg-warning/5 p-3 text-sm">
-                {t.merged} <EntityLink kind="artist" id={d.artist.id} label={d.artist.pseudonym} />. {t.mergedHint}
-              </div>
-            ) : null}
             <div data-testid="artist-header">
               <h1 className="text-2xl font-semibold" data-testid="artist-page-title">
                 {d.artist.pseudonym}
@@ -65,7 +60,6 @@ export function ArtistPage() {
                   <span>
                     {t.owner}: {d.owner ? <EntityLink kind="owner" id={d.owner.id} label={d.owner.name} /> : t.noOwner}
                   </span>
-                  {d.previousIds.length > 0 ? <span data-testid="artist-previous-ids">· {fmt(t.previousIds, { n: d.previousIds.length })}</span> : null}
                 </span>
               }
               headline={

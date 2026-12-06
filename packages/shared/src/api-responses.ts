@@ -136,8 +136,6 @@ const D = {
   defaultLabelOperations: 'Operations under the default label of the history',
   discrepancy: 'A − B − C − ours: must be 0',
   externalRef: 'The id in the outer system; a repeat import is skipped by it',
-  fromId: 'The id merged away',
-  intoId: 'The id that survived',
   fundedFrom: 'The bucket the participation is funded from',
   generatedAtSource: 'The generation time as written in the statement',
   inactive: 'Deactivated rows',
@@ -247,13 +245,12 @@ export const artistSchema = z.object({
 export type Artist = z.infer<typeof artistSchema>;
 
 /**
- * The artist list resolves merges, so it has no `origin`. A row of P11 (D-167): the owner, the ids merged into it, the
+ * A row of P11 (D-167), without `origin`: the owner, the
  * distinct tracks it is on, its open split rows and participations, the contracts naming it, the open rows without a
  * document. No money (`GET /artists/balances`).
  */
 export const artistListItemSchema = artistSchema.omit({ origin: true }).extend({
   owner: z.object({ id: z.string(), name: z.string(), status: z.enum(['confirmed', 'waiting_documents']) }).nullable(),
-  previousIds: z.number().int().describe('How many other ids the pseudonym had (merged into it)'),
   tracks: z.number().int().describe('Distinct tracks the pseudonym is on: registry links, split rows and participations, by every id'),
   splitRows: z.number().int().describe('Split rows of the pseudonym not closed by today'),
   participations: z.number().int().describe('Participations of the pseudonym not closed by today'),
@@ -501,9 +498,6 @@ export const splitImportSchema = z.object({
 /** `GET /artists/:id` (P12, D-165): the card of a pseudonym; a merged id answers for the surviving one. */
 export const artistDetailSchema = z.object({
   artist: artistSchema,
-  merged: z.boolean().describe('The requested id was merged into `artist` (the survivor)'),
-  previousIds: z.array(z.string()).describe('Every other id the pseudonym had (merged into it)'),
-  merges: z.array(z.object({ fromId: z.string().describe(D.fromId), intoId: z.string().describe(D.intoId), reason: z.string().describe(D.reason), at: timestamp })),
   owner: ownerSchema.nullable(),
   tracks: z.array(trackSchema),
   contracts: z.array(contractSchema).describe('The contracts of the owner that name the pseudonym'),

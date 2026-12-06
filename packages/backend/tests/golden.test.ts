@@ -1623,20 +1623,6 @@ describe('G64–G68 (section C of the buyouts SPEC): the buyout of the master is
     await c.verify();
   });
 
-  it('G67: merges: a row under an id merged into the seller; the item named by the merged id, 10 of 25 → A 15, B 25, ours 60', async () => {
-    const c = await Case.start();
-    await c.person('A', 'B');
-    await c.second('A2', 'A');
-    await c.track(I(1));
-    await c.split(I(1), [['A2', '25'], ['B', '25']]);
-    await c.f.modules.owners.mergeArtists(c.id('A2'), c.id('A'), 'same person');
-    await c.load('2026-03', [{ isrc: I(1), net: '100' }]);
-    await buy(c, 'A', { isrc: I(1), points: '10', as: 'A2' });
-    expect((await c.amounts(I(1))).amounts).toEqual({ A: '15', B: '25' });
-    expect((await c.row()).ours).toBe('60');
-    await c.verify();
-  });
-
   it('G68 (C3): an ad on a bought ISRC: the seller (whole) is not charged, a part only for what is not bought; the rest is the label\'s', async () => {
     const c = await Case.start();
     const zero = c.f.testLabels['0to8'];

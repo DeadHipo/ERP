@@ -173,27 +173,11 @@ describe('the buyout registry through the facade (D-322)', () => {
     expect((await f.listSplits({ status: 'unconfirmed' })).items).toEqual([]);
   });
 
-  it('a merged owner: the deal is stored under the survivor, items of either side pass, the owner filter and the ISRC filter find it', async () => {
+  it('the ISRC filter is normalised: lower case in, the stored upper case found', async () => {
     const c = await world();
     const f = c.f;
     const ownerA = c.owners.get('A') as string;
-    // a stub owner of a second pseudonym of the same person, merged into A after its deal is created
-    const stub = await f.modules.owners.createOwner({ name: 'Stub Seller', kind: 'person' });
-    const alias = await f.modules.owners.createArtist({ pseudonym: 'Stub Alias', ownerId: stub.id });
-    const stubDoc = await approvedDoc(f, 'buyout', stub.id);
-    const early = await f.createBuyout({ ownerId: stub.id, items: [{ isrc: I(2), artistId: alias.id, buyoutDate: '2026-03-01' }] }, 'tester');
-    expect(early.ownerId).toBe(stub.id);
-    await f.mergeOwners(stub.id, ownerA, 'same person');
-    // the deal stored under the old id: shown under the survivor, found by either id
-    expect((await f.getBuyout(early.id)).ownerId).toBe(ownerA);
-    for (const id of [ownerA, stub.id]) expect((await f.listBuyouts({ ownerId: id })).items.map((d) => d.id)).toContain(early.id);
-    // items of the survivor's pseudonym and of the merged one's both pass (no artist_of_other_owner)
-    const added = await f.addBuyoutItems(early.id, [{ isrc: I(1), artistId: c.id('A'), buyoutDate: '2026-03-01' }], 'tester');
-    expect(added.items.filter((i) => i.state !== 'cancelled')).toHaveLength(2);
-    // a new deal named by the merged id is stored under the survivor; the merged owner's document fits it
-    const late = await f.createBuyout({ ownerId: stub.id, documentId: stubDoc.id, items: [{ isrc: I(1), artistId: alias.id, buyoutDate: '2026-02-01' }] }, 'tester');
-    expect(late.ownerId).toBe(ownerA);
-    // the ISRC filter is normalised (lower case in, the stored upper case found)
-    expect((await f.listBuyouts({ isrc: I(1).toLowerCase() })).items.map((d) => d.id).sort()).toEqual([early.id, late.id].sort());
+    const deal = await f.createBuyout({ ownerId: ownerA, items: [{ isrc: I(1), artistId: c.id('A'), buyoutDate: '2026-03-01' }] }, 'tester');
+    expect((await f.listBuyouts({ isrc: I(1).toLowerCase() })).items.map((d) => d.id)).toEqual([deal.id]);
   });
 });

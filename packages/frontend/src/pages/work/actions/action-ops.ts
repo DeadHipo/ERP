@@ -7,7 +7,6 @@ import type { OperationKey } from '../../../api/coverage';
  */
 export const ACTION_OPS = {
   'create-contract': 'POST /contracts',
-  merge: 'POST /owners/merge',
   'confirm-split': 'POST /splits/:id/confirm',
   'replace-assumption': 'POST /splits/change',
   'recreate-rule': 'POST /splits/change',

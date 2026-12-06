@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ownerQueries } from '../../api/queries/owners';
-import { ActionButton } from '../../components/ActionButton';
 import { EntityCard } from '../../components/EntityCard';
 import { EntityLink } from '../../components/EntityLink';
 import { Money } from '../../components/Money';
@@ -16,7 +15,6 @@ import { BalanceTab } from './BalanceTab';
 import { AdmissionTab } from './AdmissionTab';
 import { OwnerCuts } from './OwnerCuts';
 import { DocumentsTab } from './DocumentsTab';
-import { MergeOwnerDialog } from '../work/actions/dialogs';
 import { AsOfField, asOfQuery, useAsOf } from './components/AsOfField';
 import { CutPicker, useCutParam } from './components/CutPicker';
 import { settlementQueries } from '../../api/queries/settlements';
@@ -67,21 +65,13 @@ export function OwnerPage() {
       },
       { replace: true },
     );
-  const [merging, setMerging] = useState(false);
   useBreadcrumbLabel(detail.data?.owner.name);
   return (
     <div data-testid="owner-page">
       <QueryView query={detail}>
         {(d) => {
-          // The API resolves a merged owner to the surviving one: a different id in the answer means "merged".
-          const merged = d.owner.id !== id;
           return (
             <div className="flex flex-col gap-3">
-              {merged ? (
-                <div data-testid="owner-merged" className="rounded-xl border border-warning/40 bg-warning/5 p-3 text-sm">
-                  {t.merged} <EntityLink kind="owner" id={d.owner.id} label={d.owner.name} />. {t.mergedHint}
-                </div>
-              ) : null}
               <div>
                 <h1 className="text-2xl font-semibold" data-testid="owner-page-title">
                   {d.owner.name}
@@ -137,11 +127,6 @@ export function OwnerPage() {
                       <StaleBadge show={balance.isFetching && balance.data !== undefined} />
                       {ru.money.balance.payable}: <Money value={balance.data?.total.payableShown} />
                     </div>
-                    {merged ? null : (
-                      <ActionButton name="merge" op="POST /owners/merge" variant="secondary" onPress={() => setMerging(true)}>
-                        {t.merge}
-                      </ActionButton>
-                    )}
                   </div>
                 }
                 tabs={[
@@ -162,7 +147,6 @@ export function OwnerPage() {
                   { id: 'history', label: t.tabs.history, content: <HistoryTab ownerId={d.owner.id} /> },
                 ]}
               />
-              {merging ? <MergeOwnerDialog ownerId={d.owner.id} ownerLabel={d.owner.name} openTarget onClose={() => setMerging(false)} /> : null}
             </div>
           );
         }}

@@ -507,28 +507,20 @@ describe('the money of a pseudonym from its reach (D-165)', () => {
     const rows = await f.artistList();
     const row = (name: string) => {
       const r = rows.find((x) => x.id === c.id(name));
-      return r && [r.owner?.id, r.owner?.status, r.previousIds, r.tracks, r.splitRows, r.participations, r.contracts, r.undocumented];
+      return r && [r.owner?.id, r.owner?.status, r.tracks, r.splitRows, r.participations, r.contracts, r.undocumented];
     };
-    expect(row('A')).toEqual([c.owners.get('A'), 'confirmed', 0, 1, 1, 0, 1, 0]);
-    expect(row('A2')).toEqual([c.owners.get('A'), 'confirmed', 0, 1, 1, 0, 0, 0]);
-    expect(row('B')).toEqual([c.owners.get('B'), 'confirmed', 0, 1, 1, 0, 1, 1]); // the split of I(2) has no document
-    expect(row('P')).toEqual([c.owners.get('P'), 'confirmed', 0, 1, 0, 1, 1, 0]);
-    expect(row('R')).toEqual([c.owners.get('R'), 'confirmed', 0, 1, 0, 0, 1, 0]); // D-232: the participation of I(3) is a track of R
+    expect(row('A')).toEqual([c.owners.get('A'), 'confirmed', 1, 1, 0, 1, 0]);
+    expect(row('A2')).toEqual([c.owners.get('A'), 'confirmed', 1, 1, 0, 0, 0]);
+    expect(row('B')).toEqual([c.owners.get('B'), 'confirmed', 1, 1, 0, 1, 1]); // the split of I(2) has no document
+    expect(row('P')).toEqual([c.owners.get('P'), 'confirmed', 1, 0, 1, 1, 0]);
+    expect(row('R')).toEqual([c.owners.get('R'), 'confirmed', 1, 0, 0, 1, 0]); // D-232: the participation of I(3) is a track of R
     expect(rows.map((r) => r.pseudonym)).toEqual([...rows.map((r) => r.pseudonym)].sort((x, y) => x.localeCompare(y)));
-    // a merged id answers for the survivor once, an unknown id is left out, more than 200 ids are refused
-    await f.modules.owners.mergeArtists(c.id('A2'), c.id('A'), 'same person');
-    reads.length = 0;
-    const merged = await f.artistBalances({ ids: [c.id('A2'), c.id('A'), 'no-such-artist'].join(',') });
-    expect(reads.map((r) => [r.filter.isrcs, r.units])).toEqual([[[I(1), I(4)], 4]]);
-    expect(merged.items.map((i) => [i.artistId, i.earned.toFixed()])).toEqual([[c.id('A'), '151']]);
-    expect(row('A')).toEqual([c.owners.get('A'), 'confirmed', 0, 1, 1, 0, 1, 0]); // the rows above were read before the merge
-    const after = (await f.artistList()).find((x) => x.id === c.id('A'));
-    expect(after && [after.previousIds, after.tracks, after.splitRows]).toEqual([1, 2, 2]);
-    expect((await f.artistList()).some((x) => x.id === c.id('A2'))).toBe(false);
+    // an unknown id is left out, more than 200 ids are refused
+    expect((await f.artistBalances({ ids: [c.id('A'), 'no-such-artist'].join(',') })).items.map((i) => i.artistId)).toEqual([c.id('A')]);
     await expect(f.artistBalances({ ids: Array.from({ length: 201 }, (_, n) => `id-${n}`).join(',') })).rejects.toThrow(/at most 200/);
   });
 
-  it('a pseudonym without owner waits by reach; a merged id answers for the survivor by every id it had', async () => {
+  it('a pseudonym without owner waits by reach; the card collects its splits, tracks, contracts and documents', async () => {
     const { c } = await artistsWorld();
     const f = c.f;
     const lone = await f.modules.owners.createArtist({ pseudonym: 'Lone', ownerId: null });
@@ -544,23 +536,14 @@ describe('the money of a pseudonym from its reach (D-165)', () => {
     expect(byReach.period.waitingBreakdown.artist_without_owner?.toFixed()).toBe('2');
     expect(byReach.tracks.map((t) => [t.isrc, t.waiting.toFixed()])).toEqual([[I(5), '2']]);
     const card = await f.artistDetail(lone.id);
-    expect([card.merged, card.owner, card.splits.map((s) => s.isrc), card.documents.map((d) => d.id)]).toEqual([false, null, [I(5)], [c.appendix]]);
+    expect([card.owner, card.splits.map((s) => s.isrc), card.documents.map((d) => d.id)]).toEqual([null, [I(5)], [c.appendix]]);
 
-    // A2 merged into A: the old id answers for A, with the split of I(4) counted by the old id
-    await f.modules.owners.mergeArtists(c.id('A2'), c.id('A'), 'same person');
-    expect((await f.artistReach(c.id('A2'))).isrcs).toEqual([I(1), I(4)]);
-    reads.length = 0;
-    const merged = await f.artistBalance(c.id('A2'));
-    expect(reads.map((r) => [r.filter.isrcs, r.units])).toEqual([[[I(1), I(4)], 4]]);
-    expect([merged.artistId, merged.total.earned.toFixed()]).toEqual([c.id('A'), '151']); // 135 of I(1) + 16 of I(4)
-    expect(text(merged)).toBe(text(await withFullReads(c, () => f.artistBalance(c.id('A')))));
-    const full = await withFullReads(c, () => f.ownerBalance(c.owners.get('A') as string));
-    expect(text(full.artists.find((x) => x.artistId === c.id('A'))?.tracks)).toBe(text(merged.tracks));
-    const detail = await f.artistDetail(c.id('A2'));
-    expect([detail.merged, detail.artist.id, detail.previousIds, detail.merges.map((m) => m.fromId)]).toEqual([true, c.id('A'), [c.id('A2')], [c.id('A2')]]);
-    expect(detail.splits.map((s) => s.isrc)).toEqual([I(1), I(4)]);
+    // the card of A: its split, track, contract and documents
+    const detail = await f.artistDetail(c.id('A'));
+    expect(detail.artist.id).toBe(c.id('A'));
+    expect(detail.splits.map((s) => s.isrc)).toEqual([I(1)]);
     expect(detail.participations).toEqual([]);
-    expect(detail.tracks.map((t) => t.isrc).sort()).toEqual([I(1), I(4)]);
+    expect(detail.tracks.map((t) => t.isrc).sort()).toEqual([I(1)]);
     expect(detail.contracts.length).toBe(1);
     expect(detail.documents.map((d) => d.kind).sort()).toEqual(['appendix', 'contract']);
     await f.artistDetail(c.id('R'));

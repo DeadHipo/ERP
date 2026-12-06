@@ -174,30 +174,6 @@ describe('operator header hook', () => {
     expect(created).toMatchObject({ route: '/documents', labelId: zero, summary: { body: { labelId: zero } } });
   });
 
-  it('keeps the free-text reason of a merge out of the summary (D-150)', async () => {
-    const { f, app } = await setup();
-    const from = await f.modules.owners.createOwner({ name: 'Merge From Synthetic', kind: 'person' });
-    const into = await f.modules.owners.createOwner({ name: 'Merge Into Synthetic', kind: 'person' });
-    const doc = await f.modules.owners.createDocument({
-      kind: 'contract',
-      title: 'Merge Contract Synthetic',
-      fileRef: 'dummy://m.pdf',
-      ownerId: into.id,
-      requiresApproval: true,
-    });
-    await writer(app, 'Chief').post(`/api/v1/documents/${doc.id}/approve`).send({}).expect(200);
-    const art = await f.modules.owners.createArtist({ pseudonym: 'Merge Artist', ownerId: null });
-    await f.modules.owners.createContract({ ownerId: into.id, documentId: doc.id, artistIds: [art.id] });
-    const merged = await writer(app, 'Chief')
-      .post('/api/v1/owners/merge')
-      .send({ fromId: from.id, intoId: into.id, reason: 'secret reason words' });
-    expect(merged.status, JSON.stringify(merged.body)).toBe(200);
-    const [row] = await f.auditOf(from.id);
-    expect(row).toBeDefined();
-    expect(JSON.stringify(row?.summary)).not.toContain('reason');
-    expect(JSON.stringify(row)).not.toContain('secret reason words');
-  });
-
   it('answers 2xx with X-Audit: failed when the record fails after the write (D-150)', async () => {
     const { f, app } = await setup();
     const spy = vi.spyOn(f, 'recordAction').mockRejectedValue(new Error('audit store down'));

@@ -1,4 +1,3 @@
-import { RuleViolationError } from '../shared/errors';
 import type { OperationFilter } from '../modules/settlements';
 import type { FacadeContext } from './context';
 import { ALL_VIEWER, assertViewerHolds, assertViewerLabel, labelForbidden, viewerSees, type Viewer } from './viewer';
@@ -154,24 +153,6 @@ export function ownerViewApi(ctx: FacadeContext) {
       });
     },
 
-    /**
-     * Merge of an unconfirmed owner into the confirmed one; publishing writer ids and operations follow.
-     * The three modules change in one transaction (D-121).
-     */
-    mergeOwners(fromId: string, intoId: string, reason: string) {
-      return db.transaction(async () => {
-        if ((await settlements.blockingPayouts(fromId)).length > 0) {
-          throw new RuleViolationError(
-            'The owner has a payout without payment proof; settle it before merging',
-            'payout_blocked',
-          );
-        }
-        await owners.mergeOwners(fromId, intoId, reason);
-        await publishing.reassignOwner(fromId, intoId);
-        await settlements.reassignOwner(fromId, intoId);
-        return owners.getOwner(intoId);
-      });
-    },
   };
   return api;
 }

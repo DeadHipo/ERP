@@ -630,9 +630,6 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       return JSON.parse(s.payload);
     },
 
-    async reassignOwner(fromOwnerId: string, intoOwnerId: string): Promise<void> {
-      await repo.reassignOwner(fromOwnerId, intoOwnerId);
-    },
 
     // ---- the admission (D-176): the module keeps the rows and their shape; the facade checks the owner and the label,
     // the gate reads them ----

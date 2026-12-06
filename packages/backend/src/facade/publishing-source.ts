@@ -277,10 +277,7 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
     activeStatements,
     termsOf,
     listWriters,
-    /** D-194: a merge of owners moves the links of v2. */
-    async reassignOwner(fromOwnerId: string, intoOwnerId: string) {
-      await m.links.reassignOwner(fromOwnerId, intoOwnerId);
-    },
+
   };
 }
 

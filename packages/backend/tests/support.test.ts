@@ -114,7 +114,7 @@ describe('support grants (D-171)', () => {
     const me = (await enter().expect(200)).body as Record<string, unknown>;
     expect(me).toMatchObject({ role: 'support', org: { id: orgA }, allLabels: true, support: { orgId: orgA, write: false }, memberships: [] });
     expect(me.abilities).toEqual(expect.arrayContaining(['GET /overview', 'GET /orgs', 'GET /owners/payables']));
-    for (const closed of ['POST /owners', 'POST /owners/merge', 'GET /users']) expect(me.abilities).not.toContain(closed);
+    for (const closed of ['POST /owners', 'POST /documents/:id/approve', 'GET /users']) expect(me.abilities).not.toContain(closed);
     const entered = await latestRow();
     expect(entered).toMatchObject({ operator: SYS, route: '/orgs/:id/support/enter', entityIds: [orgA], summary: { support: true } });
     const viaMe = (await request(app).get('/api/v1/auth/me').set('Cookie', cookie.sys as string).set('X-Org', orgA).expect(200)).body;
@@ -141,7 +141,7 @@ describe('support grants (D-171)', () => {
     const owner = (await sys('post', '/owners', { name: 'Support Synthetic', kind: 'person' }).expect(201)).body as { id: string };
     const row = await latestRow();
     expect(row).toMatchObject({ operator: SYS, method: 'POST', route: '/owners', entityIds: [owner.id], summary: { support: true } });
-    expect(answer(await sys('post', '/owners/merge', { fromId: owner.id, intoId: owner.id, reason: 'x' }))).toBe('403 forbidden');
+    expect(answer(await sys('post', `/documents/${owner.id}/approve`, {}))).toBe('403 forbidden');
     expect(answer(await sys('post', '/support', { login: SYS }))).toBe('403 forbidden');
     // an administrator's own write is not marked
     await admin('post', '/owners', { name: 'Admin Synthetic', kind: 'person' }).expect(201);

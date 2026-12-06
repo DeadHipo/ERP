@@ -68,11 +68,10 @@ describe('the proposal of the map (pure)', () => {
 });
 
 describe('the stored map (facade)', () => {
-  it('writes, resolves a merge, keeps a manual decision and refuses an unknown pseudonym', async () => {
+  it('writes, keeps a manual decision and refuses an unknown pseudonym', async () => {
     const f = await newFacade();
     const o = f.modules.owners;
     const alpha = await o.createArtist({ pseudonym: 'Alpha' });
-    const alpha2 = await o.createArtist({ pseudonym: 'Alpha Two' });
     const beta = await o.createArtist({ pseudonym: 'Beta' });
 
     expect(
@@ -96,13 +95,9 @@ describe('the stored map (facade)', () => {
       ),
     ).toEqual({ written: 0, unchanged: 1, keptManual: 1 });
 
-    // a merged pseudonym reads as its survivor and is stored as it
-    await o.mergeArtists(alpha.id, alpha2.id, 'test');
-    await f.setZeroParticipants([{ zeroParticipantId: 'z3', zeroName: 'Alpha', artistId: alpha.id, source: 'manual' }], 'tester');
     const map = new Map((await f.zeroParticipantMap()).map((r) => [r.zeroParticipantId, r]));
-    expect([map.get('z1')?.artistId, map.get('z1')?.pseudonym]).toEqual([alpha2.id, 'Alpha Two']);
+    expect([map.get('z1')?.artistId, map.get('z1')?.pseudonym]).toEqual([alpha.id, 'Alpha']);
     expect([map.get('z2')?.artistId, map.get('z2')?.source]).toEqual([beta.id, 'manual']);
-    expect(map.get('z3')?.artistId).toBe(alpha2.id);
 
     // all or nothing
     await expect(
@@ -114,7 +109,7 @@ describe('the stored map (facade)', () => {
         'tester',
       ),
     ).rejects.toMatchObject({ code: 'not_found' });
-    expect((await f.zeroParticipantMap()).map((r) => r.zeroParticipantId).sort()).toEqual(['z1', 'z2', 'z3']);
+    expect((await f.zeroParticipantMap()).map((r) => r.zeroParticipantId).sort()).toEqual(['z1', 'z2']);
     await expect(f.setZeroParticipants([], ' ')).rejects.toMatchObject({ code: 'operator_required' });
   });
 });

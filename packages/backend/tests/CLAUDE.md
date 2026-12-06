@@ -33,7 +33,7 @@
     `api-contract.test.ts`; never derive it from `RULES`, change it only with the plan (a new organization operation
     needs a line). The manager walk (the `on` block) calls every operation as a manager of label A with a stub
     body: under label A, without a label (400 `label_required` for L), under label B (403), plus record-level cases (an
-    ad and a document of B). `abilities.test.ts` also pins the pure rule table and `operationOf` (`/Owners/merge`, a
+    ad and a document of B). `abilities.test.ts` also pins the pure rule table and `operationOf` (`/Documents/x1/approve`, a
     trailing `/`, an unknown path = 404). `auth.test.ts` (login with several memberships, `no_membership`, limits on its
     own app instance, Origin, the `__Host-` cookie app, the rehash and its race), `sessions.test.ts` (revocation),
     `viewer.test.ts` (the facade with `labelsViewer`: another label's record 404 / 403, the ISRC and document rules, the

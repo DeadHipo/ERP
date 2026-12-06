@@ -119,20 +119,6 @@ describe('module 1: owners, artists, tracks, documents (README 5)', () => {
     await o.createOwner({ name: 'Ivan Synthetic', kind: 'person' });
     expect(await o.listOwners()).toHaveLength(2);
   });
-
-  it('merge: the owner without documents merges into the confirmed one; never the other way round', async () => {
-    const f = await newFacade();
-    const o = f.modules.owners;
-    const confirmed = await confirmedOwner(f, 'Real Person', ['Nick']);
-    const stub = await o.createOwner({ name: 'REAL, PERSON', kind: 'person', origin: 'publishing' });
-    await expect(
-      async () => await o.mergeOwners(confirmed.owner.id, stub.id, 'wrong direction'),
-    ).rejects.toThrow(/without approved documents/);
-    await f.mergeOwners(stub.id, confirmed.owner.id, 'same person');
-    expect(await o.resolveOwnerId(stub.id)).toBe(confirmed.owner.id);
-    expect(await o.findOwnersByWriter('REAL, PERSON')).toEqual([confirmed.owner.id]);
-    expect((await o.listOwners()).map((x) => x.id)).not.toContain(stub.id);
-  });
 });
 
 describe('D-172: the label decision kind', () => {

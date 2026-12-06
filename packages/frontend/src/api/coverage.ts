@@ -38,7 +38,6 @@ export const OPERATION_COVERAGE = {
     note: 'owner names by id in the rows of P11, P12, P13, P14, P18, the owner filter of P2 and P21 twoRowsOneOwner (useOwnerNames); the pickers use /search and the lists use /owners/payables',
   },
   'POST /owners': { page: 'P9', route: '/owners', note: 'action-create-owner with the duplicate dialog' },
-  'POST /owners/merge': { page: 'P10', route: '/owners/:id', note: 'action-merge' },
   'GET /owners/payables': { page: 'P9', route: '/owners', note: 'also the payouts view /owners?view=payouts (P4 of revision 1); asOf of field-as-of (D-173); no area (the gate of the book)' },
   'GET /owners/payroll': { page: 'P9', route: '/owners', note: 'D-173: action-payroll-export (closed under «Все») → field-payroll-area (master by default), field-payroll-sheet, action-payroll-download: format=csv saved as the server names it, with asOf of the page; the json form has no screen (the csv is the export)' },
   'GET /owners/:id': { page: 'P10', route: '/owners/:id' },
@@ -51,7 +50,7 @@ export const OPERATION_COVERAGE = {
   'GET /artists/catalog': { page: 'P11', route: '/artists', note: 'D-336: the rows of P11 page by page (q, status, sublabel, sort pseudonym|owner|tracks); also action-artists-export by pages of 500' },
   'GET /artists/balances': { refusal: 'D-336: P11 reads the master money of its rows from POST /money/master/query (scope artists, grain artist); the balance of a pseudonym is P12; kept for API and MCP users' },
   'POST /artists': { page: 'P11', route: '/artists', note: 'action-create-artist' },
-  'GET /artists/:id': { page: 'P12', route: '/artists/:id', note: 'the card: owner, merged ids, tracks, contracts, splits, participations, sublabel rules, documents; also the chosen pseudonym of the P22 filter' },
+  'GET /artists/:id': { page: 'P12', route: '/artists/:id', note: 'the card: owner, tracks, contracts, splits, participations, sublabel rules, documents; also the chosen pseudonym of the P22 filter' },
   'GET /artists/:id/balance': { page: 'P12', route: '/artists/:id', note: 'the one money call of the page (the reach of the pseudonym, D-165), shared by the tabs' },
   'POST /artists/:id/owner': { page: 'P11', route: '/artists', note: 'action-assign-owner; also the queue and the signals' },
 

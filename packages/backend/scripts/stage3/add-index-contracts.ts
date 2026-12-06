@@ -5,7 +5,8 @@
  * For each item: the pseudonyms are found by their exact ERP spelling; the owner of the first one is the target;
  * a `contract` document is created with the file reference `pandadoc:<sha256>` (the form of the other contracts),
  * approved, and `createContract` binds it to the target owner and its listed pseudonyms. The owners of the other
- * pseudonyms of the same item (duplicates of one person) are then merged into the target, which is confirmed now.
+ * pseudonyms of the same item (duplicates of one person) are reported: since D-339 there is no merge, the operator
+ * moves those pseudonyms to the target by hand.
  * Idempotent: an item whose file reference is already a document is skipped. Dry run by default.
  *
  *   npx tsx packages/backend/scripts/stage3/add-index-contracts.ts <plan.json> [--apply] [--org <id>] [dataDir]
@@ -40,7 +41,7 @@ const stack = await connectOrg({ dataDir, org: ORG });
 const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
 try {
   const { owners } = f.modules;
-  const counts = { created: 0, skipped: 0, merged: 0, failed: 0 };
+  const counts = { created: 0, skipped: 0, otherOwners: 0, failed: 0 };
   for (const item of plan) {
     const fileRef = `pandadoc:${item.sha256}`;
     const docs = await owners.listDocuments();
@@ -67,18 +68,15 @@ try {
     const own = artists.filter((a) => a.ownerId === target).map((a) => a.id);
     const others = [...new Set(artists.map((a) => a.ownerId).filter((o) => o !== target))];
     const title = `${item.kind.replace(/_/g, ' ')} ${item.number ?? item.contractId.slice(0, 10)} [${item.sha256.slice(0, 8)}]`;
-    console.log(`${apply ? '+' : '·'} ${title}: owner ${target}, pseudonyms ${own.length}${others.length ? `, merge ${others.length} owner(s) into it` : ''}`);
+    console.log(`${apply ? '+' : '·'} ${title}: owner ${target}, pseudonyms ${own.length}${others.length ? `, ${others.length} other owner(s) of the same person: move their pseudonyms by hand` : ''}`);
     if (!apply) continue;
     const doc = await f.createDocument({ kind: 'contract', title, fileRef, ownerId: target, requiresApproval: true, labelId: null });
     await f.approveDocument(doc.id, OPERATOR);
     await f.createContract({ ownerId: target, documentId: doc.id, number: item.number, artistIds: own });
     counts.created++;
-    for (const from of others) {
-      await f.mergeOwners(from, target, `D-215: one person, contract ${item.number ?? item.contractId}`);
-      counts.merged++;
-    }
+    counts.otherOwners += others.length;
   }
-  console.log(`items ${plan.length}: ${apply ? 'created' : 'to create'} ${apply ? counts.created : plan.length - counts.skipped - counts.failed}, merged ${counts.merged}, skipped ${counts.skipped}, failed ${counts.failed}`);
+  console.log(`items ${plan.length}: ${apply ? 'created' : 'to create'} ${apply ? counts.created : plan.length - counts.skipped - counts.failed}, other owners ${counts.otherOwners}, skipped ${counts.skipped}, failed ${counts.failed}`);
 } finally {
   await stack.close();
 }

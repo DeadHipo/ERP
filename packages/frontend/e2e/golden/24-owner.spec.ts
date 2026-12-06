@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { account, apiPost, choose, expectMoneyCalls, expectOverview, isrc, labelOf, openAs, sc, settled, toastOk } from '../helpers';
 
 // P10 Владелец and P9 Владельцы, read-only scenarios and the G39 change made through the API (19 §4: S24, S23).
-// The merge (S33) is 25-merge, the duplicate dialog (S36) 23-duplicate-dialog, the payout (S22) 26-payout. Runs after
+// The duplicate dialog (S36) 23-duplicate-dialog, the payout (S22) 26-payout. Runs after
 // 23-duplicate-dialog (the S36 owner is confirmed here).
 
 test.describe.configure({ mode: 'serial' });

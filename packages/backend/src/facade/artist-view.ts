@@ -18,8 +18,8 @@ export function artistViewApi(ctx: FacadeContext, splitsPart: ReturnType<typeof 
   const { db, owners, splits, settlements, modules, artistBalanceWithReach, opDocIds, labelContext, viewOf, scopeOf } = ctx;
   const api = {
     /**
-     * Every live pseudonym of the registry as a row without money (P11, D-167): its owner (id, name, status), how many
-     * ids were merged into it, the distinct tracks it is on (registry links, split rows and participations, by every
+     * Every live pseudonym of the registry as a row without money (P11, D-167): its owner (id, name, status), the
+     * distinct tracks it is on (registry links, split rows and participations, by every
      * id), its split rows and participations not closed by today, the contracts naming it and the open rows and
      * participations without a document (their money waits). Additive over the former `GET /artists` item.
      */
@@ -38,14 +38,13 @@ export function artistViewApi(ctx: FacadeContext, splitsPart: ReturnType<typeof 
         const canon = (id: string) => idx.get(id)?.id ?? id;
         const open = (validTo: string | null) => validTo === null || validTo > today;
         const ownerById = new Map(ownerList.map((o) => [o.id, o]));
-        type Agg = { previousIds: number; tracks: Set<string>; splitRows: number; participations: number; contracts: Set<string>; undocumented: number };
+        type Agg = { tracks: Set<string>; splitRows: number; participations: number; contracts: Set<string>; undocumented: number };
         const aggs = new Map<string, Agg>();
         const of = (id: string): Agg => {
           let a = aggs.get(id);
-          if (!a) aggs.set(id, (a = { previousIds: 0, tracks: new Set(), splitRows: 0, participations: 0, contracts: new Set(), undocumented: 0 }));
+          if (!a) aggs.set(id, (a = { tracks: new Set(), splitRows: 0, participations: 0, contracts: new Set(), undocumented: 0 }));
           return a;
         };
-        for (const [id, a] of idx) if (id !== a.id) of(a.id).previousIds += 1;
         for (const s of splitList)
           for (const sh of s.shares) {
             const a = of(canon(sh.artistId));
@@ -73,7 +72,6 @@ export function artistViewApi(ctx: FacadeContext, splitsPart: ReturnType<typeof 
               ownerId: a.ownerId,
               status: a.status,
               owner: owner ? { id: owner.id, name: owner.name, status: owner.status } : null,
-              previousIds: g.previousIds,
               tracks: g.tracks.size,
               splitRows: g.splitRows,
               participations: g.participations,
@@ -144,7 +142,7 @@ export function artistViewApi(ctx: FacadeContext, splitsPart: ReturnType<typeof 
     },
 
     /**
-     * The pseudonym, its owner, the ids merged into it, its tracks (the registry links and the tracks of the ISRCs of its
+     * The pseudonym, its owner, its tracks (the registry links and the tracks of the ISRCs of its
      * rows and participations), the contracts that name it, its split rows and participations (every id), the sublabel
      * rules where it is the recipient, and the documents all of these cite.
      * No money (the balance is `artistBalance`). A viewer of some labels (D-171) sees a pseudonym visible under one of
@@ -162,10 +160,6 @@ export function artistViewApi(ctx: FacadeContext, splitsPart: ReturnType<typeof 
         const ids = [...idx.entries()].filter(([, a]) => a.id === entry.id).map(([id]) => id);
         const artist = await owners.getArtist(entry.id);
         const owner = entry.ownerId ? await owners.getOwner(entry.ownerId) : null;
-        const merges = (await owners.listMerges())
-          .filter((m) => m.entity === 'artist' && ids.includes(m.intoId))
-          .map((m) => ({ fromId: m.fromId, intoId: m.intoId, reason: m.reason, at: m.at }))
-          .sort((a, b) => a.at.localeCompare(b.at));
         const contracts = owner
           ? (await owners.contractsOfOwner(owner.id)).filter((c) => c.artistIds.some((a) => ids.includes(a)))
           : [];
@@ -198,9 +192,6 @@ export function artistViewApi(ctx: FacadeContext, splitsPart: ReturnType<typeof 
         documents.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
         return {
           artist,
-          merged: entry.id !== artistId,
-          previousIds: ids.filter((id) => id !== entry.id).sort(),
-          merges,
           owner,
           tracks,
           contracts,

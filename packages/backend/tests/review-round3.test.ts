@@ -164,18 +164,6 @@ describe('publishing: terms, merges, statement checks', () => {
     ).rejects.toThrow(/another owner/);
   });
 
-  it('a person is never merged into a label, so publishing cannot reach a label', async () => {
-    const { f } = await setup();
-    const label = await confirmedOwner(f, 'Label Owner', []);
-    const stub = await f.modules.owners.createOwner({ name: 'Writer Unknown', kind: 'person' });
-    await f.mergeOwners(stub.id, label.owner.id, 'x'); // must not throw: both person in this helper
-    const realLabel = await f.modules.owners.createOwner({ name: 'Real Label', kind: 'label' });
-    const stub2 = await f.modules.owners.createOwner({ name: 'Writer Two', kind: 'person' });
-    await expect(async () => await f.modules.owners.mergeOwners(stub2.id, realLabel.id, 'x')).rejects.toThrow(
-      /different kinds/,
-    );
-  });
-
   // D-234: «the surviving owner keeps its own terms after a merge» was a test of the old B17 module (removed)
 });
 
@@ -239,11 +227,6 @@ describe('final review: dates, adjustment documents, label guard, contracts', ()
     await expect(
       async () => await o.createContract({ ownerId: b.owner.id, documentId: doc.id, artistIds: [] }),
     ).rejects.toThrow(/another owner/);
-    const dup = await o.createArtist({ pseudonym: 'A1 copy', ownerId: a.owner.id });
-    await o.mergeArtists(dup.id, a1, 'dup');
-    await expect(
-      async () => await o.createContract({ ownerId: a.owner.id, documentId: doc.id, artistIds: [dup.id] }),
-    ).rejects.toThrow(/merged/);
     await expect(async () => await o.addOwnerAlias(a.owner.id, '  ,  ')).rejects.toThrow(/empty/);
   });
 });

@@ -219,7 +219,6 @@ export const questions = {
 /** Labels of the action buttons, the dialog titles and the toasts of the queue and signal actions (17 §6). */
 export const actions = {
   createContract: 'Создать договор',
-  mergeOwner: 'Слить в другого владельца',
   confirmSplit: 'Документ и подтвердить сплит',
   replaceAssumption: 'Заменить документом',
   assignOwner: 'Привязать владельца',
@@ -316,13 +315,6 @@ export const actions = {
       `Документ: ${document}`,
       'владелец становится подтверждённым',
     ],
-    mergeTitle: 'Слить владельцев',
-    mergeLines: (from: string, into: string) => [
-      `Из: ${from}`,
-      `В: ${into}`,
-      'псевдонимы и документы переходят к целевому владельцу',
-      'необратимо',
-    ],
     confirmSplitTitle: 'Подтвердить сплит документом',
     confirmSplitLines: (isrc: string, rows: string, period: string, document: string) => [
       `ISRC: ${isrc}`,
@@ -353,7 +345,6 @@ export const actions = {
     documentCreated: 'Документ создан: {title}',
     approved: 'Документ утверждён: {title}',
     contract: 'Договор создан: владелец подтверждён',
-    merged: 'Владелец слит в {name}',
     splitConfirmed: 'Сплит {isrc} подтверждён документом',
     splitChanged: 'Сплит {isrc} изменён с {from}',
     ownerAssigned: 'Псевдоним {pseudonym} привязан к владельцу',

@@ -61,8 +61,8 @@ export function DuplicatesPage() {
                             {a.ownerId === null ? (
                               <AssignOwnerAction artistId={a.id} pseudonym={a.pseudonym} />
                             ) : (
-                              <Link to={`/owners/${encodeURIComponent(a.ownerId)}`} className="text-sm text-accent hover:underline" data-testid="action-merge-owners">
-                                {t.mergeOwners}
+                              <Link to={`/owners/${encodeURIComponent(a.ownerId)}`} className="text-sm text-accent hover:underline" data-testid="action-open-owner">
+                                {t.openOwner}
                               </Link>
                             )}
                           </span>

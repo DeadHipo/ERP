@@ -123,29 +123,6 @@ describe('recoupment is capped by the net income in scope', () => {
   });
 });
 
-describe('merged artists keep their settlements', () => {
-  it('an advance on a merged artist recoups the surviving artist master income', async () => {
-    const f = await newFacade();
-    const { a, artistId } = await ownerWithTracks(f);
-    const dup = await f.modules.owners.createArtist({ pseudonym: 'A1 dup', ownerId: a.owner.id });
-    const adv = await f.createOperation({ labelId: f.testLabels['0to8'],
-      direction: 'out',
-      amount: '30',
-      artistId: dup.id,
-      date: '2026-01-01',
-      scope: { kind: 'master' },
-      documentId: (await approvedDoc(f, 'advance_basis', a.owner.id)).id,
-      comment: 'adv',
-    });
-    await f.attachPaymentProof(adv.id, { fileRef: 'dummy://adv' });
-    await f.modules.owners.mergeArtists(dup.id, artistId, 'duplicate record');
-    await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I1, upc: UPC, net: '100' }]), f.testLabels['0to8']);
-    const b = await f.ownerBalance(a.owner.id);
-    expect(b.total.recouped.toFixed()).toBe('30');
-    expect(b.total.payable.toFixed()).toBe('70');
-  });
-});
-
 describe('splits: report date, owners, confirmation', () => {
   it('the split is chosen by the report date, not the sales date', async () => {
     const f = await newFacade();
@@ -286,23 +263,6 @@ describe('settlements: credits, rollback, merge, proofs, period figures', () => 
     await expect(
       async () => await f.modules.settlements.deactivate(p2.id, 'x', { transferFailed: true }),
     ).rejects.toThrow(/return/);
-  });
-
-  it('owner merge is refused while the stub has a blocking payout; operations move to the survivor', async () => {
-    const f = await newFacade();
-    const target = await confirmedOwner(f, 'Real Owner', ['R1']);
-    const stub = await f.modules.owners.createOwner({ name: 'Stub Owner', kind: 'person' });
-    await f.createOperation({ labelId: f.testLabels['0to8'],
-      direction: 'out',
-      amount: '10',
-      ownerId: stub.id,
-      date: '2026-01-01',
-      comment: 'migrated payout',
-      migration: true,
-    });
-    await f.mergeOwners(stub.id, target.owner.id, 'same person');
-    expect(await f.modules.settlements.listOperations({ ownerId: target.owner.id })).toHaveLength(1);
-    expect((await f.ownerBalance(target.owner.id)).total.payable.toFixed()).toBe('-10');
   });
 
   it('period figures: paid and advances in the period by operation date', async () => {

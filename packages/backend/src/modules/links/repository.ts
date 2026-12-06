@@ -196,10 +196,6 @@ export function createLinksRepository(db: Db, org: OrgScope) {
         .set({ documentId, documentBy: by, documentAt: at })
         .where(orgWhere(org, sublabelTerms, inArray(sublabelTerms.id, [...ids]), isNull(sublabelTerms.documentId)));
     },
-    /** D-194: a merge of owners moves the songwriters of the merged owner to the survivor. */
-    reassignSongwriters: async (fromOwnerId: string, intoOwnerId: string) => {
-      await q(`UPDATE links.songwriter_owner SET owner_id = $3 WHERE org_id = $1 AND owner_id = $2`, [fromOwnerId, intoOwnerId]);
-      await q(`UPDATE links.song_owner SET owner_id = $3 WHERE org_id = $1 AND owner_id = $2`, [fromOwnerId, intoOwnerId]);
-    },
+
   };
 }

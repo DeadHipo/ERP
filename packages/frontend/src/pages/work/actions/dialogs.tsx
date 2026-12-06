@@ -34,7 +34,7 @@ import { signedPercent, signedShares } from '../../../lib/buyouts';
 // `pages/ads/AdDialogs.tsx` (`EditAdByIdDialog`, D-169); this file re-exports them so the
 // action table (`action-table.ts`) names every dialog from one module.
 
-export { AssignOwnerDialog, CreateContractDialog, MergeOwnerDialog } from './owner-dialogs';
+export { AssignOwnerDialog, CreateContractDialog } from './owner-dialogs';
 export { SetOperationLabelDialog } from './label-dialogs';
 export { EditAdByIdDialog } from '../../ads/AdDialogs';
 export { TrackLabelsDialog } from '../../catalog/track/TrackLabelsDialog';

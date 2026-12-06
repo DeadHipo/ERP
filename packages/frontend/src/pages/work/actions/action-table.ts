@@ -15,7 +15,7 @@ export type ActionEntry =
   | { information: true; note: string };
 
 export const REASON_ACTIONS: Record<CReason, ActionEntry> = {
-  owner_unconfirmed: { action: 'CreateContractDialog', also: ['MergeOwnerDialog'] },
+  owner_unconfirmed: { action: 'CreateContractDialog' },
   split_unconfirmed: { action: 'ConfirmSplitDialog' },
   // Groups of the q11 / r1 bases are read-only in the queue (decisions still open); the rest are replaced by a document.
   assumption: { action: 'ReplaceDocumentDialog' },

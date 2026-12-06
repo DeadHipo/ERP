@@ -335,7 +335,7 @@ const OPERATOR = 'contract-test';
     await call('get', '/search', { query: { q: 'synth', kinds: 'owners,artists' } });
     await call('get', '/artists/:id', { params: { id: a1.id } });
     const card = await call('get', '/artists/:id', { params: { id: a1.id } });
-    expect([card.artist.id, card.owner?.id, card.merged]).toEqual([a1.id, owner.id, false]);
+    expect([card.artist.id, card.owner?.id]).toEqual([a1.id, owner.id]);
     await call('get', '/artists/:id/balance', { params: { id: a1.id }, query: { from: '2026-07', to: '2026-07' } });
     const balances = await call('get', '/artists/balances', { query: { ids: `${a1.id},${a2.id}` } });
     expect(balances.items.map((i: { artistId: string }) => i.artistId).sort()).toEqual([a1.id, a2.id].sort());
@@ -936,10 +936,6 @@ const OPERATOR = 'contract-test';
     const deductions = await call('get', '/settlements/operations', { query: { kind: 'deduction', labelSource: 'operator' } });
     expect(deductions.map((o: { id: string }) => o.id)).toContain(deduction.id);
 
-    await call('post', '/owners/merge', {
-      body: { fromId: other.id, intoId: owner.id, reason: 'same person' },
-    });
-
     // advertising expenses (D-156): a batch, the list with the allocation, the summary, a percent change, a rollback;
     // every record carries its payer (D-169)
     const adRefused = (await R.post('/api/v1/ads').set('X-Operator', OPERATOR).send({ items: [{ isrc: I1, month: '2026-07', amount: '1' }] }))
@@ -971,11 +967,11 @@ const OPERATOR = 'contract-test';
     await call('post', '/ads/:id/deactivate', { params: { id: ads.created[1].id }, body: { reason: 'contract test' }, labelId: zero.id });
     await call('get', '/owners/:id/balance', { params: { id: owner.id } });
 
-    // the trail of one entity: the merge, newest first, with ids and no free text
-    const trail = await call('get', '/audit', { query: { entityId: owner.id, limit: '3' } });
-    expect(trail.items[0]).toMatchObject({ method: 'POST', route: '/owners/merge', operator: ORG_OPERATOR });
-    expect(trail.items[0].entityIds).toEqual(expect.arrayContaining([other.id, owner.id]));
-    expect(trail.items[0].summary.body).toEqual({}); // the free-text reason is not kept (D-150)
+    // the trail of one entity: the deactivation of the ad, newest first, with ids and no free text
+    const trail = await call('get', '/audit', { query: { entityId: ads.created[1].id, limit: '3' } });
+    expect(trail.items[0]).toMatchObject({ method: 'POST', route: '/ads/:id/deactivate', operator: ORG_OPERATOR });
+    expect(trail.items[0].entityIds).toEqual(expect.arrayContaining([ads.created[1].id]));
+    expect(JSON.stringify(trail.items[0].summary)).not.toContain('contract test'); // the free-text reason is not kept (D-150)
     expect(trail.items.length).toBeLessThanOrEqual(3);
     // under a label: strictly the rows recorded under it (D-169)
     const underZero = await call('get', '/audit', { query: { label: zero.id, limit: '500' } });
@@ -1124,7 +1120,7 @@ const OPERATOR = 'contract-test';
     expect(answer(await asMgr('get', `/documents/${docB}/uses`))).toBe('404 not_found');
     expect(answer(await asMgr('post', `/documents/${docB}/attach`, { fileRef: 'dummy://x.pdf' }))).toBe('403 label_forbidden');
     // the path is matched as Express matches it: another case or a trailing slash is the same operation; none = 404
-    for (const path of ['/api/v1/Owners/merge', '/api/v1/owners/merge/', '/api/v1/OVERVIEW'])
+    for (const path of ['/api/v1/Documents/x1/approve', '/api/v1/documents/x1/approve/', '/api/v1/OVERVIEW'])
       expect(answer(await request(app)[path.endsWith('OVERVIEW') ? 'get' : 'post'](path).set('Cookie', cookie).set('X-Operator', OPERATOR).send({})), path).toBe(
         '403 forbidden',
       );

@@ -26,7 +26,6 @@ import {
   CreateContractDialog,
   LabelAliasDialog,
   MapWriterDialog,
-  MergeOwnerDialog,
   PublishingTermsDialog,
   RegisterTrackDialog,
   ReplaceDocumentDialog,
@@ -351,7 +350,7 @@ function GroupActions({ reason, g, open }: { reason: CReason; g: QueueGroup; ope
     if (REASON_ACTIONS[reason].information) return [readOnly(t.noIsrc, t.noIsrcText)];
     switch (reason) {
       case 'owner_unconfirmed':
-        return [btn('create-contract', a.createContract), btn('merge', a.mergeOwner)];
+        return [btn('create-contract', a.createContract)];
       case 'split_unconfirmed':
         return [btn('confirm-split', a.confirmSplit)];
       case 'assumption':
@@ -394,8 +393,6 @@ function ActionHost({ active, onClose }: { active: Active; onClose: () => void }
           onClose={onClose}
         />
       );
-    case 'merge':
-      return <MergeOwnerDialog ownerId={g.key.id} ownerLabel={g.key.label} onClose={onClose} />;
     case 'confirm-split':
       return <ConfirmSplitDialog splitId={g.key.id} isrc={g.key.label} onClose={onClose} />;
     case 'replace-assumption':

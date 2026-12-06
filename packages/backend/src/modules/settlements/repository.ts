@@ -166,9 +166,7 @@ export function createSettlementsRepository(db: Db, org: OrgScope) {
     setLabelSource: async (id: string, labelSource: LabelSource) => {
       await orm().update(operations).set({ labelSource }).where(orgWhere(org, operations, eq(operations.id, id)));
     },
-    reassignOwner: async (fromOwnerId: string, intoOwnerId: string) => {
-      await orm().update(operations).set({ ownerId: intoOwnerId }).where(orgWhere(org, operations, eq(operations.ownerId, fromOwnerId)));
-    },
+
 
     // the cuts (D-198)
     insertCut: async (row: OrgFree<typeof cuts.$inferInsert>) => {

@@ -421,16 +421,6 @@ const operations: ApiOperation[] = [
     errors: ['409 possible_duplicate: records with the same name exist; repeat with force=true'],
   },
   {
-    method: 'post',
-    path: '/owners/merge',
-    access: 'org',
-    ability: { action: 'approve', subject: 'owners', scope: 'org' },
-    tag: 'owners',
-    summary: 'Merge an unconfirmed owner into the confirmed one',
-    body: S.mergeOwnersBody,
-    response: R.ownerSchema,
-  },
-  {
     method: 'get',
     path: '/owners/payables',
     explain: true,

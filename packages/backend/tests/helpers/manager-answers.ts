@@ -7,7 +7,6 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   'GET /search': 'R',
   'GET /owners': 'L',
   'POST /owners': 'O',
-  'POST /owners/merge': 'x',
   'GET /owners/payables': 'L',
   'GET /owners/:id': 'R',
   'GET /owners/:id/balance': 'L',

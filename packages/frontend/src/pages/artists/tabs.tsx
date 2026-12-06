@@ -6,9 +6,8 @@ import { AuditTable } from '../../components/AuditTable';
 import { EntityLink } from '../../components/EntityLink';
 import { QueryView } from '../../components/PageState';
 import { StatusChip } from '../../components/StatusChip';
-import { formatDateTime } from '../../lib/datetime';
 import { formatCount } from '../../lib/money';
-import { fmt, ru } from '../../i18n/ru';
+import { ru } from '../../i18n/ru';
 import { OperationsGrid } from '../operations/OperationsGrid';
 import { ArtistTracks } from './ArtistTracks';
 import { Money } from '../../components/Money';
@@ -18,24 +17,13 @@ const t = ru.money.artist;
 
 /**
  * P12 Сплиты и участия (D-281): the tracks of the pseudonym in one table with the split history in a panel
- * (`ArtistTracks`), then its merges.
+ * (`ArtistTracks`).
  */
 export function ArtistRulesTab(props: { detail: ArtistDetail }) {
   const d = props.detail;
   return (
     <div className="flex flex-col gap-4" data-testid="rules-tab">
       <ArtistTracks detail={d} />
-      {d.merges.length > 0 ? (
-        <Section title={t.rules.merges} testId="artist-merges">
-          <ul className="list-disc pl-5 text-sm">
-            {d.merges.map((m) => (
-              <li key={`${m.fromId}-${m.at}`} data-testid={`artist-merge-${m.fromId}`}>
-                {fmt(t.rules.mergeLine, { from: m.fromId, into: m.intoId, reason: m.reason, at: formatDateTime(m.at) })}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
     </div>
   );
 }

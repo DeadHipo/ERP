@@ -17,29 +17,7 @@ import {
 const I1 = 'QZTST2600001';
 const UPC = '1234567890123';
 
-describe('owners: merge and documents', () => {
-  it('merge into an unconfirmed owner, chains and cycles are rejected', async () => {
-    const f = await newFacade();
-    const o = f.modules.owners;
-    const a = await o.createOwner({ name: 'Stub A', kind: 'person' });
-    const b = await o.createOwner({ name: 'Stub B', kind: 'person' });
-    await expect(async () => await o.mergeOwners(a.id, b.id, 'x')).rejects.toThrow(/confirmed owner/);
-    const c = await confirmedOwner(f, 'Real C', ['C']);
-    await o.mergeOwners(a.id, c.owner.id, 'same');
-    await expect(async () => await o.mergeOwners(a.id, c.owner.id, 'again')).rejects.toThrow(/merged/);
-    await expect(async () => await o.createArtist({ pseudonym: 'late', ownerId: a.id })).rejects.toThrow(
-      /merged/,
-    );
-  });
-
-  it('artist merge: no chains; owners must match', async () => {
-    const f = await newFacade();
-    const o = f.modules.owners;
-    const x = await o.createArtist({ pseudonym: 'X' });
-    const y = await o.createArtist({ pseudonym: 'Y' });
-    await o.mergeArtists(x.id, y.id, 'dup');
-    await expect(async () => await o.mergeArtists(y.id, x.id, 'cycle')).rejects.toThrow(/live records/);
-  });
+describe('owners: documents', () => {
 
   it("a contract is confirmed only by the owner's own document; a new file resets approval", async () => {
     const f = await newFacade();

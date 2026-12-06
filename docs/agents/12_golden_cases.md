@@ -82,7 +82,7 @@ G29, G31, G38, G41, G62. G21 keeps its numbers without the sublabel.
 | G64 | Петя 30 (whole buyout from the start), Вася 20, ours 50, an MC pool 10 pro rata (section C of the buyouts SPEC) | Петя 0, Вася 16, MC 10, ours 74: the pool is borne by the signed shares, then the buyout moves Петя's 24 to the label | | | 74 | D-328 |
 | G65 | A 30 of which 10 bought, B 20 | A 20, B 20, ours 60 (a third of A's money after the carves, quantised once) | | | 60 | D-328 |
 | G66 | A 30 bought whole, a participation E 20 % funded from A, B 20 | E 6 untouched, B 20, ours 74 | | | 74 | D-328 |
-| G67 | a row under an id merged into the seller; the item names the merged id, 10 of 25 | A 15, B 25, ours 60 | | | 60 | D-328 |
+| G67 | removed by D-339 (no merged ids any more) | | | | | D-328, D-339 |
 | G68 | an ad on a bought ISRC: one seller whole, one part | the whole seller is not charged, the part seller only for what is not bought; the rest is the label's unrecovered part | | | | D-330 |
 
 ## Publishing cases

@@ -4,7 +4,7 @@
 - `index.ts` opens the PostgreSQL modules (owners, labels, splits, settlements, pubv2, links, audit, ads; the old `publishing` left with D-234) on `config.db` (`src/shared/pg-db.ts`; the sources service is passed in
   by the caller, `src/connect-sources.ts`)
   and spreads the method groups: `splits.ts`, `sources.ts` (the Believe uploads and files; the publishing of the money is `publishing-source.ts`, v2 only since D-234), `reports.ts`
-  (reconciliation, owner balance, signals, track explanation), `owner-view.ts` (owner detail, merges),
+  (reconciliation, owner balance, signals, track explanation), `owner-view.ts` (owner detail; the merge left with D-339),
   `payouts.ts` (operations, payout button, payment proof, returns), `artist-view.ts` (the card and the money of one
   pseudonym, D-165). Shared checks live in `context.ts`. `track-artists.ts` (D-166) is the pure helper the catalog
   methods of `aggregates.ts` use to name the registry pseudonyms of an ISRC (split rows and participations; the stored
@@ -51,7 +51,7 @@
   positions from its own master income (the owner's publishing is read whole); `tests/scope.test.ts` pins it (D-165).
   `artistsReach` is the union over a list of pseudonyms (D-167): `artistBalances({ ids })` (`artist-view.ts`, the
   visible rows of P11) runs one calculation over it and takes the `artistBalance()` row of each with the prebuilt
-  `artistUnitIndex` / `ownerIndex`; `artistList()` is the row per pseudonym without money (owner, merged ids, tracks,
+  `artistUnitIndex` / `ownerIndex`; `artistList()` is the row per pseudonym without money (owner, tracks,
   open rows, contracts, rows without a document), one snapshot, no calculation.
   **A new way for money to reach a pseudonym** (a new layer, a new rule kind, a new kind of record) must extend
   `ownerReach`, and `tests/scope.test.ts` must pin balance-by-reach = full for it; `scripts/check-owner-scope.ts`

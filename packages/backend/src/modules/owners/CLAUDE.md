@@ -6,7 +6,7 @@ representative, buyer or participant gets its own pseudonym under an owner of ki
 kind `assumption` is a council decision recorded as a document that is never approved; the module computes no money.
 
 Storage: PostgreSQL schema `owners` (`migrations/postgres/0003_owners.sql`, `0007_owners_track_note_assumption.sql`,
-`0018_catalog.sql`, Drizzle in `schema.ts`); merges of owners and artists are recorded here and resolved by the facade.
+`0018_catalog.sql`, Drizzle in `schema.ts`); no merges since D-339 (`owners.merges` dropped by 0047, `merged_into` always NULL by CHECK; the readers still resolve through it as a no-op).
 
 `documents.label_id` (D-169, R10, migration `0015_label_books_2.sql`): optional; empty = the document holds for any
 label (the 1,400 history documents stay so, marked by hand). `createDocument({ labelId })`, `setDocumentLabel(id,

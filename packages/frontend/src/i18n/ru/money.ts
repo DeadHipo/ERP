@@ -53,9 +53,6 @@ export const money = {
     subtitle: 'Сколько владелец заработал, что ждёт и почему, что выплачено и удержано, можно ли выплатить сейчас?',
     aliases: 'вариантов имени: {n}',
     pseudonyms: 'Псевдонимы',
-    merged: 'Владелец объединён с',
-    mergedHint: 'Деньги, псевдонимы и документы теперь у целевого владельца.',
-    merge: 'Слить в другого владельца',
     tabs: {
       balance: 'Сводка',
       artists: 'Псевдонимы и треки',
@@ -70,9 +67,6 @@ export const money = {
     subtitle: 'Сколько заработал этот псевдоним, что ждёт и почему, что удержано и списано, из каких треков, сплитов и правил?',
     owner: 'Владелец',
     noOwner: 'без владельца',
-    merged: 'Псевдоним объединён с',
-    mergedHint: 'Строки сплитов, участия и деньги показаны у целевого псевдонима.',
-    previousIds: 'прежних id: {n}',
     status: 'Статус',
     tabs: {
       balance: 'Деньги',
@@ -174,8 +168,6 @@ export const money = {
       since: 'с {from}',
       until: 'до {to}',
       openHistory: 'Открыть историю сплитов',
-      merges: 'Объединения',
-      mergeLine: '{from} → {into}: {reason} ({at})',
     },
     documents: {
       documents: 'Документы, на которые ссылаются сплиты, участия, договоры и правила',
@@ -348,22 +340,6 @@ export const money = {
     cols: { percent: 'Процент', from: 'С', to: 'По', type: 'Вид операции', document: 'Документ' },
     allTypes: 'все',
     set: 'Условия',
-  },
-  merge: {
-    title: 'Слить в другого владельца',
-    into: 'В владельца',
-    reason: 'Причина',
-    submit: 'Слить',
-    confirmTitle: 'Слить владельцев',
-    lines: {
-      from: 'Из: {name}',
-      into: 'В: {name}',
-      pseudonyms: 'Переходят псевдонимы: {list}',
-      documents: 'Переходят документы: {n}',
-      money: 'Переходят деньги: заработано {earned}, ждёт {waiting}, к выплате {payable}',
-      irreversible: 'необратимо',
-    },
-    toast: 'Владелец слит в {name}',
   },
   operations: {
     title: 'Операции',

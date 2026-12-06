@@ -21,7 +21,7 @@ test('S24/1 A-241: the row names the owner, its tracks and the sum; the money of
   await expect(page.getByTestId('artists-count')).toContainText('1');
   await expect(page.getByTestId(`artist-pseudonym-${k.artists.A}`).getByRole('link')).toHaveAttribute('href', `/artists/${k.artists.A}`);
   const owner = page.getByTestId(`artist-owner-${k.artists.A}`);
-  await expect(owner).toHaveAttribute('data-owner', k.owners.A);
+  await expect(owner).toHaveAttribute('data-owner', k.owners.A as string);
   await expect(owner).toContainText('Owner A-241');
   await expect(cell(row, 'tracks')).toHaveText('1');
   await settled(page);

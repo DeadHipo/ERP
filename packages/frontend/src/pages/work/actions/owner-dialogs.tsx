@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '../../../api/client';
 import { useAction } from '../../../api/queries/core';
@@ -19,7 +18,7 @@ import { DocumentStep, type ReadyDocument } from './DocumentStep';
 import { CONTRACT_STEP_KINDS } from '../../../lib/document-kinds';
 
 // The owner actions of 17 §6, one component each, used by the queue, the signals, the owner card (P10), the pseudonym
-// pages (P11) and the document card (P14): create a contract, merge into another owner, assign an owner to a pseudonym.
+// pages (P11) and the document card (P14): create a contract, assign an owner to a pseudonym.
 
 const a = ru.actions;
 const f = a.fields;
@@ -168,93 +167,6 @@ export function CreateContractDialog(props: {
           owner &&
           doc &&
           run.mutate({ ownerId: owner.id, documentId: doc.id }, { onSuccess: props.onClose, onSettled: () => setConfirm(false) })
-        }
-      />
-    </>
-  );
-}
-
-/**
- * «Слить в другого владельца» (owner_unconfirmed, P10): the target owner and the reason → ConfirmDialog (from → into,
- * the pseudonyms and documents that move, the merged owner's earned / waiting / payable from one
- * `GET /owners/:id/balance`, «необратимо»; OK disabled until the balance answers) → `POST /owners/merge`. From the
- * owner card the page then opens the target. The direction rules are the backend's (`merge_direction`, ...).
- */
-export function MergeOwnerDialog(props: { ownerId: string; ownerLabel?: string; openTarget?: boolean; onClose: () => void }) {
-  const t = ru.money.merge;
-  const navigate = useNavigate();
-  const detail = useQuery(ownerQueries.detail(props.ownerId));
-  const [into, setInto] = useState<Owner | null>(null);
-  const [reason, setReason] = useState('');
-  const [confirm, setConfirm] = useState(false);
-  const balance = useQuery({ ...ownerQueries.balance(props.ownerId), enabled: confirm });
-  const run = useAction((intoId: string) => api.owners.merge({ fromId: props.ownerId, intoId, reason: reason.trim() }), {
-    invalidate: 'all',
-    success: (o) => fmt(t.toast, { name: o.name }),
-  });
-  const name = detail.data?.owner.name ?? props.ownerLabel ?? '';
-  const pseudonyms = (detail.data?.artists ?? []).map((x) => x.pseudonym).join(', ') || '—';
-  const b = balance.data?.total;
-  const lines = [
-    fmt(t.lines.from, { name }),
-    fmt(t.lines.into, { name: into?.label ?? '' }),
-    fmt(t.lines.pseudonyms, { list: pseudonyms }),
-    fmt(t.lines.documents, { n: detail.data?.documents.length ?? 0 }),
-    b
-      ? fmt(t.lines.money, { earned: formatMoney(b.earned), waiting: formatMoney(b.waiting), payable: formatMoney(b.payable) })
-      : balance.isError
-        ? fmt(a.confirm.waitingUnknown, { error: errorLine(balance.error) })
-        : null,
-    t.lines.irreversible,
-  ].filter((x): x is string => x !== null);
-  const filled = into !== null && reason.trim() !== '';
-  return (
-    <>
-      <FormDialog
-        isOpen
-        onOpenChange={(o) => (o ? null : props.onClose())}
-        title={t.title}
-        footer={
-          <ActionButton
-            name="merge-submit" op="POST /owners/merge"
-            isDisabled={!filled}
-            reason={filled ? undefined : a.hints.fillFields}
-            isPending={run.isPending}
-            onPress={() => setConfirm(true)}
-          >
-            {t.submit}
-          </ActionButton>
-        }
-      >
-        <div className="text-sm">
-          {f.owner}: <b>{name}</b> · {pseudonyms}
-        </div>
-        <EntityPicker
-          name="merge-into"
-          label={t.into}
-          kind="owners"
-          value={into?.id ?? null}
-          accept={(i) => i.id !== props.ownerId}
-          onChange={(id, label) => setInto(id ? { id, label } : null)}
-        />
-        <TextField name="merge-reason" label={t.reason} value={reason} onChange={setReason} isRequired />
-      </FormDialog>
-      <ConfirmDialog
-        isOpen={confirm}
-        onOpenChange={setConfirm}
-        title={t.confirmTitle}
-        lines={lines}
-        isLoading={!balance.data && !balance.isError}
-        isPending={run.isPending}
-        onConfirm={() =>
-          into &&
-          run.mutate(into.id, {
-            onSuccess: (o) => {
-              props.onClose();
-              if (props.openTarget) void navigate(`/owners/${encodeURIComponent(o.id)}`);
-            },
-            onSettled: () => setConfirm(false),
-          })
         }
       />
     </>

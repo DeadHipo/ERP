@@ -551,12 +551,10 @@ describe('the owner of one song (D-279)', () => {
     await expect(f.setPubV2SongOwner('no-such-song', other.id, 'tester')).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('follows a merge of owners; the songwriter page names the song\'s own owner', async () => {
+  it('the songwriter page names the song\'s own owner', async () => {
     const { f, writer, songA } = await world();
     const into = await confirmedOwner(f, 'Artist Synth Into', ['Synth Into']);
-    const stub = await f.modules.owners.createOwner({ name: 'Artist Synth Stub', kind: 'person', origin: 'test' });
-    await f.setPubV2SongOwner(songA.songId, stub.id, 'tester');
-    await f.mergeOwners(stub.id, into.owner.id, 'same person');
+    await f.setPubV2SongOwner(songA.songId, into.owner.id, 'tester');
     expect((await f.modules.links.songOwners()).map((l) => l.ownerId)).toEqual([into.owner.id]);
     const page = await f.pubV2Songwriter(writer.songwriterId);
     expect(page.songs.map((s) => [s.title, s.owner?.ownerId ?? null])).toEqual([
@@ -791,30 +789,7 @@ describe('the split of a song (D-287)', () => {
   });
 });
 
-describe('a merge of owners under v2 (D-194)', () => {
-  it('moves the songwriters of the merged owner to the survivor; the survivor\'s own term wins over the merged one', async () => {
-    const f = await newFacade(0);
-    const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
-    const into = await confirmedOwner(f, 'Writer Synth Into', ['Synth Into']);
-    const stub = await f.modules.owners.createOwner({ name: 'Writer Synth Stub', kind: 'person', origin: 'test' });
-    await f.modules.pubv2.ingest({
-      path: await workbook('merge.xlsx', {
-        'Songwriter Breakdown': [['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'], ['SONGWRITER: Writer Synth Stub', 10, 0, 10], ['  Song', 10, 0, 10]],
-      }),
-      fileName: '0to8_Q22026_Publishing_Statement.xlsx',
-      labelId: label.id,
-    });
-    const row = (await f.pubV2Links()).find((l) => l.name === 'Writer Synth Stub') as { songwriterId: string };
-    await f.linkSongwriter({ songwriterId: row.songwriterId, ownerId: stub.id }, 'tester');
-    await f.setPublishingTerm({ ownerId: stub.id, percent: '30', validFrom: '2025-01-01' }, 'tester');
-    await f.setPublishingTerm({ ownerId: into.owner.id, percent: '70', validFrom: '2025-01-01' }, 'tester');
-
-    await f.mergeOwners(stub.id, into.owner.id, 'same person');
-    expect((await f.modules.links.songwriterOwners()).map((l) => [l.songwriterId, l.ownerId])).toEqual([[row.songwriterId, into.owner.id]]);
-    const lines = (await f.ownerBalance(into.owner.id)).publishing.map((p) => [p.workTitle, String(p.amount), String(p.percent)]);
-    expect(lines).toEqual([['Song', '7', '70']]); // the author's share of 10 at the survivor's percent
-  });
-
+describe('the term of an owner under v2 (D-194)', () => {
   it('the pure choice: the survivor\'s own term first, then a merged one', () => {
     const term = (id: string, ownerId: string, percent: string) => ({
       id, ownerId, percent, validFrom: '2025-01-01', validTo: null, documentId: null, isrc: null, basis: null,

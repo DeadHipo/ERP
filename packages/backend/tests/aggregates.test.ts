@@ -267,7 +267,7 @@ describe('GET /tracks/summary (N5)', () => {
     expect(money.artists).toEqual(t1.artists);
   });
 
-  it('a merged pseudonym answers as the survivor, once; a pseudonym without a row or participation is not an artist of the track (D-166, D-233)', async () => {
+  it('a pseudonym without a row or participation is not an artist of the track (D-166, D-233)', async () => {
     const c = new Case();
     c.f = await newFacade(0);
     c.appendix = (await approvedAppendix(c.f)).id;
@@ -275,9 +275,8 @@ describe('GET /tracks/summary (N5)', () => {
     await c.second('A2', 'A');
     await c.track(I(1), UPC, ['L']); // L named at the track's creation, without a row: not stored since D-233
     await c.split(I(1), [['A2', '40']]);
-    await c.f.modules.owners.mergeArtists(c.id('A2'), c.id('A'), 'same person');
     const items = (await request(appOf(c)).get('/api/v1/tracks/summary').expect(200)).body.items as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
-    expect(items.find((i) => i.isrc === I(1)).artists).toEqual([{ id: c.id('A'), pseudonym: 'A' }]);
+    expect(items.find((i) => i.isrc === I(1)).artists).toEqual([{ id: c.id('A2'), pseudonym: 'A2' }]);
   });
 });
 

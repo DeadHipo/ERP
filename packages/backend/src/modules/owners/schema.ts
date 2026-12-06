@@ -89,16 +89,6 @@ export const contractArtists = s.table(
   (t) => [primaryKey({ columns: [t.contractId, t.artistId] })],
 );
 
-export const merges = s.table('merges', {
-  orgId: text('org_id').notNull(),
-  id: text('id').primaryKey(),
-  entity: text('entity', { enum: ['owner', 'artist'] }).notNull(),
-  fromId: text('from_id').notNull(),
-  intoId: text('into_id').notNull(),
-  reason: text('reason').notNull(),
-  at: isoTimestamp('at').notNull(),
-});
-
 /**
  * The label history of an ISRC (D-172, 0018): intervals `[validFrom, validTo)` from the first of a month (M52), no
  * overlap within the organization (`track_labels_no_overlap`). Navigation only: the calculation never reads it.

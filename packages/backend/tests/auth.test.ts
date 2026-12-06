@@ -105,7 +105,7 @@ describe('the login over HTTP (D-170)', () => {
       allLabels: true,
       memberships: [{ orgId, orgName: expect.any(String), role: 'org_admin' }],
       support: null,
-      abilities: expect.arrayContaining(['GET /auth/me', 'POST /owners/merge', 'GET /overview']),
+      abilities: expect.arrayContaining(['GET /auth/me', 'POST /documents/:id/approve', 'GET /overview']),
     });
     expect(res.body.abilities).not.toContain('GET /orgs'); // an organization administrator has no system operation
   });

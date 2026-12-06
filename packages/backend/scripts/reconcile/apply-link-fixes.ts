@@ -9,16 +9,15 @@
  *    ISRCs stays (the ERP does not carve it, the deduction is the only carve).
  * 2. `books`: an operation loaded from Main (the workbook of 0to8) that the label rule put into another book
  *    although the pseudonym has master income in the book of 0to8: moved to 0to8.
- * 3. `merges`: duplicate records of one nickname under ONE owner, named in `--merge <from>:<into>` (repeatable).
+ * (The third fix, `--merge from:into`, left with the merges, D-339: a duplicate record is moved by hand.)
  *
- *   MVP_LOAD_DIR=… npx tsx packages/backend/scripts/reconcile/apply-link-fixes.ts [--apply] [--merge from:into]…
+ *   MVP_LOAD_DIR=… npx tsx packages/backend/scripts/reconcile/apply-link-fixes.ts [--apply]
  */
 import { join } from 'node:path';
 import { normalizeName, normalizeUpc } from '../../src/shared/identifiers';
 import { bootstrap, D, flag, money, MVP, readJson, ZERO } from '../mvp/compare-common';
 
 const apply = flag('apply');
-const merges = process.argv.flatMap((a, i) => (a === '--merge' ? [String(process.argv[i + 1])] : []));
 interface Row { rowNo: number; nickname: string; amount: string; load: string; side: string; carve?: { upcs: string[]; participants: string[]; title: string } }
 const rows = readJson<Row[]>(join(MVP, 'main', 'cash_rows.json'));
 const REASON = 'D-295: the reconciliation with Main';
@@ -89,14 +88,6 @@ try {
   }
   console.log(`operations ${apply ? 'moved' : 'to move'} to the book of 0to8: ${moved}`);
 
-  // ---- 3. merges
-  for (const m of merges) {
-    const [from, into] = m.split(':') as [string, string];
-    const a = index.get(from);
-    const z = index.get(into);
-    console.log(`merge: ${a?.pseudonym} ${from.slice(0, 8)} -> ${z?.pseudonym} ${into.slice(0, 8)} (owners ${a?.ownerId?.slice(0, 8)} / ${z?.ownerId?.slice(0, 8)})`);
-    if (apply) await b.owners.mergeArtists(from, into, `${REASON}: the same nickname of Main, one owner`);
-  }
   console.log(apply ? 'APPLIED' : 'dry run, nothing written');
 } finally {
   await b.close();

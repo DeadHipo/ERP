@@ -204,8 +204,6 @@ export const owners = {
   list: (query: z.input<typeof S.ownersQuery> = {}) => call('GET', '/owners', { query, schema: list(R.ownerSchema) }),
   create: (body: z.input<typeof S.createOwnerBody>) =>
     call('POST', '/owners', { body, schema: R.ownerSchema }),
-  merge: (body: z.input<typeof S.mergeOwnersBody>) =>
-    call('POST', '/owners/merge', { body, schema: R.ownerSchema }),
   get: (ownerId: string) => call('GET', `/owners/${id(ownerId)}`, { schema: R.ownerDetailSchema }),
   /** Under a label (`label`, D-168): the book of that label alone. */
   balance: (ownerId: string, query: z.input<typeof S.balanceQuery> = {}) =>
