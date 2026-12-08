@@ -147,6 +147,22 @@ describe('POST /ads/preview, /ads/apply (D-342)', () => {
     expect(preview.rows.map((r) => [r.class, r.error?.code])).toEqual([['error', 'amount_invalid']]);
     expect(await counts(f)).toEqual(before);
   });
+
+  it('a batch above the 1 MB of the other routes is read (D-344): 6 000 rows with a comment', async () => {
+    const f = await newFacade();
+    const w = await world(f);
+    const app = createApp(f, { tmpDir: join(TMP, 'ads-api-uploads') });
+    const comment = 'выгрузка рекламы, длинный комментарий для объёма тела запроса';
+    // every row an error (amount 0): the parser must read the body; the answer is the batch refusal, not a 400 too large
+    const items = Array.from({ length: 6000 }, () => ({ isrc: I1, month: '2026-07', amount: '0', labelId: w.zero, comment }));
+    expect(JSON.stringify({ items }).length).toBeGreaterThan(1024 * 1024);
+    const before = await counts(f);
+    const prev = await writer(app).post('/api/v1/ads/preview').send({ items }).expect(200);
+    expect((prev.body as { totals: { rows: number; errors: number } }).totals).toMatchObject({ rows: 6000, errors: 6000 });
+    const apply = await writer(app).post('/api/v1/ads/apply').send({ items }).expect(422);
+    expect(apply.body.error.code).toBe('ads_invalid');
+    expect(await counts(f)).toEqual(before);
+  });
 });
 
 describe('the no-recoup rules: preview / apply (D-342)', () => {

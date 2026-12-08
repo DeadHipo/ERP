@@ -420,3 +420,4 @@ D-083 (writer merge), D-087 (equal parts), D-096 (company payee). Cross-module o
 - D-341 The unrecovered part of an expense in pieces with a bearer (`ad-bearer.ts`): bought → payer; a rule's piece → its bearer sublabel, else the sublabel of the ISRC that month (whole), else the payer; read by the sublabel report and the expense card only. In force
 - D-342 The advertising API: `GET /ads/catalog`, `POST /ads/preview|apply`, `POST /money/ads/query` by grain, the rules `GET /ads/recoup-terms`, `POST …/preview|apply`, `PATCH …/:id`; `POST /ads` and `GET /ads/summary` removed. In force
 - D-343 The pasted list of expenses: dates `YYYY-MM` / `YYYY-MM-DD` / `DD.MM.YYYY`, amounts with `$`, spaces and the last mark decimal (≤ 12 decimals); a wrong line is not sent, a `same_as` repeat starts unchecked. In force
+- D-344 `POST /ads/preview` and `/ads/apply` read bodies up to 20 MB (`LARGE_BODY_PATHS`), so a batch of up to 20 000 expenses passes as its schema allows. In force

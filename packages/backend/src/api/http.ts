@@ -62,9 +62,9 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
 
 /**
  * The JSON body parser of the API: 1 MB, except the paths that carry a whole accepted preview (D-195: the release
- * changes of an export, about 8 000 rows): 20 MB.
+ * changes of an export, about 8 000 rows) or a batch of expenses (D-344: up to 20 000 rows, about 230 bytes each): 20 MB.
  */
-const LARGE_BODY_PATHS = new Set(['/api/v1/releases/preview/apply']);
+const LARGE_BODY_PATHS = new Set(['/api/v1/releases/preview/apply', '/api/v1/ads/preview', '/api/v1/ads/apply']);
 export function jsonBody() {
   const small = express.json({ limit: '1mb' });
   const large = express.json({ limit: '20mb' });
