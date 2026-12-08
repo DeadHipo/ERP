@@ -79,6 +79,12 @@ export const errors: Record<string, string> = {
   valid_from_required: 'Укажите месяц начала',
   possible_duplicate: 'Похожая запись уже есть: выберите «тот же» или «новый»',
   empty_period: 'Период пуст после округления дат до начала месяца',
+  // the advertising (D-340…D-342)
+  ads_invalid: 'Расходы не записаны: в строках есть ошибки, проверьте их ещё раз',
+  recoup_terms_changed: 'Правила no-recoup изменились после проверки: нажмите «Проверить» ещё раз',
+  recoup_term_overlap: 'Правило пересекается с действующим правилом этого псевдонима на ISRC',
+  terms_invalid: 'Правила не сохранены: в строках есть ошибки',
+  isrc_required: 'Укажите ISRC',
   validation_error: 'Данные не прошли проверку',
   contract_mismatch: 'Ответ сервера не совпал с контрактом',
   not_found: 'Не найдено',

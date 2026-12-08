@@ -113,8 +113,13 @@ test('S24/2 A (actor): an expense of 10 on its ISRC is charged to the pseudonym 
   const charge = page.getByTestId(`ad-position-${adId}-artist`);
   await expect(charge.locator('[data-col="amount"]').getByTestId('money')).toHaveAttribute('title', '10');
   await expect(charge.getByRole('link').first()).toHaveAttribute('href', `/ads/${adId}`);
+  // D-342: the tab «Реклама» — the track with advertising, the money of the pseudonym and its total = adsCharged of the balance
   await page.getByTestId('tab-ads').click();
-  await expect(page.getByTestId(`entity-ad-${adId}`)).toBeVisible();
+  await expect(page.getByTestId(`artist-ads-track-${isrc(24, 2, 1)}`)).toBeVisible();
+  const money = page.getByTestId(`artist-ads-money-${isrc(24, 2, 1)}`);
+  await expect(money.locator('[data-col="charged"]').getByTestId('money')).toHaveAttribute('title', /^10(\.0+)?$/);
+  await expect(page.getByTestId('artist-ads-total').getByTestId('money')).toHaveAttribute('title', /^10(\.0+)?$/);
+  await expect(page.getByTestId('artist-ads-balance').getByTestId('money')).toHaveAttribute('title', '10');
   // the owner: earned 50 − paid 70 − advertising 10 = −30 (shown 0)
   await openAs(page, `/owners/${k.owners.A}?tab=balance`);
   await settled(page);

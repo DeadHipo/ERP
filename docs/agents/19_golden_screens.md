@@ -390,7 +390,7 @@ parts (above).
 is paid by one label on an ISRC whose income sits in the other account's book (the seed stays stable). The screen parts
 are acted in `32-ads` on S31/3 (book 0to8): both records are written with the payer 0to8 (`field-ad-label`,
 `field-ad-batch-label`, the confirmation line «Плательщик: 0to8»); under «Все» `action-create-ad` and
-`action-create-ads-batch` are closed and `POST /ads` without `labelId` is 400 `label_required`; the 15 moved to the
+`action-create-ads-batch` are closed and `POST /ads/apply` without `labelId` is 422 `ads_invalid` (the row error `label_required`, D-342); the 15 moved to the
 payer Echo8 shows `ad-label` Echo8 and `ad-income-book` 0to8 and is the one `signal-row-adOutsideBook-<adId>`
 (`data-col="payer"` Echo8, `data-col="book"` 0to8), whose `action-set-payer` (`EditAdByIdDialog`) sets it back; the
 balance numbers of S31/3 are those under «Все» (the sum of the books). `adsWithoutLabel` and `adOutsideBook` are 0 in
@@ -405,7 +405,7 @@ balance numbers of S31/3 are those under «Все» (the sum of the books). `ads
 doc A/B/C`): created under 0to8 (`field-document-label` defaults to the switch, the `document-label` cell 0to8), set to
 «любой» and then Echo8 on P14 (`document-label` of the header); under 0to8 the list shows B (0to8) and C (no label,
 «любой»), under Echo8 A and C, under «Все» all three. `32-ads` asserts the audit column (`ad-audit` `[data-col="label"]`:
-`POST /ads` 0to8, `PATCH /ads/:id` Echo8).
+`POST /ads/apply` 0to8, `PATCH /ads/:id` Echo8; D-342).
 
 **S42 (G55, D-169): not seeded, covered by G55** (`tests/golden.test.ts`): a statement under Echo8 with a contract of
 0to8 only needs a second B17 file, and the e2e specs have no reusable synthetic B17 workbook (the seed builds its one
@@ -545,6 +545,9 @@ The cut stays in the e2e organization (its signal `cutsUnsettled` counts the see
 ISRC has one error row and closes «Сохранить»; saved without a document. The report of the API: one row 2026-03 waiting
 (`no_document`), the label share 50, the part 12.5; P37 «Отчёт» shows the same total; the csv `sublabel_*.csv`; an `appendix`
 attached on P36 «Треки»; the history cancels the term and the report is empty. The money never reads the terms.
+D-340…D-342: an expense of 10 on the track in 2026-03 (payer 0to8) and a no-recoup rule of 50 % for A on that month leave
+5 unrecovered; its piece (`ad-piece-*` `data-cause=term`) is borne by the sublabel whose term covers the ISRC (the rule names
+no bearer), shown on the card and in the report (`report-ad-<adId>`, `adsTotal` 5).
 
 **S54 (P19 B17 replacement, `44-b17-replace`)** the e2e seed has one statement and no xlsx writer reusable by the specs:
 the replacement itself (superseded + `replacedBy`, the lines kept, the quarters moved, `periods_differ`,
@@ -630,7 +633,7 @@ branches). Within a file the tests run in order (`serial` where they share state
 | 29 | `29-labels.spec.ts` | S37 (and P17) | acts |
 | 30 | `30-sources.spec.ts` | S34 | acts |
 | 31 | `31-questions.spec.ts` | the 14 open items | reads |
-| 32 | `32-ads.spec.ts` | S31/3 advertising (P22, P6 tab, P10 `balance-adsCharged`); D-169: payer 0to8, «Все» closed, `label_required`, payer Echo8 → `adOutsideBook` row → set back from P21; the audit «Лейбл» column | acts |
+| 32 | `32-ads.spec.ts` | S31/3 advertising (P22, P6 tab, P10 `balance-adsCharged`); D-169: payer 0to8, «Все» closed, `label_required`, payer Echo8 → `adOutsideBook` row → set back from P21; the audit «Лейбл» column; D-342: the expense and the pasted list through the preview (`action-ad-preview`), a no-recoup rule of 0 % on 2026-01 by API instead of the old percent of the record, the tabs «Расходы» and «Треки» | acts (charged 5, payable 55 at the end, as before) |
 | 33 | `33-artist.spec.ts` | S24/1 and S23 on P12 (reads), S24/2 **after** (an expense of 10 on its ISRC by API) | acts |
 | 34 | `34-artists.spec.ts` | S24/1 and S23 on P11 (the list, the search, the links to P12 and P10, the money of the visible rows, «Посчитать все») | reads |
 | 35 | `35-label-switch.spec.ts` | S38 (D-168, D-169): the two P1 rows with their books, `filesWithoutLabel` empty, the label switch, the books on P10, the view under a label, the payout under 0to8, the operation without a label on P21 (set to 0to8), P9 / P11 / P5 under Echo8, the link with `?label=`; D-169 P9 payouts view S18 W2 under 0to8, not under Echo8 | acts |
@@ -649,6 +652,7 @@ branches). Within a file the tests run in order (`serial` where they share state
 | 53 | `53-pubv2-preview.spec.ts` | S61 (P32, D-312: «Проверить» a synthetic B17 summary of 2031-Q4 = the totals and a new songwriter without an owner, nothing written; «Загрузить»; the same file again = `pubv2-preview-duplicate`, the load closed) | acts (A: the file is removed at the end; its songwriter `Preview Writer 53` and two songs stay, without money) |
 | 54 | `54-song-source.spec.ts` | S62 (P32, D-313 / D-314 / D-317: the songwriter W1 of S18 marked a registrar on «Связи» = its song T-A-181 is the label's (`song-source-<id>` `data-kind=label`), W1 earns 0; the filter by the source; in the panel of the song «Трек» + the ISRC of S11 found in the catalog = `data-kind=track`, the whole song to the pseudonym of that split; restored: «Лейбл» in the panel, the mark removed) |
 | 55 | `55-buyouts.spec.ts` | S63 (P38 / P39, D-321 / D-322: an owner of its own `Owner S63 e2e`, the pseudonym `S63 Seller e2e` with 40 % on `QZTST2600063` and a `buyout` document «S63 buyout», all made by the spec through the API; a deal created on «Выкупы» = `waiting_document`, an item of 10 points from 2026-04-20 (`buyout-item-*` `data-state`, the split 40 %, 20.04.2026), the document attached = `active`; on P6 «Правила» the effective 30 %, «по сплиту 40 % · выкуплено с 20.04.2026» linking to the deal, `track-bought`, the change form pre-fills 40; the cancel needs a reason, the deal stays `cancelled`, the mark and the badge are gone) | acts (A: its own owner, pseudonym, track, split and a cancelled deal stay; nothing seeded changes) |
+| 56 | `56-ads-recoup.spec.ts` | S64 (P22 / P6 / P12, D-340…D-342: an owner of its own `Owner S64 e2e`, the pseudonyms `S64 Alpha e2e` (A) and `S64 Beta e2e` (B), the tracks `QZTST2600064` (A 25 / B 25) and `QZTST2600065` (A 40 / B 20), made by the spec through the API; an expense of 200 on track 1 in 2026-03 written by hand after its preview; the percent of A in the P6 table (`action-recoup-cell`) → a rule of 0 % (preview `new`, the change 100 → 0) → «0 %» in `track-ads-table`; «Треки»: spend 200, charged 100, unrecovered 100, the row opened by artist; the card: A at 0 % «no-recoup 0 %», B charged, one `term` piece borne by the payer 0to8; two expenses of 100 (2026-05, 2026-06): 50 % from 2026-05 = `replaces` in one save, the old rule closed 2026-03 — 2026-04; the close after 2026-05 through the preview (`closes`, 2026-06 back to 100 %); on P12 of B the total = `adsCharged` of the balance (200), «Добавить правила» on both tracks (2 `new`) → 0) | acts (its own owner, pseudonyms, tracks, expenses and rules stay; nothing seeded changes) |
 | – | `smoke.spec.ts` | the shell (the sidebar = `navFor` of `me.abilities`: an `org_admin` sees every section and «Организация»), the user menu (`e2e-operator`, organization A), the operator field with the login off (mocked `/auth/me`), every route renders (also `/users`) | reads |
 | – | `states.spec.ts` | SS1–SS7 on `/dev/states` with mocks (`/auth/me` mocked as the login off, D-170) | no seed |
 

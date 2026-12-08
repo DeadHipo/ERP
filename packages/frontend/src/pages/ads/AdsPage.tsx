@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useLabel, useWriteLabel } from '../../lib/label';
 import type { ColDef } from 'ag-grid-community';
@@ -8,17 +8,21 @@ import type { adsQuery } from '@erp/shared/api-schemas';
 import type { AdsMoneyRows, AdView } from '@erp/shared/api-responses';
 import { adQueries } from '../../api/queries/ads';
 import { ActionButton, OperatorNotice } from '../../components/ActionButton';
+import { CardTabs } from '../../components/EntityCard';
 import { EntityLink } from '../../components/EntityLink';
 import { Money } from '../../components/Money';
 import { PageHeader } from '../../components/PageHeader';
-import { QueryView } from '../../components/PageState';
+import { QueryView, StaleBadge } from '../../components/PageState';
 import { TextField } from '../../components/fields/TextField';
 import { DataGrid } from '../../components/grid/DataGrid';
-import { compareDecimal, formatMoney } from '../../lib/money';
+import { compareDecimal } from '../../lib/money';
+import { useAllowed } from '../../lib/abilities';
 import { fmt, ru } from '../../i18n/ru';
 import { Section, SimpleTable, Td } from '../owners/components/Fact';
 import { useOwnLabels } from '../../components/LabelSwitch';
 import { BatchAdDialog, CreateAdDialog, DeactivateAdDialog, EditAdDialog } from './AdDialogs';
+import { AdsTracksTab } from './AdsTracksTab';
+import { RecoupTermsTab } from './RecoupTermsTab';
 
 const t = ru.ads;
 const KEYS = ['isrc', 'from', 'to'] as const;
@@ -28,7 +32,7 @@ type Key = (typeof KEYS)[number];
 type Filter = z.input<typeof adsQuery>;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** The filters of P22 from the URL (`isrc`, `from`, `to`), sent as they are; the summary takes the months. */
+/** The filters of P22 from the URL (`isrc`, `from`, `to`): the period applies to every tab, the ISRC to «Расходы». */
 function useAdsFilter(): [Filter, (f: Record<Key, string>) => void] {
   const [params, setParams] = useSearchParams();
   const month = (v: string | null) => (v && MONTH.test(v) ? v : undefined);
@@ -49,16 +53,26 @@ function useAdsFilter(): [Filter, (f: Record<Key, string>) => void] {
   return [filter, apply];
 }
 
-/** P22 Реклама `/ads`: what advertising was spent, on which ISRC, who returns it, and what sublabels and we bear? */
+/** The period of a money read: `from` / `to` of the filter, absent when not set. */
+export const periodOf = (f: { from?: string | undefined; to?: string | undefined }) => ({
+  ...(f.from ? { from: f.from } : {}),
+  ...(f.to ? { to: f.to } : {}),
+});
+
+/**
+ * P22 Реклама `/ads?tab=tracks|expenses|terms|bearers` (D-342): what advertising was spent, on which tracks, what the
+ * artists recover, which no-recoup rules act and who bears the unrecovered part in the reports. The header totals and
+ * the tab «Носители» are one `POST /money/ads/query` (no ISRC list, grain `bearer`, the period and the payer label of the
+ * switch); «Треки» asks its own page.
+ */
 export function AdsPage() {
   const [filter, apply] = useAdsFilter();
   const [creating, setCreating] = useState<'one' | 'batch' | null>(null);
   const { labelId } = useLabel(); // the label view (D-169): the records the label pays
   const write = useWriteLabel(); // a record is written under a label: closed under «Все»
-  const label = labelId ? { label: labelId } : {};
-  // D-342: the summary by month is the money as rows (grain month) under the payer of the switch; R5 rewrites the page
-  const summary = useQuery(adQueries.money({ grain: 'month', ...(filter.isrc ? { isrcs: [filter.isrc] } : {}), ...(filter.from ? { from: filter.from } : {}), ...(filter.to ? { to: filter.to } : {}) }, labelId ?? ''));
-  const list = useQuery(adQueries.list({ ...filter, ...label, limit: LIST_LIMIT }));
+  const period = periodOf(filter);
+  const totals = useQuery(adQueries.money({ grain: 'bearer', ...period }, labelId));
+  const termsAllowed = useAllowed('GET /ads/recoup-terms');
   return (
     <div data-testid="ads-page" className="flex flex-col gap-4">
       <PageHeader
@@ -70,7 +84,8 @@ export function AdsPage() {
               {t.create.open}
             </ActionButton>
             <ActionButton
-              name="create-ads-batch" op="POST /ads/apply"
+              name="create-ads-batch"
+              op="POST /ads/apply"
               variant="secondary"
               isDisabled={write.closed}
               reason={write.closed ? write.reason : undefined}
@@ -82,66 +97,92 @@ export function AdsPage() {
         }
       />
       <Filters key={JSON.stringify(filter)} filter={filter} onApply={apply} />
-      <Section title={t.summary.title} testId="ads-summary">
-        <QueryView query={summary} money isEmpty={(d) => d.rows.length === 0} emptyMessage={t.summary.empty}>
-          {(d) => <SummaryTable data={d} />}
-        </QueryView>
-      </Section>
-      <Section title={t.list.title} testId="ads-list">
-        <QueryView query={list} money isEmpty={(d) => d.count === 0} emptyMessage={t.list.empty}>
-          {(d) => (
-            <>
-              <div className="text-sm text-muted" data-testid="ads-count">
-                {fmt(t.list.total, { n: d.count })}
-                {d.items.length < d.count ? ` · ${fmt(t.list.shown, { shown: d.items.length, n: d.count })}` : null}
-              </div>
-              <AdsGrid rows={d.items} />
-            </>
-          )}
-        </QueryView>
-      </Section>
+      <QueryView query={totals} money>
+        {(d) => <HeaderTotals data={d} stale={totals.isFetching} period={filter} />}
+      </QueryView>
+      <CardTabs
+        defaultTab="tracks"
+        tabs={[
+          { id: 'tracks', label: t.tabs.tracks, content: <AdsTracksTab period={period} labelId={labelId} /> },
+          { id: 'expenses', label: t.tabs.expenses, content: <ExpensesTab filter={filter} labelId={labelId} /> },
+          ...(termsAllowed ? [{ id: 'terms', label: t.tabs.terms, content: <RecoupTermsTab /> }] : []),
+          {
+            id: 'bearers',
+            label: t.tabs.bearers,
+            content: (
+              <QueryView query={totals} money isEmpty={(d) => d.rows.length === 0} emptyMessage={t.bearers.empty}>
+                {(d) => <BearersTable data={d} />}
+              </QueryView>
+            ),
+          },
+        ]}
+      />
       {creating === 'one' ? <CreateAdDialog onClose={() => setCreating(null)} /> : null}
       {creating === 'batch' ? <BatchAdDialog onClose={() => setCreating(null)} /> : null}
     </div>
   );
 }
 
-function SummaryTable(props: { data: AdsMoneyRows }) {
-  const s = t.summary;
-  const total = props.data.totals;
+/** The four sums of the header: the `totals` of the answer, nothing added here (R1). */
+function HeaderTotals(props: { data: AdsMoneyRows; stale: boolean; period: Filter }) {
+  const x = props.data.totals;
+  const range = props.period.from || props.period.to ? `${props.period.from ?? '…'} — ${props.period.to ?? '…'}` : t.totals.allTime;
+  const cell = (col: 'spend' | 'charged' | 'unrecovered' | 'noOwnerCharged', label: string, hint?: string) => (
+    <div className="flex flex-col" data-col={col} title={hint}>
+      <span className="text-xs text-muted">{label}</span>
+      <span className="text-lg font-semibold">
+        <Money value={x[col]} />
+      </span>
+    </div>
+  );
   return (
-    <SimpleTable head={[s.month, s.amount, s.recovered, s.ours]} testId="ads-summary-table">
-      {props.data.rows.map((r) => (
-        <tr key={r.month} data-testid={`ads-summary-${r.month ?? ''}`}>
-          <Td>
-            <Link className="text-accent hover:underline" to={`/ads?from=${r.month ?? ''}&to=${r.month ?? ''}`}>
-              {r.month}
-            </Link>
+    <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border p-4" data-testid="ads-totals">
+      {cell('spend', t.totals.spend)}
+      {cell('charged', t.totals.charged)}
+      {cell('unrecovered', t.totals.unrecovered)}
+      {cell('noOwnerCharged', t.totals.noOwnerCharged, t.totals.noOwnerHint)}
+      <span className="text-xs text-muted" data-testid="ads-totals-period">
+        {fmt(t.totals.period, { range })}
+      </span>
+      <StaleBadge show={props.stale} />
+    </div>
+  );
+}
+
+/** «Носители» (grain `bearer`): the unrecovered part by who bears it in the reports, and by cause. */
+function BearersTable(props: { data: AdsMoneyRows }) {
+  const c = t.bearers.cols;
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-xs text-muted">{t.bearers.hint}</span>
+      <SimpleTable head={[c.bearer, c.kind, c.unrecovered, c.term, c.bought, c.no_split, c.no_artist]} testId="ads-bearers">
+        {props.data.rows.map((r) => (
+          <tr key={`${r.bearer?.kind ?? ''}-${r.bearer?.id ?? ''}`} data-testid={`ads-bearer-${r.bearer?.kind ?? ''}-${r.bearer?.id ?? ''}`}>
+            <Td col="bearer">{r.bearer?.name ?? r.bearer?.id}</Td>
+            <Td col="kind">{r.bearer ? t.bearers.kinds[r.bearer.kind] : ''}</Td>
+            <Td col="unrecovered">
+              <Money value={r.unrecovered} />
+            </Td>
+            {(['term', 'bought', 'no_split', 'no_artist'] as const).map((k) => (
+              <Td key={k} col={k}>
+                <Money value={r.byCause?.[k]} />
+              </Td>
+            ))}
+          </tr>
+        ))}
+        <tr data-testid="ads-bearers-total" className="font-medium">
+          <Td>{t.bearers.total}</Td>
+          <Td />
+          <Td col="unrecovered">
+            <Money value={props.data.totals.unrecovered} />
           </Td>
-          <Td col="amount">
-            <Money value={r.spend ?? '0'} />
-          </Td>
-          <Td col="recovered">
-            <Money value={r.charged ?? '0'} />
-          </Td>
-          <Td col="ours">
-            <Money value={r.unrecovered} />
-          </Td>
+          <Td />
+          <Td />
+          <Td />
+          <Td />
         </tr>
-      ))}
-      <tr data-testid="ads-summary-total" className="border-t border-border font-medium">
-        <Td>{s.total}</Td>
-        <Td col="amount">
-          <Money value={total.spend} />
-        </Td>
-        <Td col="recovered">
-          <Money value={total.charged} />
-        </Td>
-        <Td col="ours">
-          <Money value={total.unrecovered} />
-        </Td>
-      </tr>
-    </SimpleTable>
+      </SimpleTable>
+    </div>
   );
 }
 
@@ -152,22 +193,16 @@ function Filters(props: { filter: Filter; onApply: (f: Record<Key, string>) => v
   const [to, setTo] = useState(props.filter.to ?? '');
   return (
     <div className="flex flex-wrap items-end gap-2" data-testid="ads-filters">
-      <div className="w-48">
-        <TextField name="filter-isrc" label={f.isrc} value={isrc} onChange={setIsrc} />
-      </div>
       <div className="w-40">
         <TextField name="filter-from" label={f.from} value={from} onChange={setFrom} placeholder="2026-01" />
       </div>
       <div className="w-40">
         <TextField name="filter-to" label={f.to} value={to} onChange={setTo} placeholder="2026-12" />
       </div>
-      <ActionButton
-        name="ads-apply"
-        write={false}
-        onPress={() =>
-          props.onApply({ isrc: isrc.trim().toUpperCase(), from: from.trim(), to: to.trim() })
-        }
-      >
+      <div className="w-48">
+        <TextField name="filter-isrc" label={f.isrc} value={isrc} onChange={setIsrc} />
+      </div>
+      <ActionButton name="ads-apply" write={false} onPress={() => props.onApply({ isrc: isrc.trim().toUpperCase(), from: from.trim(), to: to.trim() })}>
         {f.apply}
       </ActionButton>
       <ActionButton
@@ -187,6 +222,26 @@ function Filters(props: { filter: Filter; onApply: (f: Record<Key, string>) => v
   );
 }
 
+/** «Расходы»: the records (`GET /ads`, the payer label of the switch, the ISRC and period of the filter). */
+function ExpensesTab(props: { filter: Filter; labelId: string }) {
+  const list = useQuery(adQueries.list({ ...props.filter, ...(props.labelId ? { label: props.labelId } : {}), limit: LIST_LIMIT }));
+  return (
+    <Section title={t.tabs.expenses} testId="ads-list">
+      <QueryView query={list} money isEmpty={(d) => d.count === 0} emptyMessage={t.list.empty}>
+        {(d) => (
+          <>
+            <div className="text-sm text-muted" data-testid="ads-count">
+              {fmt(t.list.total, { n: d.count })}
+              {d.items.length < d.count ? ` · ${fmt(t.list.shown, { shown: d.items.length, n: d.count })}` : null}
+            </div>
+            <AdsGrid rows={d.items} />
+          </>
+        )}
+      </QueryView>
+    </Section>
+  );
+}
+
 type Dialog = { kind: 'edit' | 'deactivate'; ad: AdView };
 type P = { data?: AdView };
 
@@ -200,26 +255,12 @@ function AdsGrid(props: { rows: AdView[] }) {
   return (
     <>
       <OperatorNotice />
-      <DataGrid
-        rowData={props.rows}
-        columnDefs={columns}
-        getRowId={(a) => a.id}
-        rowTestId={(a) => `ad-${a.id}`}
-        autoHeight
-        pageSize={100}
-        gridStateKey="grid"
-      />
+      <DataGrid rowData={props.rows} columnDefs={columns} getRowId={(a) => a.id} rowTestId={(a) => `ad-${a.id}`} autoHeight pageSize={100} gridStateKey="grid" />
       {dialog?.kind === 'edit' ? <EditAdDialog ad={dialog.ad} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === 'deactivate' ? <DeactivateAdDialog ad={dialog.ad} onClose={() => setDialog(null)} /> : null}
     </>
   );
 }
-
-const borneText = (ad: AdView) => {
-  const a = ad.allocation;
-  if (!a) return '';
-  return fmt(t.borne.ours, { amount: formatMoney(a.borneBy.amount) });
-};
 
 /** The payer (D-169) and, when the income of the ISRC sits in another book that month, that book. */
 const payerText = (ad: AdView, nameOf: (id: string | null) => string) => {
@@ -228,10 +269,9 @@ const payerText = (ad: AdView, nameOf: (id: string | null) => string) => {
   return book && ad.allocation?.incomeBookLabelId !== ad.labelId ? `${payer} (${fmt(t.bookOf, { book })})` : payer;
 };
 
-function adColumns(
-  open: (d: Dialog) => void,
-  nameOf: (id: string | null) => string,
-): ColDef<AdView>[] {
+const statusText = (ad: AdView) => (ad.active ? (ad.allocation ? t.status[ad.allocation.status] : '') : t.inactive);
+
+function adColumns(open: (d: Dialog) => void, nameOf: (id: string | null) => string): ColDef<AdView>[] {
   const c = t.cols;
   return [
     {
@@ -247,7 +287,7 @@ function adColumns(
       headerName: c.isrc,
       minWidth: 140,
       valueGetter: (p) => p.data?.isrc,
-      cellRenderer: (p: P) => (p.data?.isrc ? <EntityLink kind="isrc" id={p.data.isrc} label={p.data.isrc} /> : '—'),
+      cellRenderer: (p: P) => (p.data ? <EntityLink kind="isrc" id={p.data.isrc} label={p.data.isrc} /> : null),
     },
     {
       colId: 'amount',
@@ -262,12 +302,11 @@ function adColumns(
       colId: 'status',
       headerName: c.status,
       minWidth: 120,
-      valueGetter: (p) =>
-        p.data ? (p.data.active ? (p.data.allocation ? t.status[p.data.allocation.status] : '') : t.inactive) : '',
+      valueGetter: (p) => (p.data ? statusText(p.data) : ''),
       cellRenderer: (p: P) =>
         p.data ? (
           <span data-col="status" data-value={p.data.allocation?.status ?? 'inactive'} className={p.data.active ? '' : 'text-danger'}>
-            {p.data.active ? (p.data.allocation ? t.status[p.data.allocation.status] : '') : t.inactive}
+            {statusText(p.data)}
           </span>
         ) : null,
     },
@@ -276,12 +315,7 @@ function adColumns(
       headerName: c.label,
       minWidth: 140,
       valueGetter: (p) => (p.data ? payerText(p.data, nameOf) : ''),
-      cellRenderer: (p: P) =>
-        p.data ? (
-          <span data-col="payer" data-label-id={p.data.labelId ?? ''} className={p.data.labelId ? '' : 'text-danger'}>
-            {payerText(p.data, nameOf)}
-          </span>
-        ) : null,
+      cellRenderer: (p: P) => (p.data ? <span data-col="payer" data-label-id={p.data.labelId}>{payerText(p.data, nameOf)}</span> : null),
     },
     {
       colId: 'artists',
@@ -303,13 +337,13 @@ function adColumns(
       ),
     },
     {
-      colId: 'borne',
-      headerName: c.borne,
-      minWidth: 160,
-      wrapText: true,
-      autoHeight: true,
-      valueGetter: (p) => (p.data ? borneText(p.data) : ''),
-      cellRenderer: (p: P) => (p.data ? <span data-col="borne" className="text-xs">{borneText(p.data)}</span> : null),
+      colId: 'unrecovered',
+      headerName: c.unrecovered,
+      minWidth: 120,
+      filter: false,
+      comparator: compareDecimal,
+      valueGetter: (p) => p.data?.allocation?.unrecovered ?? '',
+      cellRenderer: (p: P) => (p.data?.allocation ? <span data-col="unrecovered"><Money value={p.data.allocation.unrecovered} /></span> : null),
     },
     {
       colId: 'actions',

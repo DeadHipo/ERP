@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { AdView } from '@erp/shared/api-responses';
+import type { z } from 'zod';
+import type { adExpenseInput } from '@erp/shared/api-schemas';
+import type { AdsPreview, AdView } from '@erp/shared/api-responses';
 import * as api from '../../api/client';
 import { adQueries } from '../../api/queries/ads';
 import { useAction } from '../../api/queries/core';
@@ -14,6 +16,8 @@ import { formatMoney } from '../../lib/money';
 import { LabelField, useLabelChoice } from '../../components/fields/LabelField';
 import { fmt, ru } from '../../i18n/ru';
 import { SimpleTable, Td } from '../owners/components/Fact';
+import { EntityLink } from '../../components/EntityLink';
+import { Money } from '../../components/Money';
 import { parseBatch } from './parse-batch';
 
 const t = ru.ads;
@@ -23,167 +27,247 @@ const ISRC = /^[A-Za-z]{2}[A-Za-z0-9]{3}\d{7}$/;
 
 const expenseLine = (ad: AdView) => fmt(t.edit.lines.expense, { month: ad.month, isrc: ad.isrc, amount: formatMoney(ad.amount) });
 
+type AdItem = z.input<typeof adExpenseInput>;
+
 /**
- * «Добавить расход» (D-340: a fact): ISRC, month, amount, payer, comment → ConfirmDialog → `POST /ads`. `isrc` presets
- * the dialog when it opens from a track.
+ * The preview → apply of expenses (D-342): «Проверить» (`POST /ads/preview`, nothing written) says per row what it
+ * charges to the artists and leaves unrecovered, and its hints; «Записать» (`POST /ads/apply`) writes the same items,
+ * all or nothing. Changed items need a new preview.
+ */
+function useAdsApply(items: readonly AdItem[], opts: { ready: boolean; onDone: () => void; success: (n: number) => string }) {
+  const key = JSON.stringify(items);
+  const [preview, setPreview] = useState<{ key: string; result: AdsPreview } | null>(null);
+  const check = useAction(() => api.ads.preview({ items: [...items] }), { invalidate: 'reference' });
+  const save = useAction(() => api.ads.apply({ items: [...items] }), {
+    invalidate: 'all',
+    success: (r) => opts.success(r.created.length),
+    // the world changed since the preview (a row is refused now): the toast says so and the preview is dropped
+    handled: (e) => {
+      if (e.code === 'ads_invalid') setPreview(null);
+      return false;
+    },
+  });
+  const current = preview?.key === key ? preview.result : null;
+  const saveReason = !current ? t.create.previewNeeded : current.totals.errors > 0 ? t.create.previewErrors : undefined;
+  return {
+    current,
+    previewButton: (
+      <ActionButton
+        name="ad-preview"
+        op="POST /ads/preview"
+        variant="secondary"
+        isPending={check.isPending}
+        isDisabled={!opts.ready}
+        reason={ru.actions.hints.fillFields}
+        onPress={() => check.mutate(undefined, { onSuccess: (r) => setPreview({ key, result: r }) })}
+      >
+        {t.create.preview}
+      </ActionButton>
+    ),
+    saveButton: (name: string) => (
+      <ActionButton
+        name={name}
+        op="POST /ads/apply"
+        isPending={save.isPending}
+        isDisabled={saveReason !== undefined}
+        reason={saveReason}
+        onPress={() => save.mutate(undefined, { onSuccess: opts.onDone })}
+      >
+        {t.create.submit}
+      </ActionButton>
+    ),
+  };
+}
+
+/** The hints of a preview row (never refusals). */
+function Warnings(props: { warnings: AdsPreview['rows'][number]['warnings'] }) {
+  const w = t.preview.warnings;
+  return (
+    <span className="flex flex-col text-xs text-warning">
+      {props.warnings.map((x) => (
+        <span key={x.code} data-testid={`ad-warning-${x.code}`}>
+          {x.code === 'outside_book' ? fmt(w.outside_book, { book: x.bookLabelName ?? '' }) : w[x.code]}
+          {x.code === 'same_as' && x.adId ? (
+            <>
+              {' '}
+              <EntityLink kind="ad" id={x.adId} label="→" />
+            </>
+          ) : null}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * «Добавить расход» (D-340: a fact): ISRC, month, amount, payer, comment → «Проверить» (who is charged what) →
+ * «Записать». `isrc` presets the dialog when it opens from a track.
  */
 export function CreateAdDialog(props: { onClose: () => void; isrc?: string }) {
   const [isrc, setIsrc] = useState(props.isrc ?? '');
   const [month, setMonth] = useState('');
   const [amount, setAmount] = useState('');
   const [comment, setComment] = useState('');
-  const [confirm, setConfirm] = useState(false);
   // the payer (D-169): every record names the own label whose book it charges; the switch of the header is the default
-  const { labelId, setLabelId, labelName } = useLabelChoice();
+  const { labelId, setLabelId } = useLabelChoice();
   const typedIsrc = isrc.trim();
-  const run = useAction(
-    () =>
-      api.ads.apply({
-        items: [
-          {
-            isrc: typedIsrc,
-            month: month.trim(),
-            amount: amount.trim(),
-            ...(comment.trim() ? { comment: comment.trim() } : {}),
-            labelId,
-          },
-        ],
-      }),
+  const items: AdItem[] = [
     {
-      invalidate: 'all',
-      success: (r) => fmt(t.create.toast, { amount: formatMoney(r.created[0]?.amount ?? amount.trim()) }),
+      isrc: typedIsrc,
+      month: month.trim(),
+      amount: amount.trim(),
+      ...(comment.trim() ? { comment: comment.trim() } : {}),
+      labelId,
     },
-  );
+  ];
   const filled = ISRC.test(typedIsrc) && labelId !== '' && MONTH.test(month.trim()) && AMOUNT.test(amount.trim()) && /[1-9]/.test(amount);
+  const flow = useAdsApply(items, {
+    ready: filled,
+    onDone: props.onClose,
+    success: () => fmt(t.create.toast, { amount: AMOUNT.test(amount.trim()) ? formatMoney(amount.trim()) : amount }),
+  });
+  const row = flow.current?.rows[0];
+  const p = t.preview;
   return (
-    <>
-      <FormDialog
-        isOpen
-        onOpenChange={(o) => (o ? null : props.onClose())}
-        title={t.create.title}
-        subtitle={t.create.subtitle}
-        footer={
-          <ActionButton
-            name="ad-create-submit" op="POST /ads/apply"
-            isDisabled={!filled}
-            reason={filled ? undefined : ru.actions.hints.fillFields}
-            isPending={run.isPending}
-            onPress={() => setConfirm(true)}
-          >
-            {t.create.submit}
-          </ActionButton>
-        }
-      >
-        <TextField name="ad-isrc" label={t.create.isrc} value={isrc} onChange={setIsrc} isRequired />
-        <TextField name="ad-month" label={t.create.month} value={month} onChange={setMonth} isRequired placeholder="2026-10" />
-        <TextField name="ad-amount" label={t.create.amount} value={amount} onChange={setAmount} isRequired placeholder="40.00" />
-        <LabelField name="ad-label" label={t.create.label} value={labelId} onChange={setLabelId} isRequired />
-        <span className="text-xs text-muted">{t.create.labelHint}</span>
-        <TextField name="ad-comment" label={t.create.comment} value={comment} onChange={setComment} />
-      </FormDialog>
-      <ConfirmDialog
-        isOpen={confirm}
-        onOpenChange={setConfirm}
-        title={t.create.confirmTitle}
-        lines={[
-          fmt(t.create.lines.isrc, { isrc: typedIsrc.toUpperCase() }),
-          fmt(t.create.lines.month, { month: month.trim() }),
-          fmt(t.create.lines.amount, { amount: AMOUNT.test(amount.trim()) ? formatMoney(amount.trim()) : amount }),
-          fmt(t.create.lines.label, { label: labelName }),
-        ]}
-        isPending={run.isPending}
-        onConfirm={() => run.mutate(undefined, { onSuccess: props.onClose, onSettled: () => setConfirm(false) })}
-      />
-    </>
+    <FormDialog
+      isOpen
+      onOpenChange={(o) => (o ? null : props.onClose())}
+      title={t.create.title}
+      subtitle={t.create.subtitle}
+      footer={
+        <>
+          {flow.previewButton}
+          {flow.saveButton('ad-create-submit')}
+        </>
+      }
+    >
+      <TextField name="ad-isrc" label={t.create.isrc} value={isrc} onChange={setIsrc} isRequired />
+      <TextField name="ad-month" label={t.create.month} value={month} onChange={setMonth} isRequired placeholder="2026-10" />
+      <TextField name="ad-amount" label={t.create.amount} value={amount} onChange={setAmount} isRequired placeholder="40.00" />
+      <LabelField name="ad-label" label={t.create.label} value={labelId} onChange={setLabelId} isRequired />
+      <span className="text-xs text-muted">{t.create.labelHint}</span>
+      <TextField name="ad-comment" label={t.create.comment} value={comment} onChange={setComment} />
+      {row ? (
+        <div className="flex flex-col gap-1 rounded-lg border border-border p-2 text-sm" data-testid="ad-preview" data-class={row.class} data-status={row.status ?? ''}>
+          {row.error ? (
+            <span className="text-danger" data-testid="ad-preview-error">
+              {row.error.message}
+            </span>
+          ) : (
+            <>
+              <span>
+                {p.status}: {row.status ? t.status[row.status] : '—'}
+              </span>
+              <span data-col="charged">
+                {p.charged}: <Money value={row.charged} />
+              </span>
+              <span data-col="unrecovered">
+                {p.unrecovered}: <Money value={row.unrecovered} />
+              </span>
+            </>
+          )}
+          <Warnings warnings={row.warnings} />
+        </div>
+      ) : null}
+    </FormDialog>
   );
 }
 
 const PREVIEW_ROWS = 100;
 
-/** «Добавить списком»: pasted lines checked in place → ConfirmDialog → one `POST /ads`. */
+/**
+ * «Добавить списком»: pasted lines checked in place (`parse-batch.ts`), then the same preview → apply as one expense:
+ * the API's rows say what each line charges and its hints.
+ */
 export function BatchAdDialog(props: { onClose: () => void }) {
   const b = t.batch;
   const [text, setText] = useState('');
-  const [confirm, setConfirm] = useState(false);
-  const { labelId, setLabelId, labelName } = useLabelChoice(); // the payer of every line (D-169)
+  const { labelId, setLabelId } = useLabelChoice(); // the payer of every line (D-169)
   const rows = parseBatch(text);
   const good = rows.filter((r) => r.error === null);
   const bad = rows.filter((r) => r.error !== null);
-  const run = useAction(
-    () =>
-      api.ads.apply({
-        items: good.map((r) => ({
-          isrc: r.isrc,
-          month: r.month,
-          amount: r.amount,
-          ...(r.comment ? { comment: r.comment } : {}),
-          labelId,
-        })),
-      }),
-    {
-      invalidate: 'all',
-      success: (r) => fmt(b.toast, { created: r.created.length, skipped: 0 }),
-    },
-  );
-  const ready = good.length > 0 && bad.length === 0 && labelId !== '';
+  const items: AdItem[] = good.map((r) => ({
+    isrc: r.isrc,
+    month: r.month,
+    amount: r.amount,
+    ...(r.comment ? { comment: r.comment } : {}),
+    labelId,
+  }));
+  const flow = useAdsApply(items, {
+    ready: good.length > 0 && bad.length === 0 && labelId !== '',
+    onDone: props.onClose,
+    success: (n) => fmt(b.toast, { created: n }),
+  });
+  const answer = flow.current;
   return (
-    <>
-      <FormDialog
-        isOpen
-        onOpenChange={(o) => (o ? null : props.onClose())}
-        title={b.title}
-        subtitle={b.subtitle}
-        footer={
-          <ActionButton
-            name="ad-batch-submit" op="POST /ads/apply"
-            isDisabled={!ready}
-            reason={ready ? undefined : ru.actions.hints.fillFields}
-            isPending={run.isPending}
-            onPress={() => setConfirm(true)}
-          >
-            {b.submit}
-          </ActionButton>
-        }
-      >
-        <LabelField name="ad-batch-label" label={b.label} value={labelId} onChange={setLabelId} isRequired />
-        <label className="flex flex-col gap-1 text-sm">
-          {b.text}
-          <textarea
-            data-testid="field-ad-batch"
-            className="min-h-32 rounded-lg border border-border bg-transparent p-2 font-mono text-xs"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={'QZTST2600001;2026-10;40.00;промо'}
-          />
-        </label>
-        {rows.length > 0 ? (
-          <div className="flex flex-col gap-1 text-sm">
-            <span data-testid="ad-batch-counts">
-              {fmt(b.good, { n: good.length })} · <span className={bad.length > 0 ? 'text-danger' : ''}>{fmt(b.bad, { n: bad.length })}</span>
+    <FormDialog
+      isOpen
+      onOpenChange={(o) => (o ? null : props.onClose())}
+      title={b.title}
+      subtitle={b.subtitle}
+      footer={
+        <>
+          {flow.previewButton}
+          {flow.saveButton('ad-batch-submit')}
+        </>
+      }
+    >
+      <LabelField name="ad-batch-label" label={b.label} value={labelId} onChange={setLabelId} isRequired />
+      <label className="flex flex-col gap-1 text-sm">
+        {b.text}
+        <textarea
+          data-testid="field-ad-batch"
+          className="min-h-32 rounded-lg border border-border bg-transparent p-2 font-mono text-xs"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={'QZTST2600001;2026-10;40.00;промо'}
+        />
+      </label>
+      {rows.length > 0 ? (
+        <div className="flex flex-col gap-1 text-sm">
+          <span data-testid="ad-batch-counts">
+            {fmt(b.good, { n: good.length })} · <span className={bad.length > 0 ? 'text-danger' : ''}>{fmt(b.bad, { n: bad.length })}</span>
+          </span>
+          {answer ? (
+            <span
+              data-testid="ad-batch-preview-totals"
+              data-new={answer.totals.new}
+              data-errors={answer.totals.errors}
+              data-warnings={answer.totals.warnings}
+            >
+              {fmt(t.preview.newRows, { n: answer.totals.new })} · {fmt(t.preview.errors, { n: answer.totals.errors })} · {t.preview.charged}:{' '}
+              <span data-col="charged">
+                <Money value={answer.totals.charged} />
+              </span>{' '}
+              · {t.preview.unrecovered}:{' '}
+              <span data-col="unrecovered">
+                <Money value={answer.totals.unrecovered} />
+              </span>
             </span>
-            <SimpleTable head={[b.cols.line, b.cols.isrc, b.cols.month, b.cols.amount, b.cols.error]} testId="ad-batch-preview">
-              {[...bad, ...good].slice(0, PREVIEW_ROWS).map((r) => (
-                <tr key={r.line} data-testid={`ad-batch-row-${r.line}`}>
+          ) : null}
+          <SimpleTable head={[b.cols.line, b.cols.isrc, b.cols.month, b.cols.amount, b.cols.error, b.cols.charged, b.cols.unrecovered]} testId="ad-batch-preview">
+            {[...bad, ...good].slice(0, PREVIEW_ROWS).map((r) => {
+              // the answer row of a good line: the items are the good lines in order
+              const res = r.error === null && answer ? answer.rows[good.indexOf(r)] : undefined;
+              return (
+                <tr key={r.line} data-testid={`ad-batch-row-${r.line}`} data-class={res?.class ?? ''}>
                   <Td>{r.line}</Td>
                   <Td>{r.isrc}</Td>
                   <Td>{r.month}</Td>
                   <Td>{r.amount}</Td>
-                  <Td>{r.error ? <span className="text-danger">{b.errors[r.error]}</span> : b.ok}</Td>
+                  <Td>
+                    {r.error ? <span className="text-danger">{b.errors[r.error]}</span> : res?.error ? <span className="text-danger">{res.error.message}</span> : b.ok}
+                    {res ? <Warnings warnings={res.warnings} /> : null}
+                  </Td>
+                  <Td col="charged">{res ? <Money value={res.charged} /> : null}</Td>
+                  <Td col="unrecovered">{res ? <Money value={res.unrecovered} /> : null}</Td>
                 </tr>
-              ))}
-            </SimpleTable>
-          </div>
-        ) : null}
-      </FormDialog>
-      <ConfirmDialog
-        isOpen={confirm}
-        onOpenChange={setConfirm}
-        title={b.confirmTitle}
-        lines={[fmt(b.lines.count, { n: good.length }), fmt(b.lines.label, { label: labelName }), b.lines.effect]}
-        isPending={run.isPending}
-        onConfirm={() => run.mutate(undefined, { onSuccess: props.onClose, onSettled: () => setConfirm(false) })}
-      />
-    </>
+              );
+            })}
+          </SimpleTable>
+        </div>
+      ) : null}
+    </FormDialog>
   );
 }
 

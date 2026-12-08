@@ -12,12 +12,25 @@ import { PageHeader } from '../../components/PageHeader';
 import { QueryView } from '../../components/PageState';
 import { useOwnLabels } from '../../components/LabelSwitch';
 import { formatDateTime } from '../../lib/datetime';
-import { ru } from '../../i18n/ru';
+import { fmt, ru } from '../../i18n/ru';
+import { isNonZero, percentText } from './recoup-view';
 import { Fact, Section, SimpleTable, Td } from '../owners/components/Fact';
 import { DeactivateAdDialog, EditAdDialog } from './AdDialogs';
 
 const t = ru.ads;
 const d = t.detail;
+
+type Part = NonNullable<AdView['allocation']>['parts'][number];
+
+/** Why a part is charged so (SPEC R5): «списывается», «no-recoup N %», «выкуплено», «ждёт владельца» (several may hold). */
+function partReasons(p: Part): { code: 'charged' | 'term' | 'bought' | 'noOwner'; text: string }[] {
+  const out: { code: 'charged' | 'term' | 'bought' | 'noOwner'; text: string }[] = [];
+  if (p.termId) out.push({ code: 'term', text: fmt(d.reasons.term, { percent: percentText(p.percent) }) });
+  else if (isNonZero(p.recovered)) out.push({ code: 'charged', text: d.reasons.charged });
+  if (isNonZero(p.bought)) out.push({ code: 'bought', text: d.reasons.bought });
+  if (p.noOwner) out.push({ code: 'noOwner', text: d.reasons.noOwner });
+  return out;
+}
 
 /** P22 «Расход» `/ads/:id`: one record, who bears it, and who changed it. */
 export function AdPage() {
@@ -73,7 +86,7 @@ function AdCard({ ad, title }: { ad: AdView; title: string }) {
           {d.inactive} {ad.deactivatedReason ? `${d.reason}: ${ad.deactivatedReason}` : ''}
         </div>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="flex flex-col gap-4">
         <Section title={d.subtitle} testId="ad-facts">
           <Fact testId="ad-amount" label={d.amount} value={ad.amount} strong />
           <Text testId="ad-status" label={d.status}>{a ? t.status[a.status] : t.inactive}</Text>
@@ -94,30 +107,81 @@ function AdCard({ ad, title }: { ad: AdView; title: string }) {
             {a.parts.length === 0 ? (
               <span className="text-sm text-muted">{d.noParts}</span>
             ) : (
-              <SimpleTable head={[d.partCols.pseudonym, d.partCols.weight, d.partCols.amount, d.partCols.recovered]}>
+              <SimpleTable
+                head={[d.partCols.pseudonym, d.partCols.weight, d.partCols.amount, d.partCols.percent, d.partCols.reason, d.partCols.recovered, d.partCols.unrecovered]}
+              >
                 {a.parts.map((p) => (
-                  <tr key={p.artistId} data-testid={`ad-part-${p.artistId}`}>
+                  <tr key={p.artistId} data-testid={`ad-part-${p.artistId}`} data-term-id={p.termId ?? ''} data-no-owner={p.noOwner}>
                     <Td>
                       <EntityLink kind="artist" id={p.artistId} label={p.pseudonym} />
                     </Td>
-                    <Td col="weight">{p.weight}</Td>
+                    <Td col="weight">{percentText(p.weight)}</Td>
                     <Td col="amount">
                       <Money value={p.amount} />
                     </Td>
+                    <Td col="percent">
+                      <span className={p.termId ? 'font-medium text-accent' : 'text-muted'}>{percentText(p.percent)} %</span>
+                    </Td>
+                    <Td col="reason">
+                      <span className="flex flex-col text-xs">
+                        {partReasons(p).map((r) => (
+                          <span key={r.code} data-testid={`ad-part-reason-${r.code}`}>
+                            {r.text}
+                          </span>
+                        ))}
+                      </span>
+                    </Td>
                     <Td col="recovered">
                       <Money value={p.recovered} />
+                    </Td>
+                    <Td col="unrecovered">
+                      <Money value={p.unrecovered} />
                     </Td>
                   </tr>
                 ))}
               </SimpleTable>
             )}
+            {a.outside.length > 0 ? (
+              <span className="text-xs text-muted" data-testid="ad-outside">
+                {fmt(d.outside, { rows: a.outside.map((o) => `${o.pseudonym} (${t.parts.sources[o.source]})`).join(', ') })}
+              </span>
+            ) : null}
             <Fact testId="ad-unrecovered" label={d.unrecovered} value={a.unrecovered} />
-            <Text testId="ad-borne" label={d.borne}>
-              {t.borneUs}
-            </Text>
           </Section>
         ) : null}
       </div>
+      {a ? (
+        <Section title={d.pieces} testId="ad-pieces">
+          <span className="text-xs text-muted">{t.bearers.hint}</span>
+          {a.pieces.length === 0 ? (
+            <span className="text-sm text-muted">{d.noPieces}</span>
+          ) : (
+            <SimpleTable head={[d.pieceCols.amount, d.pieceCols.cause, d.pieceCols.artist, d.pieceCols.bearer]}>
+              {a.pieces.map((x, i) => (
+                <tr
+                  key={`${x.cause}-${x.artistId ?? ''}-${x.bearer.kind}-${x.bearer.id}-${String(i)}`}
+                  data-testid={`ad-piece-${String(i)}`}
+                  data-cause={x.cause}
+                  data-bearer-kind={x.bearer.kind}
+                  data-bearer-id={x.bearer.id}
+                  data-artist-id={x.artistId ?? ''}
+                >
+                  <Td col="amount">
+                    <Money value={x.amount} />
+                  </Td>
+                  <Td col="cause">{t.causes[x.cause]}</Td>
+                  <Td col="artist">
+                    {x.artistId ? <EntityLink kind="artist" id={x.artistId} label={a.parts.find((p) => p.artistId === x.artistId)?.pseudonym ?? x.artistId} /> : '—'}
+                  </Td>
+                  <Td col="bearer">
+                    {x.bearer.name ?? x.bearer.id} <span className="text-xs text-muted">({t.bearers.kinds[x.bearer.kind]})</span>
+                  </Td>
+                </tr>
+              ))}
+            </SimpleTable>
+          )}
+        </Section>
+      ) : null}
       <Section title={d.history} testId="ad-history">
         <QueryView query={audit} isEmpty={(x) => x.items.length === 0} emptyMessage={ru.audit.empty}>
           {(x) => <AuditTable items={x.items} testId="ad-audit" />}

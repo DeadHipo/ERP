@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiPost, isrc, labelOf, openAs, pick, toastOk } from '../helpers';
+import { apiPost, isrc, labelOf, openAs, pick, sc, toastOk } from '../helpers';
 
 // S58 (D-217…D-220): the sublabels P36 / P37. A sublabel of its own is created on P36, a term of 25 % on the S01 k2
 // track (net 100 in 2026-03, row A 50: the label share 50) is checked (a wrong ISRC is an error row, nothing saved)
@@ -112,14 +112,20 @@ test('S58 the report of P37 equals the API; the document confirms it; the csv', 
   await expect(page.getByTestId(`report-row-2026-03-${I}`)).toHaveAttribute('data-status', row?.status ?? '');
 });
 
-test('S58 advertising borne by the sublabel by hand: on the card and in the report', async ({ page }) => {
-  const made = await apiPost(page.request, '/ads', {
-    items: [{ isrc: I, month: '2026-03', amount: '10.00', recoveryPercent: '50', labelId: labelOf('0to8'), bearerSublabelId: sublabelId }],
-  });
+test('S58 advertising: the unrecovered part of a no-recoup rule is borne by the sublabel of the ISRC (D-341)', async ({ page }) => {
+  // D-340: an expense is a fact; A (row 50, the only bearing row) recovers 50 % by a rule of its own: 5 of 10 stays
+  // unrecovered, and its piece is borne by the sublabel whose term covers the ISRC that month (no bearer in the rule)
+  const made = await apiPost(page.request, '/ads/apply', { items: [{ isrc: I, month: '2026-03', amount: '10.00', labelId: labelOf('0to8') }] });
   expect(made.status).toBe(201);
   const adId = (made.body as unknown as { created: { id: string }[] }).created[0]?.id ?? '';
+  const rule = { action: 'set', artistId: sc(1, 2).artists.A ?? '', isrc: I, recoveryPercent: '50', from: '2026-03', to: '2026-03' };
+  expect((await apiPost(page.request, '/ads/recoup-terms/preview', { items: [rule] })).status).toBe(200);
+  expect((await apiPost(page.request, '/ads/recoup-terms/apply', { items: [rule], expected: ['new'] })).status).toBe(201);
   await openAs(page, `/ads/${adId}`);
-  await expect(page.getByTestId('ad-bearer')).toContainText(NAME);
+  const piece = page.getByTestId('ad-pieces').locator('[data-testid^="ad-piece-"][data-cause="term"]');
+  await expect(piece).toHaveAttribute('data-bearer-kind', 'sublabel');
+  await expect(piece).toHaveAttribute('data-bearer-id', sublabelId);
+  await expect(piece).toContainText(NAME);
   const report = (await (await page.request.get(`/api/v1/sublabels/${sublabelId}/report`)).json()) as { adsTotal: string; amountAfterAds: string };
   expect(report.adsTotal).toMatch(/^5(\.0*)?$/);
   await openAs(page, `/sublabels/${sublabelId}?tab=report`);

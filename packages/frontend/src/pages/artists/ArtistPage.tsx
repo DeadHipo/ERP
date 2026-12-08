@@ -13,6 +13,7 @@ import { AssignOwnerAction } from '../reference/artists/AssignOwnerAction';
 import { PeriodBar } from '../owners/components/PeriodBar';
 import { usePeriod } from '../work/OverviewPage';
 import { ArtistBalanceTab } from './ArtistBalanceTab';
+import { ArtistAdsTab } from '../ads/ArtistAdsTab';
 import { ArtistDocumentsTab, ArtistHistoryTab, ArtistOperationsTab, ArtistPayoutsTab, ArtistPublishingTab, ArtistRulesTab } from './tabs';
 
 const t = ru.money.artist;
@@ -99,6 +100,11 @@ export function ArtistPage() {
                   ),
                 },
                 { id: 'rules', label: t.tabs.rules, content: <ArtistRulesTab detail={d} /> },
+                {
+                  id: 'ads',
+                  label: t.tabs.ads,
+                  content: <ArtistAdsTab detail={d} labelId={labelId} balanceCharged={balance.data?.total.adsCharged} />,
+                },
                 { id: 'documents', label: t.tabs.documents, content: <ArtistDocumentsTab detail={d} /> },
                 { id: 'operations', label: t.tabs.operations, content: <ArtistOperationsTab artistId={d.artist.id} labelId={labelId} /> },
                 { id: 'history', label: t.tabs.history, content: <ArtistHistoryTab artistId={d.artist.id} /> },

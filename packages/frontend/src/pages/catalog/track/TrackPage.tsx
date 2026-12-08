@@ -23,7 +23,7 @@ import { MoneyTab } from './MoneyTab';
 import { RulesTab } from './RulesTab';
 import { DocumentsTab } from './DocumentsTab';
 import { HistoryTab } from './HistoryTab';
-import { AdsOfEntity } from '../../ads/AdsOfEntity';
+import { TrackAdsTab } from '../../ads/TrackAdsTab';
 import { TrackLabelsDialog, currentInterval } from './TrackLabelsDialog';
 
 const t = ru.catalog.track;
@@ -97,7 +97,7 @@ function TrackCard({ isrc, data }: { isrc: string; data: TrackMoney }) {
         { id: 'money', label: t.tabs.money, content: <MoneyTab isrc={isrc} data={data} /> },
         { id: 'rules', label: t.tabs.rules, content: <RulesTab isrc={isrc} data={data} /> },
         { id: 'meta', label: t.tabs.meta, content: <MetaTab isrc={isrc} /> },
-        { id: 'ads', label: t.tabs.ads, content: <AdsOfEntity isrc={isrc} /> },
+        { id: 'ads', label: t.tabs.ads, content: <TrackAdsTab isrc={isrc} /> },
         { id: 'documents', label: t.tabs.documents, content: <DocumentsTab data={data} /> },
         { id: 'history', label: t.tabs.history, content: <HistoryTab isrc={isrc} /> },
         {
