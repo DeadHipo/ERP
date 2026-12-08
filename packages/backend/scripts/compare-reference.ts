@@ -119,9 +119,6 @@ type Label = {
   accounts: string[];
   rules: { percent: string; validFrom: string; validTo: string | null }[];
 };
-type AdRow = { month: string; label: string } & Record<AdField, Money | number>;
-type AdField = 'count' | 'amount' | 'recoveredFromArtists' | 'borneBySublabels' | 'borneByUs' | 'noSplit';
-type Ads = { rows: AdRow[]; totals: Record<AdField, Money | number> };
 type QueueGroup = {
   key: { kind: string; id: string; label: string };
   ownerId: string | null;
@@ -180,14 +177,6 @@ const OWNER_FIELDS = [
 ] as const;
 /** Move with the books in default mode (listed), must match in strict. */
 const OWNER_BOOK_FIELDS = ['recouped', 'payable'] as const;
-const AD_FIELDS: readonly AdField[] = [
-  'count',
-  'amount',
-  'recoveredFromArtists',
-  'borneBySublabels',
-  'borneByUs',
-  'noSplit',
-];
 const QUEUE_FIELDS = ['amount', 'isrcCount', 'months'] as const;
 /** New signals of stage 1: must be empty when present; `adOutsideBook` is printed. */
 const NEW_ZERO_SIGNALS = ['filesWithoutLabel', 'statementsWithoutLabel'] as const;
@@ -689,37 +678,9 @@ async function main() {
     }
   }
 
-  // ---- ads
-  const refAds = readRef<Ads>('ads_summary.json');
-  const curAds = await get<Ads>('/ads/summary');
-  noteUnknown('/ads/summary', refAds, curAds);
-  noteUnknown('/ads/summary rows[]', refAds.rows, curAds.rows);
-  {
-    const s = section('ads_summary');
-    s.item(
-      'totals',
-      AD_FIELDS.flatMap((f) => differences(f, refAds.totals[f], curAds.totals[f])),
-    );
-    const byMonth = (rows: AdRow[]) => {
-      const m = new Map<string, AdRow[]>();
-      for (const r of rows) m.set(r.month, [...(m.get(r.month) ?? []), r]);
-      return new Map([...m].map(([k, rs]) => [k, sumFields(rs, AD_FIELDS)]));
-    };
-    compareKeyed(s, byMonth(refAds.rows), byMonth(curAds.rows), AD_FIELDS);
-    if (strict) {
-      const k = (r: AdRow) => `${r.month}|${r.label}`;
-      compareKeyed(
-        section('ads_summary.byLabel (strict)'),
-        keyed(refAds.rows, k),
-        keyed(curAds.rows, k),
-        AD_FIELDS,
-        (_k, a, b) => {
-          const r = (a ?? b)!;
-          return `${r.month}|${safeLabel(r.label)}`;
-        },
-      );
-    }
-  }
+  // ---- ads: `GET /ads/summary` left with D-342 and the records of Main are not moved (D-340, SPEC §5): the reference
+  // file `ads_summary.json` of an older store is not compared any more
+  console.log('ads_summary: not compared (D-342: GET /ads/summary removed)');
 
   // ---- the owner_unconfirmed queue: key kind|label (the label is an owner name: never printed)
   {
@@ -776,11 +737,6 @@ async function main() {
       );
     }
     check.item('overview.totals.byLabel', differences('byLabel', expected, curOv.totals.byLabel));
-    const foreign = curAds.rows.filter((r) => r.label !== PUBLISHING_BOOK);
-    check.item(
-      'ads_summary rows',
-      foreign.length ? [`${foreign.length} rows with a label other than ${PUBLISHING_BOOK}`] : [],
-    );
 
     const move = (
       s: Section,

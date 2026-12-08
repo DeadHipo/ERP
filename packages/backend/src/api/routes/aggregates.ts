@@ -42,6 +42,11 @@ export function aggregatesRouter(facade: Facade, opts: { tmpDir: string }) {
     const { label } = parse(S.masterQueryQuery, req.query);
     res.json(await facade.masterRows(parse(S.masterQueryBody, req.body), label));
   });
+  // the advertising allocation as rows (D-342): a read sent as a POST; the right is `can()` by `?label=` (the payer)
+  r.post('/money/ads/query', async (req, res) => {
+    const { label } = parse(S.adsMoneyQueryQuery, req.query);
+    res.json(await facade.adsMoney(parse(S.adsMoneyQueryBody, req.body), label));
+  });
   // the label history of an ISRC (D-172): navigation, not money
   r.get('/tracks/:isrc/labels', async (req, res) => res.json(await facade.trackLabels(param(req, 'isrc'))));
   r.post('/tracks/:isrc/label', async (req, res) =>

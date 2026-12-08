@@ -7,7 +7,7 @@ import { API_OPERATIONS, needsOperator, operationKey, type ApiOperation } from '
 // operation joins it only with the plan (`docs/идеи/выдача_денег_и_треков/план.md` §4.3), never to spare a write its
 // operator or its audit row.
 
-const READ_ONLY = ['POST /tracks/query', 'POST /money/master/query', 'POST /releases/query', 'POST /splits/query']; // D-283: + the splits of some ISRCs; D-271: + the release directory; D-248: + the master money as rows
+const READ_ONLY = ['POST /tracks/query', 'POST /money/master/query', 'POST /releases/query', 'POST /splits/query', 'POST /money/ads/query']; // D-342: + the advertising as rows; D-283: + the splits of some ISRCs; D-271: + the release directory; D-248: + the master money as rows
 
 describe('the reads sent as a POST (D-246)', () => {
   const readOnly = API_OPERATIONS.filter((o) => o.readOnly);

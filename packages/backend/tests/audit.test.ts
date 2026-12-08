@@ -127,14 +127,14 @@ describe('operator header hook', () => {
       .send({ direction: 'in', amount: '2.00', artistId: artist.id, date: '2026-08-01', comment: 'x', labelId: zero })
       .expect(201);
     expect((await last())?.labelId).toBe(zero);
-    // the one label of body.items[] (POST /ads); two different labels → none
+    // the one label of body.items[] (POST /ads/apply); two different labels → none
     const ads = await writer(app)
-      .post('/api/v1/ads')
+      .post('/api/v1/ads/apply')
       .send({ items: [{ isrc: 'QZTST2600001', month: '2026-07', amount: '3', labelId: echo }, { isrc: 'QZTST2600001', month: '2026-07', amount: '1', labelId: echo }] })
       .expect(201);
     expect((await last())?.labelId).toBe(echo);
     await writer(app)
-      .post('/api/v1/ads')
+      .post('/api/v1/ads/apply')
       .send({ items: [{ isrc: 'QZTST2600001', month: '2026-08', amount: '3', labelId: echo }, { isrc: 'QZTST2600001', month: '2026-08', amount: '1', labelId: zero }] })
       .expect(201);
     expect((await last())?.labelId).toBeNull();

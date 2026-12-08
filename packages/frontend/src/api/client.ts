@@ -527,16 +527,35 @@ export const settlements = {
 };
 
 /** `GET /search`. Optional `kinds` restricts the result to one or more kinds (EntityPicker). */
-/** Advertising expenses (D-155, D-156): records with their allocation, the summary, batch create, percent/scope, deactivate. */
+/**
+ * Advertising (D-155, D-156, D-340, D-342): the records with their allocation, the catalog of their ISRCs, the batch
+ * through preview / apply, the payer and comment, the deactivation, the no-recoup rules; the money as rows is
+ * `moneyQuery` (`POST /money/ads/query`, a read sent as a POST).
+ */
 export const ads = {
   list: (query: z.input<typeof S.adsQuery> = {}) => call('GET', '/ads', { query, schema: R.adListSchema }),
   get: (adId: string) => call('GET', `/ads/${id(adId)}`, { schema: R.adViewSchema }),
-  summary: (query: z.input<typeof S.adsSummaryQuery> = {}) => call('GET', '/ads/summary', { query, schema: R.adSummarySchema }),
-  create: (body: z.input<typeof S.createAdsBody>) => call('POST', '/ads', { body, schema: R.adsCreatedSchema }),
+  catalog: (query: z.input<typeof S.adsCatalogQuery> = {}) => call('GET', '/ads/catalog', { query, schema: R.adsCatalogPageSchema }),
+  moneyQuery: (body: z.input<typeof S.adsMoneyQueryBody>, labelId = '') =>
+    call('POST', '/money/ads/query', {
+      query: (labelId ? { label: labelId } : {}) satisfies z.input<typeof S.adsMoneyQueryQuery>,
+      body,
+      schema: R.adsMoneyRowsSchema,
+      readOnly: true,
+    }),
+  preview: (body: z.input<typeof S.adsBatchBody>) => call('POST', '/ads/preview', { body, schema: R.adsPreviewSchema }),
+  apply: (body: z.input<typeof S.adsBatchBody>) => call('POST', '/ads/apply', { body, schema: R.adsAppliedSchema }),
   update: (adId: string, body: z.input<typeof S.updateAdBody>) =>
     call('PATCH', `/ads/${id(adId)}`, { body, schema: R.adExpenseSchema }),
   deactivate: (adId: string, body: z.input<typeof S.deactivateAdBody>) =>
     call('POST', `/ads/${id(adId)}/deactivate`, { body, schema: R.adExpenseSchema }),
+  recoupTerms: (query: z.input<typeof S.recoupTermsQuery> = {}) => call('GET', '/ads/recoup-terms', { query, schema: R.recoupTermListSchema }),
+  previewRecoupTerms: (body: z.input<typeof S.recoupTermsPreviewBody>) =>
+    call('POST', '/ads/recoup-terms/preview', { body, schema: R.recoupTermsPreviewSchema }),
+  applyRecoupTerms: (body: z.input<typeof S.recoupTermsApplyBody>) =>
+    call('POST', '/ads/recoup-terms/apply', { body, schema: R.recoupTermsAppliedSchema }),
+  updateRecoupTerm: (termId: string, body: z.input<typeof S.updateRecoupTermBody>) =>
+    call('PATCH', `/ads/recoup-terms/${id(termId)}`, { body, schema: R.recoupTermSchema }),
 };
 
 export const search = {

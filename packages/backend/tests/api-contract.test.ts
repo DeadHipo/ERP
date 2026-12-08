@@ -936,27 +936,51 @@ const OPERATOR = 'contract-test';
     const deductions = await call('get', '/settlements/operations', { query: { kind: 'deduction', labelSource: 'operator' } });
     expect(deductions.map((o: { id: string }) => o.id)).toContain(deduction.id);
 
-    // advertising expenses (D-156, D-340): a batch of facts, the list with the allocation, the summary, a comment, a
-    // rollback; every record carries its payer (D-169)
-    const adRefused = (await R.post('/api/v1/ads').set('X-Operator', OPERATOR).send({ items: [{ isrc: I1, month: '2026-07', amount: '1' }] }))
-      .body as { error: { code: string; message: string } };
-    expect([adRefused.error.code, adRefused.error.message.startsWith('Item 1: ')]).toEqual(['label_required', true]);
-    const ads = await call('post', '/ads', {
-      body: {
-        items: [
-          { isrc: I1, month: '2026-07', amount: '12.50', labelId: zero.id },
-          { isrc: I1, month: '2026-07', amount: '3.000000000001', comment: 'agency', labelId: zero.id },
-        ],
-      },
-      labelId: zero.id, // the one label of the items
-    });
+    // advertising expenses (D-156, D-340, D-342): a batch of facts through preview / apply, the list with the
+    // allocation, the catalog of the ISRCs, the money as rows, the no-recoup rules; every record carries its payer (D-169)
+    const adItems = [
+      { isrc: I1, month: '2026-07', amount: '12.50', labelId: zero.id },
+      { isrc: I1, month: '2026-07', amount: '3.000000000001', comment: 'agency', labelId: zero.id },
+    ];
+    const strictRefused = (await R.post('/api/v1/ads/preview').set('X-Operator', OPERATOR).send({ items: [{ ...adItems[0], recoveryPercent: '50' }] }))
+      .body as { error: { code: string } };
+    expect(strictRefused.error.code).toBe('validation_error'); // a field of the old record (D-340)
+    const adPreview = await call('post', '/ads/preview', { body: { items: [...adItems, { isrc: I1, month: '2026-07', amount: '1' }] } });
+    expect(adPreview.rows.map((r: { class: string; error: { code: string } | null }) => [r.class, r.error?.code ?? null])).toEqual([
+      ['new', null],
+      ['new', null],
+      ['error', 'label_required'],
+    ]);
+    const adRefused = (await R.post('/api/v1/ads/apply').set('X-Operator', OPERATOR).send({ items: [{ isrc: I1, month: '2026-07', amount: '1' }] }))
+      .body as { error: { code: string; details: { rows: { index: number; error: { code: string } }[] } } };
+    expect([adRefused.error.code, adRefused.error.details.rows[0]?.error.code]).toEqual(['ads_invalid', 'label_required']);
+    const ads = await call('post', '/ads/apply', { body: { items: adItems }, labelId: zero.id }); // the one label of the items
     expect(ads.created).toHaveLength(2);
+    const adAgain = await call('post', '/ads/preview', { body: { items: [adItems[0]] } });
+    expect(adAgain.rows[0].warnings.map((w: { code: string; adId: string | null }) => [w.code, w.adId])).toContainEqual(['same_as', ads.created[0].id]);
     const adList = await call('get', '/ads', { query: { isrc: I1, limit: '10' } });
     expect(adList.items[0].allocation.status).toBe('allocated');
-    const adSummary = await call('get', '/ads/summary', { query: { from: '2026-01', to: '2026-12' } });
-    expect(adSummary.totals.count).toBe(2);
     await call('get', '/ads', { query: { label: zero.id } });
-    await call('get', '/ads/summary', { query: { label: zero.id } });
+    const adCatalog = await call('get', '/ads/catalog', { query: { q: I1.slice(0, 8), sort: 'spend', dir: 'desc', hasTerm: 'false', from: '2026-01', to: '2026-12' } });
+    expect(adCatalog.items.map((i: { isrc: string; expenses: number }) => [i.isrc, i.expenses])).toEqual([[I1, 2]]);
+    await call('get', '/ads/catalog', { query: { label: zero.id, artistId: a1.id, limit: '10' } });
+    for (const grain of ['isrc', 'month', 'isrc,month', 'artist', 'artist,isrc', 'artist,isrc,month', 'bearer'])
+      await call('post', '/money/ads/query', { body: { isrcs: [I1], grain, from: '2026-01', to: '2026-12' } });
+    const adMoney = await call('post', '/money/ads/query', { query: { label: zero.id }, body: { grain: 'artist', artistIds: [a1.id] } });
+    expect(adMoney.rows.every((r: { artistId: string | null }) => r.artistId === a1.id)).toBe(true);
+    // the no-recoup rules (D-342): preview, apply with the classes seen, a changed class refused, the comment
+    const termSet = { action: 'set', artistId: a1.id, isrc: I1, recoveryPercent: '0', from: '2026-01', comment: 'contract' };
+    const termPreview = await call('post', '/ads/recoup-terms/preview', { body: { items: [termSet] } });
+    expect(termPreview.rows[0].class).toBe('new');
+    const termApplied = await call('post', '/ads/recoup-terms/apply', { body: { items: [termSet], expected: ['new'] } });
+    expect(termApplied.created).toHaveLength(1);
+    const changed = (await R.post('/api/v1/ads/recoup-terms/apply').set('X-Operator', OPERATOR).send({ items: [termSet], expected: ['new'] }))
+      .body as { error: { code: string } };
+    expect(changed.error.code).toBe('recoup_terms_changed'); // now `unchanged`
+    const termList = await call('get', '/ads/recoup-terms', { query: { artistId: a1.id, isrc: I1, at: '2026-07', includeCancelled: 'true', limit: '10' } });
+    expect(termList.items.map((t: { id: string }) => t.id)).toEqual(termApplied.created);
+    const termComment = await call('patch', '/ads/recoup-terms/:id', { params: { id: termApplied.created[0] }, body: { comment: 'checked' } });
+    expect(termComment.comment).toBe('checked');
     const oneAd = await call('get', '/ads/:id', { params: { id: ads.created[0].id } });
     expect(oneAd.allocation.isrc).toBe(I1);
     const patched = await call('patch', '/ads/:id', { params: { id: ads.created[0].id }, body: { comment: 'checked' } });
@@ -1109,7 +1133,7 @@ const OPERATOR = 'contract-test';
       expect(withOther, `${key} under another label`).toBe('403 label_forbidden');
     }
     // the record decides (the facade's Viewer): a record of the other label reads as unknown (404), a write on it is 403
-    const adB = ((await R.post('/api/v1/ads').set('X-Operator', OPERATOR)
+    const adB = ((await R.post('/api/v1/ads/apply').set('X-Operator', OPERATOR)
       .send({ items: [{ isrc: 'QZTST2600077', month: '2026-03', amount: '1', labelId: other }] }).expect(201)).body as { created: { id: string }[] }).created[0]?.id as string;
     const docB = ((await R.post('/api/v1/documents').set('X-Operator', OPERATOR)
       .send({ kind: 'appendix', title: 'contract doc B', requiresApproval: true, labelId: other }).expect(201)).body as { id: string }).id;
@@ -1218,10 +1242,12 @@ describe('API contract: the ability of every operation (D-171)', () => {
     }
   });
 
-  it('a preview mode (D-172) only on the imports (splits; operations, D-173) and the terms of a sublabel (D-218), with dryRun in its query; the release preview (D-195) and the B17 preview (D-312) are routes of their own', () => {
+  it('a preview mode (D-172) only on the imports (splits; operations, D-173) and the terms of a sublabel (D-218), with dryRun in its query; the release preview (D-195), the B17 preview (D-312) and the advertising previews (D-342) are routes of their own', () => {
     const previews = API_OPERATIONS.filter((o) => o.preview);
-    const ownRoutes = ['/releases/preview', '/publishing-v2/files/preview'];
+    const ownRoutes = ['/releases/preview', '/publishing-v2/files/preview', '/ads/preview', '/ads/recoup-terms/preview'];
     expect(previews.map(operationKey).sort()).toEqual([
+      'POST /ads/preview', // D-342: the advertising previews are routes of their own
+      'POST /ads/recoup-terms/preview',
       'POST /publishing-v2/files/preview',
       'POST /releases/preview',
       'POST /settlements/operations/import',

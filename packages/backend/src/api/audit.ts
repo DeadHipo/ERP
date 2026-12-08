@@ -189,6 +189,34 @@ export const RESPONSE_SUMMARY_ROUTES: ReadonlyMap<
     },
   ],
   [
+    // the advertising previews (D-342): write nothing, leave no row
+    'POST /ads/preview',
+    { preview: () => true, summary: () => ({}), ids: () => [] },
+  ],
+  [
+    'POST /ads/recoup-terms/preview',
+    { preview: () => true, summary: () => ({}), ids: () => [] },
+  ],
+  [
+    // the apply of the no-recoup rules (D-342): the counts; the rules created, closed and cancelled, the pseudonyms and ISRCs of the actions
+    'POST /ads/recoup-terms/apply',
+    {
+      preview: () => false,
+      summary: (response: unknown, body: Record<string, unknown>) => {
+        const r = asRecord(response);
+        const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+        return { items: n(body.items), created: n(r.created), closed: n(r.closed), cancelled: n(r.cancelled) };
+      },
+      ids: (response: unknown, body: Record<string, unknown>) => {
+        const r = asRecord(response);
+        const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+        const items = Array.isArray(body.items) ? body.items.map(asRecord) : [];
+        const named = items.flatMap((i) => [i.artistId, i.isrc, i.id]).filter((x): x is string => typeof x === 'string' && x !== '');
+        return [...list(r.created), ...list(r.closed), ...list(r.cancelled), ...named];
+      },
+    },
+  ],
+  [
     'POST /releases/preview/apply',
     {
       preview: () => false,
@@ -275,7 +303,7 @@ function buyoutItemIds(response: unknown, added: Record<string, unknown>[] | und
 
 /**
  * The own label of a write (D-169), in this order: `?label=` → `body.labelId` → the one distinct `labelId` of
- * `body.items[]` (`POST /ads`) → the `labelId` of the response for `RESPONSE_LABEL_ROUTES` → null.
+ * `body.items[]` (`POST /ads/apply`) → the `labelId` of the response for `RESPONSE_LABEL_ROUTES` → null.
  */
 export function labelOfWrite(
   routeKey: string,
@@ -316,7 +344,7 @@ function createdIdsOf(body: unknown): string[] {
     return typeof id === 'string' && id ? [id] : [];
   };
   if (Array.isArray(body)) return body.flatMap(one);
-  // a batch (POST /ads): the ids of the created records
+  // a batch (POST /ads/apply): the ids of the created records
   const created = asRecord(body).created;
   if (Array.isArray(created)) return created.flatMap(one);
   return one(body);

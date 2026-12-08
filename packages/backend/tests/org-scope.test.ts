@@ -270,6 +270,8 @@ describe('two organizations behind the login: the API (D-170)', () => {
     /** D-217: a sublabel of the register and a term of it */
     subl: string;
     sublTerm: string;
+    /** D-342: a no-recoup rule of advertising */
+    recoupTerm: string;
   };
   type Call = { params?: Record<string, string>; query?: Record<string, string>; body?: unknown; file?: { path: string; fileName: string } };
 
@@ -360,7 +362,12 @@ describe('two organizations behind the login: the API (D-170)', () => {
     const pubSongs = (await ok('b', 'get', '/publishing-v2/songs')) as unknown as { songId: string }[];
     await ok('b', 'post', '/publishing-v2/terms', { ownerId: ob.id, percent: '50', validFrom: '2026-01-01' });
     const opb = await ok('b', 'post', '/settlements/operations', { direction: 'in', amount: '1.00', artistId: ab.id, date: '2026-08-01', comment: 'B', labelId: lb.id });
-    const adb = await ok('b', 'post', '/ads', { items: [{ isrc: ISRC_B, month: '2026-07', amount: '5', labelId: lb.id }] });
+    const adb = await ok('b', 'post', '/ads/apply', { items: [{ isrc: ISRC_B, month: '2026-07', amount: '5', labelId: lb.id }] });
+    // D-342: B's no-recoup rule on its pseudonym of the split
+    const recoupB = await ok('b', 'post', '/ads/recoup-terms/apply', {
+      items: [{ action: 'set', artistId: ab.id, isrc: ISRC_B, recoveryPercent: '0', from: '2026-01', comment: 'B Recoup Secret' }],
+      expected: ['new'],
+    });
     const sublB = await ok('b', 'post', '/sublabels', { name: 'B Sublabel Secret' });
     // D-238: the metadata of B's recording and a platform entry
     await ok('b', 'patch', `/tracks/${ISRC_B}/meta`, { title: 'B Meta Secret', version: 'Secret Version' });
@@ -381,7 +388,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
       label: lb.id, sublabel: sb.id, file: fb.body.id, operation: opb.id, zeroParticipant: `zp-b-${sfx}`,
       ad: adb.created[0].id, isrc: ISRC_B, upc: UPC_B, account: '2799555', pubFile: pubFile.body.id, songwriter: pubWriters[0]?.id as string, song: pubSongs[0]?.songId as string,
       contract: cb.id, payee: payeeB.id, hold: holdB.id, answer: answerB.id, deal: dealB.id, buyoutItem: dealB.items[0].id,
-      subl: sublB.id, sublTerm: sublTermsB.body.termIds[0], platform: platformB.id, releasePlatform: releasePlatformB.id,
+      subl: sublB.id, sublTerm: sublTermsB.body.termIds[0], recoupTerm: recoupB.created[0], platform: platformB.id, releasePlatform: releasePlatformB.id,
       cut: (await ok('b', 'post', '/settlements/cuts', { labelId: lb.id, name: 'B cut Secret', cutDate: '2026-08-15' })).id,
       // D-171: a member of B and a (revoked) support grant of B
       member: (await ok('b', 'post', '/users', { login: `scope-bm-${sfx}`, password: PASSWORD, role: 'label_manager', labelIds: [lb.id] })).id,
@@ -395,7 +402,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     return {
       owner: u(), artist: u(), artist2: u(), track: u(), document: u(), split: u(), participation: u(), label: u(),
       sublabel: u(), file: u(), operation: u(), zeroParticipant: u(), ad: u(), isrc: 'QZTST2698888',
-      upc: '2698800000001', account: '2799666', member: u(), grant: u(), pubFile: u(), songwriter: u(), song: u(), contract: u(), payee: u(), hold: u(), answer: u(), deal: u(), buyoutItem: u(), cut: u(), subl: u(), sublTerm: u(), platform: u(), releasePlatform: u(),
+      upc: '2698800000001', account: '2799666', member: u(), grant: u(), pubFile: u(), songwriter: u(), song: u(), contract: u(), payee: u(), hold: u(), answer: u(), deal: u(), buyoutItem: u(), cut: u(), subl: u(), sublTerm: u(), recoupTerm: u(), platform: u(), releasePlatform: u(),
     };
   };
 
@@ -507,8 +514,15 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'GET /settlements/operations/:id/snapshot': (x) => ({ params: { id: x.operation } }),
     'GET /audit': (x) => ({ query: { entityId: x.owner } }),
     'GET /ads': (x) => ({ query: { isrc: x.isrc } }),
-    'POST /ads': (x) => ({ body: { items: [{ isrc: x.isrc, month: '2026-07', amount: '1', labelId: x.label }] } }),
-    'GET /ads/summary': (x) => ({ query: { label: x.label } }),
+    // D-342: the label of B is unknown under a (the label guard), as its pseudonym, sublabel and rule
+    'GET /ads/catalog': (x) => ({ query: { label: x.label } }),
+    'POST /ads/preview': (x) => ({ body: { items: [{ isrc: x.isrc, month: '2026-07', amount: '1', labelId: x.label }] } }),
+    'POST /ads/apply': (x) => ({ body: { items: [{ isrc: x.isrc, month: '2026-07', amount: '1', labelId: x.label }] } }),
+    'POST /money/ads/query': (x) => ({ query: { label: x.label }, body: { grain: 'isrc' } }),
+    'GET /ads/recoup-terms': (x) => ({ query: { artistId: x.artist, isrc: x.isrc } }),
+    'POST /ads/recoup-terms/preview': (x) => ({ body: { items: [{ action: 'set', artistId: x.artist, isrc: x.isrc, recoveryPercent: '0', from: '2026-01' }] } }),
+    'POST /ads/recoup-terms/apply': (x) => ({ body: { items: [{ action: 'cancel', id: x.recoupTerm, reason: 'scope' }], expected: ['cancels'] } }),
+    'PATCH /ads/recoup-terms/:id': (x) => ({ params: { id: x.recoupTerm }, body: { comment: 'into A' } }),
     'GET /ads/:id': (x) => ({ params: { id: x.ad } }),
     'PATCH /ads/:id': (x) => ({ params: { id: x.ad }, body: { comment: 'into A' } }),
     'POST /ads/:id/deactivate': (x) => ({ params: { id: x.ad }, body: { reason: 'r' } }),
@@ -646,7 +660,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     const notFound = (res: request.Response) => [res.status, res.body.error?.code];
     expect(notFound(await api('a', 'get', '/owners', { query: { label: B.label } }))).toEqual([404, 'not_found']);
     expect(notFound(await api('a', 'post', '/settlements/operations', { body: { direction: 'in', amount: '1', artistId: A.artist, date: '2026-08-01', labelId: B.label } }))).toEqual([404, 'not_found']);
-    expect(notFound(await api('a', 'post', '/ads', { body: { items: [{ isrc: ISRC_B, month: '2026-07', amount: '1', labelId: B.label }] } }))).toEqual([404, 'not_found']);
+    expect(notFound(await api('a', 'post', '/ads/apply', { body: { items: [{ isrc: ISRC_B, month: '2026-07', amount: '1', labelId: B.label }] } }))).toEqual([404, 'not_found']);
     const file = writeBelieve('2026-07', [{ isrc: ISRC_B, upc: UPC_B, net: '1' }], { account: B.account });
     expect(notFound(await as('a', request(app).post('/api/v1/sources/believe')).query({ label: B.label }).attach('file', file.path, file.fileName))).toEqual([404, 'not_found']);
     expect(notFound(await as('a', request(app).post('/api/v1/settlements/operations/import')).query({ label: B.label }).attach('file', file.path, 'operations.csv'))).toEqual([404, 'not_found']);

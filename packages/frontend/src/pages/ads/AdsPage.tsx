@@ -5,7 +5,7 @@ import { useLabel, useWriteLabel } from '../../lib/label';
 import type { ColDef } from 'ag-grid-community';
 import type { z } from 'zod';
 import type { adsQuery } from '@erp/shared/api-schemas';
-import type { AdSummary, AdView } from '@erp/shared/api-responses';
+import type { AdsMoneyRows, AdView } from '@erp/shared/api-responses';
 import { adQueries } from '../../api/queries/ads';
 import { ActionButton, OperatorNotice } from '../../components/ActionButton';
 import { EntityLink } from '../../components/EntityLink';
@@ -56,7 +56,8 @@ export function AdsPage() {
   const { labelId } = useLabel(); // the label view (D-169): the records the label pays
   const write = useWriteLabel(); // a record is written under a label: closed under «Все»
   const label = labelId ? { label: labelId } : {};
-  const summary = useQuery(adQueries.summary({ from: filter.from, to: filter.to, ...label }));
+  // D-342: the summary by month is the money as rows (grain month) under the payer of the switch; R5 rewrites the page
+  const summary = useQuery(adQueries.money({ grain: 'month', ...(filter.isrc ? { isrcs: [filter.isrc] } : {}), ...(filter.from ? { from: filter.from } : {}), ...(filter.to ? { to: filter.to } : {}) }, labelId ?? ''));
   const list = useQuery(adQueries.list({ ...filter, ...label, limit: LIST_LIMIT }));
   return (
     <div data-testid="ads-page" className="flex flex-col gap-4">
@@ -65,11 +66,11 @@ export function AdsPage() {
         subtitle={t.subtitle}
         toolbar={
           <div className="flex flex-wrap items-center gap-2">
-            <ActionButton name="create-ad" op="POST /ads" isDisabled={write.closed} reason={write.closed ? write.reason : undefined} onPress={() => setCreating('one')}>
+            <ActionButton name="create-ad" op="POST /ads/apply" isDisabled={write.closed} reason={write.closed ? write.reason : undefined} onPress={() => setCreating('one')}>
               {t.create.open}
             </ActionButton>
             <ActionButton
-              name="create-ads-batch" op="POST /ads"
+              name="create-ads-batch" op="POST /ads/apply"
               variant="secondary"
               isDisabled={write.closed}
               reason={write.closed ? write.reason : undefined}
@@ -105,55 +106,39 @@ export function AdsPage() {
   );
 }
 
-function SummaryTable(props: { data: AdSummary }) {
+function SummaryTable(props: { data: AdsMoneyRows }) {
   const s = t.summary;
   const total = props.data.totals;
   return (
-    <SimpleTable head={[s.month, s.label, s.count, s.amount, s.recovered, s.sublabels, s.ours, s.noSplit]} testId="ads-summary-table">
+    <SimpleTable head={[s.month, s.amount, s.recovered, s.ours]} testId="ads-summary-table">
       {props.data.rows.map((r) => (
-        <tr key={`${r.month}|${r.label}`} data-testid={`ads-summary-${r.month}-${r.label}`}>
+        <tr key={r.month} data-testid={`ads-summary-${r.month ?? ''}`}>
           <Td>
-            <Link className="text-accent hover:underline" to={`/ads?from=${r.month}&to=${r.month}`}>
+            <Link className="text-accent hover:underline" to={`/ads?from=${r.month ?? ''}&to=${r.month ?? ''}`}>
               {r.month}
             </Link>
           </Td>
-          <Td>{r.label === '?' ? s.unmapped : r.label}</Td>
-          <Td col="count">{r.count}</Td>
           <Td col="amount">
-            <Money value={r.amount} />
+            <Money value={r.spend ?? '0'} />
           </Td>
           <Td col="recovered">
-            <Money value={r.recoveredFromArtists} />
-          </Td>
-          <Td col="sublabels">
-            <Money value={r.borneBySublabels} />
+            <Money value={r.charged ?? '0'} />
           </Td>
           <Td col="ours">
-            <Money value={r.borneByUs} />
-          </Td>
-          <Td col="noSplit">
-            <Money value={r.noSplit} />
+            <Money value={r.unrecovered} />
           </Td>
         </tr>
       ))}
       <tr data-testid="ads-summary-total" className="border-t border-border font-medium">
         <Td>{s.total}</Td>
-        <Td> </Td>
-        <Td col="count">{total.count}</Td>
         <Td col="amount">
-          <Money value={total.amount} />
+          <Money value={total.spend} />
         </Td>
         <Td col="recovered">
-          <Money value={total.recoveredFromArtists} />
-        </Td>
-        <Td col="sublabels">
-          <Money value={total.borneBySublabels} />
+          <Money value={total.charged} />
         </Td>
         <Td col="ours">
-          <Money value={total.borneByUs} />
-        </Td>
-        <Td col="noSplit">
-          <Money value={total.noSplit} />
+          <Money value={total.unrecovered} />
         </Td>
       </tr>
     </SimpleTable>

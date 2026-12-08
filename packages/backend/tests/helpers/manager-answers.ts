@@ -91,8 +91,16 @@ export const MANAGER_ANSWER: Readonly<Record<string, 'L' | 'R' | 'O' | 'x'>> = {
   'GET /settlements/operations/:id/snapshot': 'R',
   'GET /audit': 'L',
   'GET /ads': 'L',
-  'POST /ads': 'L',
-  'GET /ads/summary': 'L',
+  // D-342: the expense is a fact through preview / apply, the catalog of its ISRCs and the money as rows under the
+  // manager's label (as the master ones); the no-recoup rules are the administrators' (approve / org, the owner's §8-4)
+  'GET /ads/catalog': 'L',
+  'POST /ads/preview': 'L',
+  'POST /ads/apply': 'L',
+  'POST /money/ads/query': 'L',
+  'GET /ads/recoup-terms': 'x',
+  'POST /ads/recoup-terms/preview': 'x',
+  'POST /ads/recoup-terms/apply': 'x',
+  'PATCH /ads/recoup-terms/:id': 'x',
   'GET /ads/:id': 'R',
   'PATCH /ads/:id': 'R',
   'POST /ads/:id/deactivate': 'R',

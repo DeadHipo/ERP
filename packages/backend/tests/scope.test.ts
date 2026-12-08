@@ -119,7 +119,11 @@ describe('unit scope of the facade (D-161)', () => {
       ['listAds', () => f.listAds({}), (r) => expect([r.filter.isrcs, r.units]).toEqual([[I(1), I(3)], 4])],
       ['listAds by isrc', () => f.listAds({ isrc: I(3) }), (r) => expect(r.units).toBe(2)],
       ['getAd', () => f.getAd(adId), (r) => expect([r.filter.isrcs, r.units]).toEqual([[I(1)], 2])],
-      ['adsSummary', () => f.adsSummary({}), (r) => expect(r.units).toBe(4)],
+      // D-342: the advertising as rows reads the units of the ISRCs of the records; every grain answers as the full calculation
+      ['adsMoney isrc', () => f.adsMoney({ grain: 'isrc' }), (r) => expect([r.filter.isrcs, r.units]).toEqual([[I(1), I(3)], 4])],
+      ['adsMoney artist,isrc,month', () => f.adsMoney({ grain: 'artist,isrc,month', isrcs: [I(1)] }), (r) => expect([r.filter.isrcs, r.units]).toEqual([[I(1)], 2])],
+      ['adsMoney bearer', () => f.adsMoney({ grain: 'bearer' }), (r) => expect(r.units).toBe(4)],
+      ['adsMoney artist', () => f.adsMoney({ grain: 'artist', artistIds: [c.id('A')] }), (r) => expect(r.units).toBe(4)],
       // D-162: a list of ISRCs (the visible rows of P5) narrows the units, the splits, the tracks and the names
       [
         'trackSummary isrcs',
@@ -790,8 +794,8 @@ describe('the label as a book (D-168)', () => {
     // under a label = the full answer restricted to the records the label pays (D-169: the payer, not the line)
     const allAds = (await f.listAds()).items;
     for (const id of [zero, echo]) expect(text((await f.listAds({ labelId: id })).items)).toBe(text(allAds.filter((x) => x.labelId === id)));
-    expect((await f.adsSummary({ labelId: echo })).rows.map((r) => [r.label, r.amount.toFixed()])).toEqual([['Echo8', '5']]);
-    expect((await f.adsSummary()).totals.amount.toFixed()).toBe('15');
+    expect((await f.adsMoney({ grain: 'month' }, echo)).rows.map((r) => [r.month, r.spend?.toFixed()])).toEqual([['2026-03', '5']]);
+    expect((await f.adsMoney({ grain: 'isrc' })).totals.spend.toFixed()).toBe('15');
     // the reconciliation and the overview: «Все» with the book of its files' label on every row (D-169)
     const recon = await f.reconciliation();
     const books = (account: string) => {

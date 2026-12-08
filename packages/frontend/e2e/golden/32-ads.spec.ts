@@ -25,9 +25,9 @@ test('under «Все» the create buttons are closed; the API refuses an item wi
   await expect(page.getByTestId('action-create-ad')).toBeDisabled();
   await expect(page.getByTestId('action-create-ads-batch')).toBeDisabled();
   await expect(page.getByTestId('ads-page')).toContainText('выберите лейбл');
-  const refused = await apiPost(page.request, '/ads', { items: [{ isrc: ISRC, month: '2026-01', amount: '1' }] });
-  expect(refused.status).toBe(400);
-  expect(refused.code).toBe('label_required');
+  const refused = await apiPost(page.request, '/ads/apply', { items: [{ isrc: ISRC, month: '2026-01', amount: '1' }] });
+  expect(refused.status).toBe(422); // D-342: the row error label_required refuses the batch
+  expect(refused.code).toBe('ads_invalid');
 });
 
 test('add one expense on the page under 0to8: 15 at 100 % → charged 15, payable 45', async ({ page }) => {
@@ -129,6 +129,6 @@ test('the list filters by ISRC and the summary has its total', async ({ page }) 
   await openAs(page, `/ads?isrc=${ISRC}&label=${labelOf('0to8')}`);
   await settled(page);
   await expect(page.getByTestId('ads-count')).toContainText('Найдено записей: 1');
-  await expect(page.getByTestId('ads-summary-2026-02-0to8')).toBeVisible();
+  await expect(page.getByTestId('ads-summary-2026-02')).toBeVisible();
   await expect(page.getByTestId('ads-list').locator('[data-col="payer"]').first()).toHaveAttribute('data-label-id', labelOf('0to8'));
 });

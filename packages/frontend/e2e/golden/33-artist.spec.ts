@@ -105,7 +105,7 @@ test('the owner page links to the pseudonym; the splits list and the document ca
 
 test('S24/2 A (actor): an expense of 10 on its ISRC is charged to the pseudonym at once and shows on both cards', async ({ page, request }) => {
   const k = sc(24, 2);
-  const created = await apiPost(request, '/ads', { items: [{ isrc: isrc(24, 2, 1), month: '2026-03', amount: '10', comment: 'e2e artist ad', labelId: labelOf('0to8') }] });
+  const created = await apiPost(request, '/ads/apply', { items: [{ isrc: isrc(24, 2, 1), month: '2026-03', amount: '10', comment: 'e2e artist ad', labelId: labelOf('0to8') }] });
   expect(created.status).toBe(201);
   const adId = (created.body as { created: { id: string }[] }).created[0]?.id ?? '';
   await openArtist(page, k.artists.A ?? '');

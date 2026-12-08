@@ -35,7 +35,10 @@ export const MONEY_KEYS: readonly (readonly [string, string])[] = [
   // D-257: no ['releases', 'detail']: the card of a release has no money, its blocks read ['money', 'master']
   ['documents', 'uses'],
   ['ads', 'list'],
-  ['ads', 'summary'],
+  // D-342: the summary left with GET /ads/summary; the catalog, the money as rows and the rules
+  ['ads', 'catalog'],
+  ['ads', 'money'],
+  ['ads', 'terms'],
 ];
 
 export function isMoneyKey(queryKey: readonly unknown[]): boolean {

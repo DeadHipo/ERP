@@ -2497,32 +2497,223 @@ export const adViewSchema = adExpenseSchema.extend({
 export type AdView = z.infer<typeof adViewSchema>;
 
 export const adListSchema = z.object({ count: z.number().int(), items: z.array(adViewSchema) });
-export const adsCreatedSchema = z.object({ created: z.array(adExpenseSchema) });
-export const adSummarySchema = z.object({
+/** `POST /ads/apply` (D-342): the records written. */
+export const adsAppliedSchema = z.object({ created: z.array(adExpenseSchema).describe('The records written, in the order of the items') });
+export type AdsApplied = z.infer<typeof adsAppliedSchema>;
+
+const adBearerRef = z
+  .object({
+    kind: z.enum(['label', 'sublabel']).describe('label: an own label (the payer); sublabel: a sublabel of the register'),
+    id: z.string().describe('The id of the label or sublabel'),
+    name: z.string().nullable().describe('The name of the label or sublabel'),
+  })
+  .describe('Who bears the piece in the reports (D-341)');
+const adPieceCause = z.enum(['term', 'bought', 'no_split', 'no_artist']).describe('Why the piece is not recovered: a no-recoup rule, a buyout, no split, no bearing row');
+
+/** `POST /ads/preview` (D-342): what the apply would write and what it would charge; nothing is written. */
+export const adsPreviewSchema = z.object({
   rows: z.array(
     z.object({
-      month,
-      label: z.string().describe("the payer by name (D-169; '?' for a record without a label)"),
-      count: z.number().int(),
-      amount: money,
-      recoveredFromArtists: money.describe(D.recoveredFromArtists),
-      borneBySublabels: money.describe(D.borneBySublabels),
-      borneByUs: money.describe(D.borneByUs),
-      noSplit: money.describe(D.noSplit),
+      index: z.number().int().describe('The position of the item in the request (from 0)'),
+      class: z.enum(['new', 'error']).describe('new: the apply writes it; error: the apply refuses the batch (422 ads_invalid)'),
+      isrc: z.string().describe('The ISRC as it will be stored (upper case), or as sent for an error row'),
+      month: z.string().describe('The month of the expense, YYYY-MM'),
+      amount: z.string().describe('The amount as it will be stored, or as sent for an error row'),
+      labelId: z.string().nullable().describe('The payer'),
+      comment: z.string().describe('The comment as it will be stored'),
+      error: z.object({ code: z.string().describe('The error code'), message: z.string().describe('The error in words') }).nullable().describe('Why the row is refused'),
+      warnings: z
+        .array(
+          z.object({
+            code: z.enum(['no_split', 'outside_book', 'same_as']).describe('no_split: the ISRC has no split at the month (all unrecovered); outside_book: the payer is not the book of the ISRC income at the month; same_as: an active record of the same ISRC, month and amount exists (a repeat?)'),
+            adId: z.string().nullable().describe('same_as: the active record of the same ISRC, month and amount'),
+            bookLabelName: z.string().nullable().describe('outside_book: the book of the ISRC income at the month'),
+          }),
+        )
+        .describe('Hints, never refusals'),
+      status: z.enum(['allocated', 'no_split', 'no_artist']).nullable().describe('How the expense would be allocated (null for an error row)'),
+      charged: money.describe('What the expense would charge to the artists (Σ recovered of its parts)'),
+      unrecovered: money.describe('What would stay unrecovered (the label\'s)'),
     }),
   ),
+  totals: z.object({
+    rows: z.number().int().describe('Items of the request'),
+    new: z.number().int().describe('Rows the apply writes'),
+    errors: z.number().int().describe('Rows refused'),
+    warnings: z.number().int().describe('Rows with a hint'),
+    spend: money.describe('Σ amounts of the new rows'),
+    charged: money.describe('Σ charged of the new rows'),
+    unrecovered: money.describe('Σ unrecovered of the new rows'),
+  }),
+  calculatedAt: timestamp,
+});
+export type AdsPreview = z.infer<typeof adsPreviewSchema>;
+
+/** `GET /ads/catalog` (D-342): one page of the ISRCs with active expenses; no calculation. */
+export const adsCatalogPageSchema = z.object({
+  items: z.array(
+    z.object({
+      isrc: z.string().describe(D.isrc),
+      spend: money.describe('Σ amounts of the active expenses of the ISRC under the filters (a sum of facts, no calculation)'),
+      expenses: z.number().int().describe('Active expense records of the ISRC under the filters'),
+      terms: z.number().int().describe('No-recoup rules of the ISRC (in force or closed, not cancelled)'),
+      firstMonth: z.string().describe('The first month of its expenses, YYYY-MM'),
+      lastMonth: z.string().describe('The last month of its expenses, YYYY-MM'),
+    }),
+  ),
+  total: z.number().int().describe('ISRCs of the whole list after the search and the filters, before limit and offset'),
+  limit: z.number().int().describe('The size of this page (default 50, at most 500)'),
+  offset: z.number().int().describe('The ISRCs skipped before this page'),
+});
+export type AdsCatalogPage = z.infer<typeof adsCatalogPageSchema>;
+
+const adsMoneyCols = {
+  spend: money.describe('The expense: at the grains with artist the part of the pseudonym, else the amounts of the records (of the parts of artistIds when given)'),
+  charged: money.describe('What is charged to the artists (recovered: a debt position on the pseudonym, D-157)'),
+  unrecovered: money.describe('What is not recovered: the label\'s in the money (D-232)'),
+};
+
+/** `POST /money/ads/query` (D-342): the advertising allocation as rows; the same allocation the balance reads. */
+export const adsMoneyRowsSchema = z.object({
+  rows: z.array(
+    z.object({
+      isrc: z.string().optional().describe('The ISRC (grains with isrc)'),
+      month: z.string().optional().describe('The month of the expenses, YYYY-MM (grains with month)'),
+      artistId: z.string().nullable().optional().describe('The pseudonym (grains with artist); null = the expenses without a bearing row (no_split / no_artist), all unrecovered'),
+      pseudonym: z.string().nullable().optional().describe('The pseudonym by name (grains with artist)'),
+      ...adsMoneyCols,
+      spend: adsMoneyCols.spend.optional(),
+      charged: adsMoneyCols.charged.optional(),
+      part: money.optional().describe('The part of the expense by the split (grains with artist)'),
+      bought: money.optional().describe('Of the part, what a buyout bought: never charged (grains with artist)'),
+      noOwner: z.boolean().optional().describe('The pseudonym has no owner: the charge counts on the pseudonym and reaches a book once it has one (grains with artist)'),
+      share: money.nullable().optional().describe('The signed share of the pseudonym in the split of the month (grain artist,isrc,month)'),
+      percent: money.nullable().optional().describe('The recovery percent applied: the rule\'s, else 100 (grain artist,isrc,month)'),
+      source: z
+        .enum(['default', 'term', 'bought', 'mc', 'label_row', 'zero_share', 'no_split', 'no_artist'])
+        .optional()
+        .describe('Why it is charged so (grain artist,isrc,month): default 100 %, a no-recoup rule, a buyout, an MC row, a label row, share 0 (these three bear nothing), or no bearing row'),
+      termId: z.string().nullable().optional().describe('The no-recoup rule in force (grain artist,isrc,month)'),
+      termComment: z.string().nullable().optional().describe('The basis of that rule'),
+      pieces: z
+        .array(z.object({ amount: money.describe('The piece of the unrecovered part'), cause: adPieceCause, bearer: adBearerRef }))
+        .optional()
+        .describe('The unrecovered part by bearer (grain artist,isrc,month; reports only, D-341)'),
+      bearer: adBearerRef.optional().describe('The bearer (grain bearer)'),
+      byCause: z
+        .object({
+          term: money.describe('Of a no-recoup rule'),
+          bought: money.describe('Of a buyout'),
+          no_split: money.describe('Of an expense without a split'),
+          no_artist: money.describe('Of an expense without a bearing row'),
+        })
+        .optional()
+        .describe('The unrecovered part of the bearer by cause (grain bearer)'),
+    }),
+  ).describe('One row per key of the grain, sorted by its key'),
   totals: z
     .object({
-      count: z.number().int(),
-      amount: money,
-      recoveredFromArtists: money.describe(D.recoveredFromArtists),
-      borneBySublabels: money.describe(D.borneBySublabels),
-      borneByUs: money.describe(D.borneByUs),
-      noSplit: money.describe(D.noSplit),
+      ...adsMoneyCols,
+      noOwnerCharged: money.describe('Of charged, what is charged to pseudonyms without an owner (no book shows it yet)'),
     })
-    .describe('The sums of the rows of the period'),
+    .describe('The sums of every row'),
+  calculatedAt: timestamp,
 });
-export type AdSummary = z.infer<typeof adSummarySchema>;
+export type AdsMoneyRows = z.infer<typeof adsMoneyRowsSchema>;
+
+/** A no-recoup rule (D-340). */
+export const recoupTermSchema = z.object({
+  id: z.string(),
+  artistId: z.string().describe(D.artistId),
+  isrc: z.string().describe(D.isrc),
+  recoveryPercent: money.describe('What the pseudonym recovers of its part, 0..100'),
+  from: z.string().describe('The first month, YYYY-MM'),
+  to: z.string().nullable().describe('The last month in force, inclusive, YYYY-MM; null = open'),
+  validFrom: z.string().describe('The stored first day'),
+  validTo: z.string().nullable().describe('The stored exclusive bound (the first day after the last month); null = open'),
+  bearerSublabelId: z.string().nullable().describe('The sublabel that bears the unrecovered part in the reports; null = the default (the sublabel of the ISRC, else the payer)'),
+  comment: z.string(),
+  createdAt: timestamp,
+  createdBy: z.string().describe('The operator who created it'),
+  closedAt: timestamp.nullable(),
+  closedBy: z.string().nullable().describe('The operator who closed it'),
+  cancelledAt: timestamp.nullable(),
+  cancelledBy: z.string().nullable().describe('The operator who cancelled it'),
+  cancelReason: z.string().nullable().describe('Why it was cancelled'),
+});
+export type RecoupTermView = z.infer<typeof recoupTermSchema>;
+export const recoupTermListSchema = z.object({
+  items: z.array(recoupTermSchema),
+  total: z.number().int().describe('Rules after the filters, before limit and offset'),
+  limit: z.number().int().describe('The size of this page'),
+  offset: z.number().int().describe('The rules skipped before this page'),
+});
+
+const recoupClass = z.enum(['new', 'replaces', 'unchanged', 'overlap', 'closes', 'cancels', 'error']);
+/** `POST /ads/recoup-terms/preview` (D-342): the classes of the actions and what they change; nothing is written. */
+export const recoupTermsPreviewSchema = z.object({
+  rows: z.array(
+    z.object({
+      index: z.number().int().describe('The position of the action in the request (from 0)'),
+      action: z.enum(['set', 'close', 'cancel']).describe('The action'),
+      class: recoupClass.describe('new; replaces (closes the open rule termId at its first month); unchanged (the same rule is in force: nothing written); overlap (the apply refuses: 409 recoup_term_overlap); closes; cancels; error'),
+      termId: z.string().nullable().describe('replaces / overlap / unchanged: the rule it meets; close / cancel: the rule'),
+      artistId: z.string().nullable().describe(D.artistId),
+      pseudonym: z.string().nullable().describe(D.pseudonym),
+      isrc: z.string().nullable().describe(D.isrc),
+      recoveryPercent: money.nullable().describe('The recovery percent of the rule'),
+      validFrom: z.string().nullable().describe('The first day'),
+      validTo: z.string().nullable().describe('The exclusive bound; null = open'),
+      bearerSublabelId: z.string().nullable().describe('The bearer sublabel'),
+      comment: z.string(),
+      newValidTo: z.string().nullable().describe('replaces / closes: the new exclusive bound of the rule closed'),
+      reason: z.string().nullable().describe('cancels: the reason'),
+      error: z.object({ code: z.string().describe('The error code'), message: z.string().describe('The error in words') }).nullable().describe('Why the action is refused'),
+      warnings: z
+        .array(
+          z.object({
+            code: z.enum(['not_in_split', 'mc_row', 'label_row', 'zero_share', 'bought_whole']).describe('In these months the rule changes nothing: the pseudonym is not a split row (or only a participant), an MC row, a label row, a row of share 0, or the seller of its whole share'),
+            firstMonth: z.string().describe('The first such month, YYYY-MM'),
+            lastMonth: z.string().describe('The last such month, YYYY-MM'),
+            months: z.number().int().describe('How many such months'),
+          }),
+        )
+        .describe('Hints of a set action (never refusals)'),
+    }),
+  ),
+  changes: z
+    .array(
+      z.object({
+        artistId: z.string().describe(D.artistId),
+        pseudonym: z.string().describe(D.pseudonym),
+        isrc: z.string().describe(D.isrc),
+        month: z.string().describe('The month of the expenses, YYYY-MM'),
+        before: money.describe('Charged to the pseudonym now'),
+        after: money.describe('Charged after the apply'),
+        positionChange: money.describe('before − after: what the position of the pseudonym gains (negative = loses)'),
+      }),
+    )
+    .describe('Per pseudonym, ISRC and month of an expense where the charge changes'),
+  totals: z.object({
+    new: z.number().int().describe('Actions of class new'),
+    replaces: z.number().int().describe('Actions of class replaces'),
+    unchanged: z.number().int().describe('Actions of class unchanged'),
+    overlap: z.number().int().describe('Actions of class overlap'),
+    closes: z.number().int().describe('Actions of class closes'),
+    cancels: z.number().int().describe('Actions of class cancels'),
+    error: z.number().int().describe('Actions refused'),
+    before: money.describe('Σ before of the changes'),
+    after: money.describe('Σ after of the changes'),
+    positionChange: money.describe('Σ positionChange'),
+  }),
+  calculatedAt: timestamp,
+});
+export type RecoupTermsPreview = z.infer<typeof recoupTermsPreviewSchema>;
+export const recoupTermsAppliedSchema = z.object({
+  created: z.array(z.string()).describe('The ids of the rules created'),
+  closed: z.array(z.string()).describe('The ids of the rules closed (replaced or closed)'),
+  cancelled: z.array(z.string()).describe('The ids of the rules cancelled'),
+});
 
 // ---- the login and the organizations (stage 2, D-170) ----
 

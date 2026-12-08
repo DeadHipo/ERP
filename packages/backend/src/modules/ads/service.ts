@@ -466,7 +466,7 @@ export function createAdsService(db: Db, org: OrgScope) {
     classifyTerms: classify,
     /**
      * Writes a classified batch (inside the caller's transaction, after `classifyTerms` in it): refuses an `overlap`
-     * (409 `recoup_term_overlap`) or an error row (422 `terms_invalid`). Returns the ids written.
+     * (409 `recoup_term_overlap`) or an error row (400 `terms_invalid`). Returns the ids written.
      */
     async writeTerms(rows: readonly RecoupTermPlanRow[], operator: string) {
       const bad = rows.filter((r) => r.class === 'error');

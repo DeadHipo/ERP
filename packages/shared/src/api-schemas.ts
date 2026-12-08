@@ -679,14 +679,20 @@ export const recoveryPercent = z.string().regex(/^\d+(\.\d{1,2})?$/, 'expected 0
 
 export const adExpenseInput = z
   .object({
-    isrc: z.string().describe('The track the expense is bound to (its split decides the parts), required (400 isrc_required)'),
+    isrc: z.string().describe('The track the expense is bound to (its split decides the parts), required (row error isrc_required)'),
     month: month.describe('The month of the expense, YYYY-MM'),
     amount: adAmount.describe('USD, > 0, up to 12 decimals'),
-    labelId: z.string().optional().describe('The payer (D-169): the own label whose book the expense charges; required (400 label_required)'),
-    comment: z.string().optional().describe('Free text'),
+    labelId: z.string().optional().describe('The payer (D-169): the own label whose book the expense charges; required (row error label_required)'),
+    comment: z.string().max(2000).optional().describe('Free text'),
   })
   .strict();
-export const createAdsBody = z.object({ items: z.array(adExpenseInput).min(1).max(20000) });
+/**
+ * `POST /ads/preview` and `POST /ads/apply` (D-342): a batch of expenses (facts). The fields of the old record
+ * (percent, pseudonym, scope, external ref, bearer) are refused by the strict item (400).
+ */
+export const adsBatchBody = z.strictObject({
+  items: z.array(adExpenseInput).min(1).max(20000).describe('The expenses, 1 to 20000; the apply writes all of them or none'),
+});
 export const updateAdBody = z
   .object({
     labelId: z.string().min(1).optional().describe('The payer (D-169): an own label'),
@@ -694,7 +700,7 @@ export const updateAdBody = z
   })
   .strict()
   .refine((b) => b.labelId !== undefined || b.comment !== undefined, 'labelId or comment');
-export const deactivateAdBody = z.object({ reason: z.string().min(1) });
+export const deactivateAdBody = z.object({ reason: z.string().min(1).describe('Why the record is deactivated (not kept in the audit)') });
 export const adsQuery = z.object({
   isrc: z.string().optional().describe('Only this ISRC'),
   from: month.optional().describe('First month of the period'),
@@ -704,7 +710,82 @@ export const adsQuery = z.object({
   offset: z.coerce.number().int().min(0).optional().describe('Rows to skip from the start of the list'),
   ...labelQuery.shape,
 });
-export const adsSummaryQuery = z.object({ from: month.optional().describe('First month, YYYY-MM'), to: month.optional().describe('Last month, YYYY-MM'), ...labelQuery.shape });
+/** `GET /ads/catalog` (D-342): one page of the ISRCs with active expenses, found, filtered and sorted on the server. */
+export const adsCatalogQuery = labelQuery.extend({
+  ...pageQuery.shape,
+  q: z
+    .string()
+    .max(200)
+    .optional()
+    .describe('Text to find (any case) in the title of the track meta, a pseudonym of a split row or participation, or the ISRC (dashes and spaces ignored), as GET /tracks/catalog'),
+  artistId: z.string().max(64).optional().describe('Only the ISRCs where this pseudonym has a split row in any version (the way from the artist card)'),
+  from: month.optional().describe('Only the expenses of this month or later, YYYY-MM'),
+  to: month.optional().describe('Only the expenses of this month or earlier, YYYY-MM'),
+  hasTerm: z.enum(['true', 'false']).optional().describe('true: only the ISRCs with a no-recoup rule (in force or closed, not cancelled); false: only those without'),
+  sort: z.enum(['isrc', 'title', 'spend']).optional().describe('The order: by ISRC (default), by the shown title (no title last) or by the sum of the expenses'),
+  dir: z.enum(['asc', 'desc']).optional().describe('The direction of the order (default asc)'),
+});
+export const ADS_MONEY_GRAINS = ['isrc', 'month', 'isrc,month', 'artist', 'artist,isrc', 'artist,isrc,month', 'bearer'] as const;
+/** `POST /money/ads/query` (D-342): the allocation of the advertising as rows; a read sent as a POST. */
+export const adsMoneyQueryQuery = labelQuery;
+export const adsMoneyQueryBody = z.strictObject({
+  isrcs: z
+    .array(z.string().max(32))
+    .min(1)
+    .max(1000)
+    .optional()
+    .describe('The ISRCs, 1 to 1000 (a repeated one counts once); absent = every ISRC with an expense under the other filters (the totals of the page)'),
+  from: month.optional().describe('Only the expenses of this month or later, YYYY-MM'),
+  to: month.optional().describe('Only the expenses of this month or earlier, YYYY-MM'),
+  artistIds: z
+    .array(z.string().max(64))
+    .min(1)
+    .max(1000)
+    .optional()
+    .describe('Only the parts of these pseudonyms (the rows without a pseudonym, no_split / no_artist, are left out)'),
+  grain: z.enum(ADS_MONEY_GRAINS).describe('The rows: per ISRC, month, ISRC and month, pseudonym, pseudonym and ISRC, pseudonym, ISRC and month, or bearer of the unrecovered part'),
+});
+/** `GET /ads/recoup-terms` (D-342): the no-recoup rules. */
+export const recoupTermsQuery = z.object({
+  artistId: z.string().max(64).optional().describe('Only the rules of this pseudonym'),
+  isrc: z.string().max(32).optional().describe('Only the rules of this ISRC'),
+  at: month.optional().describe('Only the rules in force this month, YYYY-MM'),
+  bearerSublabelId: z.string().max(64).optional().describe('Only the rules whose bearer is this sublabel'),
+  includeCancelled: z.enum(['true', 'false']).optional().describe('true: the cancelled rules too'),
+  ...pageQuery.shape,
+});
+const recoupTermSetAction = z.strictObject({
+  action: z.literal('set').describe('set: a new rule (it may replace an open one from its first month)'),
+  artistId: z.string().min(1).max(64).describe('The pseudonym whose part the rule recovers (404 when unknown)'),
+  isrc: z.string().max(32).describe('The ISRC of the rule (required)'),
+  recoveryPercent: recoveryPercent.describe('What the pseudonym recovers of its part, 0..100 (0 = nothing), up to 2 decimals'),
+  from: month.describe('The first month, YYYY-MM'),
+  to: month.nullable().optional().describe('The last month in force, inclusive, YYYY-MM; absent or null = open'),
+  bearerSublabelId: z.string().max(64).nullable().optional().describe('Who bears the unrecovered part in the reports: a sublabel of the register (404 when unknown); absent = the sublabel of the ISRC, else the payer'),
+  comment: z.string().max(2000).optional().describe('The basis of the rule, free text'),
+});
+const recoupTermCloseAction = z.strictObject({
+  action: z.literal('close').describe('close: the rule ends after a month'),
+  id: z.string().min(1).max(64).describe('The rule to close'),
+  lastMonth: month.describe('The last month in force, inclusive, YYYY-MM'),
+});
+const recoupTermCancelAction = z.strictObject({
+  action: z.literal('cancel').describe('cancel: the rule never acted (the past is recalculated)'),
+  id: z.string().min(1).max(64).describe('The rule to cancel'),
+  reason: z.string().min(1).max(2000).describe('Why the rule is cancelled'),
+});
+export const recoupTermAction = z.discriminatedUnion('action', [recoupTermSetAction, recoupTermCloseAction, recoupTermCancelAction]);
+export const RECOUP_TERM_CLASSES = ['new', 'replaces', 'unchanged', 'overlap', 'closes', 'cancels', 'error'] as const;
+export const recoupTermsPreviewBody = z.strictObject({
+  items: z.array(recoupTermAction).min(1).max(1000).describe('The actions, 1 to 1000, in order: each sees the earlier ones'),
+});
+export const recoupTermsApplyBody = z.strictObject({
+  items: recoupTermsPreviewBody.shape.items,
+  expected: z
+    .array(z.enum(RECOUP_TERM_CLASSES))
+    .describe('The class of every action as the preview showed it, in the order of items (another class now: 409 recoup_terms_changed)'),
+});
+export const updateRecoupTermBody = z.strictObject({ comment: z.string().max(2000).describe('The new basis of the rule (money unchanged)') });
 
 // ---- the login and the organizations (stage 2, D-170) ----
 

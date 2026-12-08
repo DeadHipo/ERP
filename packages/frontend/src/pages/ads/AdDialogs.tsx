@@ -38,7 +38,7 @@ export function CreateAdDialog(props: { onClose: () => void; isrc?: string }) {
   const typedIsrc = isrc.trim();
   const run = useAction(
     () =>
-      api.ads.create({
+      api.ads.apply({
         items: [
           {
             isrc: typedIsrc,
@@ -64,7 +64,7 @@ export function CreateAdDialog(props: { onClose: () => void; isrc?: string }) {
         subtitle={t.create.subtitle}
         footer={
           <ActionButton
-            name="ad-create-submit" op="POST /ads"
+            name="ad-create-submit" op="POST /ads/apply"
             isDisabled={!filled}
             reason={filled ? undefined : ru.actions.hints.fillFields}
             isPending={run.isPending}
@@ -111,7 +111,7 @@ export function BatchAdDialog(props: { onClose: () => void }) {
   const bad = rows.filter((r) => r.error !== null);
   const run = useAction(
     () =>
-      api.ads.create({
+      api.ads.apply({
         items: good.map((r) => ({
           isrc: r.isrc,
           month: r.month,
@@ -135,7 +135,7 @@ export function BatchAdDialog(props: { onClose: () => void }) {
         subtitle={b.subtitle}
         footer={
           <ActionButton
-            name="ad-batch-submit" op="POST /ads"
+            name="ad-batch-submit" op="POST /ads/apply"
             isDisabled={!ready}
             reason={ready ? undefined : ru.actions.hints.fillFields}
             isPending={run.isPending}
