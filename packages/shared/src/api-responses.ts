@@ -2473,6 +2473,23 @@ export const adViewSchema = adExpenseSchema.extend({
         .describe('The rows of the split in force that bear no advertising'),
       unrecovered: money.describe(D.unrecovered),
       borneBy: z.object({ kind: z.literal('ours'), amount: money }).describe('The unrecovered part is the label\'s in the money (D-232)'),
+      pieces: z
+        .array(
+          z.object({
+            amount: money.describe('The piece of the unrecovered part'),
+            bearer: z
+              .object({
+                kind: z.enum(['label', 'sublabel']),
+                id: z.string(),
+                name: z.string().nullable().describe('The name of the label or sublabel'),
+              })
+              .describe('Who bears the piece in the reports (D-341): `bought` the payer; `term` the rule\'s sublabel, else the sublabel of the ISRC, else the payer'),
+            cause: z.enum(['term', 'bought', 'no_split', 'no_artist']).describe('Why the piece is not recovered'),
+            artistId: z.string().nullable().describe('The pseudonym of the part (null for an expense without parts)'),
+            termId: z.string().nullable().describe('The no-recoup rule of the part'),
+          }),
+        )
+        .describe('The unrecovered part by bearer (D-341, reports only; Σ = unrecovered)'),
     })
     .nullable()
     .describe('What the calculation decides for the record (null when it is deactivated)'),
@@ -3291,10 +3308,10 @@ export const sublabelReportSchema = z.object({
         isrc: z.string().describe('The ISRC of the expense'),
         month: month.describe('The month of the expense'),
         amount: money.describe('The expense'),
-        unrecovered: money.describe('What the artists do not return: borne by this sublabel'),
+        unrecovered: money.describe('The pieces of the unrecovered part this sublabel bears (D-341: its rule pieces and the rest on its ISRC)'),
       }),
     )
-    .describe('The advertising whose unrecovered part this sublabel bears, set on the record by hand (D-231)'),
+    .describe('The expenses of which this sublabel bears a piece of the unrecovered part (D-341, `ad-bearer.ts`)'),
   adsTotal: money.describe('Σ unrecovered of the advertising the sublabel bears'),
   amountAfterAds: money.describe('The part of the sublabel (total.amount) minus the advertising it bears'),
 });

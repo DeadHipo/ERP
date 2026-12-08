@@ -112,7 +112,7 @@ export function openFacade(config: FacadeConfig) {
     ...payoutsPart,
     ...auditApi(ctx),
     ...searchApi(ctx),
-    ...adsApi(ctx),
+    ...adsApi(ctx, { links }),
     ...catalogApi(ctx),
     ...trackMetaApi(ctx),
     ...releaseMetaApi(ctx),

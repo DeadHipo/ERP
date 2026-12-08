@@ -78,11 +78,48 @@ describe('the report of a sublabel by its terms (D-219)', () => {
       '﻿"month";"isrc";"title";"artists";"label_share";"percent";"amount";"status";"reason"',
       `"2026-07";"${T1}";"Song 1";"Report Artist";"50";"50";"25";"confirmed";""`,
     ]);
-    // advertising borne by the sublabel by hand (D-231): its unrecovered part is shown and taken off the part
-    expect(r.ads).toEqual([]);
-    // D-340: the bearer of a record is gone; the bearer by the rules and the terms of the month: D-341
+    // no advertising on its tracks: nothing borne (D-341: `ad-bearer.ts`, the next case)
+    expect([r.ads, r.adsTotal, r.amountAfterAds]).toEqual([[], '0', '26.25']);
 
     await expect(f.sublabelReport('nope')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('D-341: bears the pieces of the unrecovered part on its ISRCs and those of the rules naming it, never the recovered part', async () => {
+    const { f, sub, appendix, artist } = await world();
+    const zero = f.testLabels['0to8'];
+    const other = (await f.createSublabel('Sub Q')).id;
+    await f.addSublabelTerms(sub, { percent: '50', validFrom: '2026-07', documentId: appendix, items: [{ isrc: T1 }, { isrc: T2 }] }, { dryRun: false }, 'tester');
+    const { created } = await f.createAds([
+      { isrc: T1, month: '2026-07', amount: '40', labelId: zero },
+      { isrc: T2, month: '2026-07', amount: '10', labelId: zero },
+      { isrc: T1, month: '2026-08', amount: '6', labelId: zero },
+    ]);
+    // by default the artist returns all of T1 (one bearing row): only T2's (no split) is unrecovered, on the ISRC's sublabel
+    let r = await f.sublabelReport(sub);
+    expect(r.ads.map((a) => [a.isrc, a.month, a.amount, a.unrecovered])).toEqual([[T2, '2026-07', '10', '10']]);
+    // a rule of 0 % on T1 from July: its piece is the sublabel's of the ISRC; from August a rule naming Sub Q replaces it
+    const m = f.modules.ads;
+    const terms = async (actions: Parameters<typeof m.classifyTerms>[0]) =>
+      f.db.transaction(async () => m.writeTerms(await m.classifyTerms(actions), 'tester'));
+    await terms([{ action: 'set', artistId: artist.id, isrc: T1, recoveryPercent: '0', from: '2026-07' }]);
+    await terms([{ action: 'set', artistId: artist.id, isrc: T1, recoveryPercent: '50', from: '2026-08', bearerSublabelId: other }]);
+    r = await f.sublabelReport(sub);
+    expect(r.ads.map((a) => [a.isrc, a.month, a.amount, a.unrecovered])).toEqual([
+      [T1, '2026-07', '40', '40'],
+      [T2, '2026-07', '10', '10'],
+    ]);
+    expect([r.adsTotal, r.total.amount, r.amountAfterAds]).toEqual(['50', '27.5', '-22.5']);
+    // Sub Q has no term on T1, its rule brings the ISRC into its report: half of August's 6 is not returned
+    const q = await f.sublabelReport(other);
+    expect([q.rows, q.ads.map((a) => [a.isrc, a.month, a.amount, a.unrecovered]), q.adsTotal]).toEqual([[], [[T1, '2026-08', '6', '3']], '3']);
+    // the expense card names the pieces and their bearers; Σ pieces = unrecovered
+    const card = await f.getAd(created[2]!.id);
+    expect(card.allocation?.pieces.map((x) => [x.cause, x.bearer.kind, x.bearer.name, x.amount.toFixed()])).toEqual([['term', 'sublabel', 'Sub Q', '3']]);
+    expect(card.allocation?.unrecovered.toFixed()).toBe('3');
+    const noSplit = await f.getAd(created[1]!.id);
+    expect(noSplit.allocation?.pieces.map((x) => [x.cause, x.bearer.kind, x.bearer.name, x.amount.toFixed()])).toEqual([['no_split', 'sublabel', 'Sub R', '10']]);
+    // the money never reads the bearer: the artist is charged the same whoever bears the rest
+    expect((await f.ownerBalance(artist.ownerId!)).total.adsCharged.toFixed()).toBe('3');
   });
 
   it('hints the tracks under the strings learned from the sublabel\'s own tracks, in months no term covers', async () => {

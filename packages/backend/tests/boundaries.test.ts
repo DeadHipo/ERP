@@ -125,6 +125,19 @@ describe('module boundaries (README 4)', () => {
       expect(readFileSync(file, 'utf8'), file).not.toMatch(/adTerms|recoupTerm|recoup_terms|termAt/);
   });
 
+  it('D-341: the bearer of the unrecovered part is a report: the money never imports ad-bearer.ts', () => {
+    for (const file of [
+      ...filesOf(join(SRC, 'facade', 'layers')),
+      ...['calculation.ts', 'balance.ts', 'scope.ts', 'owner-scope.ts', 'label-scope.ts', 'ads.ts', 'payout-gate.ts', 'payroll.ts'].map((f) => join(SRC, 'facade', f)),
+    ])
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/from '[^']*ad-bearer'/);
+    const readers = filesOf(join(SRC, 'facade'))
+      .filter((f) => /from '\.\/ad-bearer'/.test(readFileSync(f, 'utf8')))
+      .map((f) => f.slice(join(SRC, 'facade').length + 1))
+      .sort();
+    expect(readers).toEqual(['ads-api.ts', 'sublabel-report.ts']);
+  });
+
   it('D-321 / section C of the buyouts SPEC (explicit exception): the buyout registry is an input of the money only through calculate() and the pure buyoutsAt of the layers', () => {
     // the registry is opened in modules.ts and written / shown by the facade methods of the registry (buyouts-api.ts:
     // the API, the states, the marks of the split reads; no money); calculation.ts reads its live items (`activeItems`)

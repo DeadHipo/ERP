@@ -1,12 +1,15 @@
 import { ForbiddenError, NotFoundError, ValidationError } from '../shared/errors';
 import type { AdExpense, AdExpenseInput } from '../modules/ads';
-import { ZERO, type Decimal } from '../shared/money';
+import type { LinksService } from '../modules/links';
+import { ZERO } from '../shared/money';
 import { calculate, type Calculation } from './calculation';
 import { scoped } from './scope';
 import type { AdResult } from './ads';
 import { sumOf } from './layers/exact';
 import type { FacadeContext } from './context';
 import { timed } from '../shared/timing';
+import { adBearerPieces, sublabelTermIndex, type AdBearer, type AdPiece } from './ad-bearer';
+import { Decimal } from '../shared/money';
 import { ALL_VIEWER, assertViewerHolds, viewerHolds, type Viewer } from './viewer';
 
 /** The distinct ISRCs of advertising records. */
@@ -27,28 +30,39 @@ export interface AdsQuery {
 
 type Named<T> = T & { pseudonym: string };
 
+type Piece = Omit<AdPiece, 'bearer'> & { bearer: AdBearer & { name: string | null } };
+
 /** A record with what the calculation decides for it (null for a deactivated record). */
 export type AdView = AdExpense & {
   allocation:
     | (Omit<AdResult, 'parts' | 'outside' | 'adId'> & {
         parts: Named<AdResult['parts'][number]>[];
         outside: Named<AdResult['outside'][number]>[];
+        pieces: Piece[];
       })
     | null;
 };
 
-function viewOf(rec: AdExpense, r: AdResult | undefined, artistIndex: Calculation['artistIndex']): AdView {
+/** What `viewOf` needs beside the calculation: the bearer pieces (D-341) and the names. */
+interface Viewing {
+  artistIndex: Calculation['artistIndex'];
+  pieces: (r: AdResult) => AdPiece[];
+  bearerName: (b: AdBearer) => string | null;
+}
+
+function viewOf(rec: AdExpense, r: AdResult | undefined, v: Viewing): AdView {
   if (!r) return { ...rec, allocation: null };
   const { parts, outside, ...all } = r;
   const rest: Omit<AdResult, 'parts' | 'outside' | 'adId'> & { adId?: string } = { ...all };
   delete rest.adId;
-  const name = (id: string) => artistIndex.get(id)?.pseudonym ?? id;
+  const name = (id: string) => v.artistIndex.get(id)?.pseudonym ?? id;
   return {
     ...rec,
     allocation: {
       ...rest,
       parts: parts.map((p) => ({ ...p, pseudonym: name(p.artistId) })),
       outside: outside.map((p) => ({ ...p, pseudonym: name(p.artistId) })),
+      pieces: v.pieces(r).map((x) => ({ ...x, bearer: { ...x.bearer, name: v.bearerName(x.bearer) } })),
     },
   };
 }
@@ -65,8 +79,24 @@ interface SummaryRow {
 }
 
 /** Advertising expenses (D-155, D-156, D-340): records in the ads module, allocation recalculated from scratch. */
-export function adsApi(ctx: FacadeContext) {
-  const { ads, modules, assertOwnLabel } = ctx;
+export function adsApi(ctx: FacadeContext, m: { links: LinksService }) {
+  const { ads, modules, assertOwnLabel, db, labels } = ctx;
+  const { links } = m;
+
+  /** The bearer pieces and names of the expenses of a calculation over `isrcs` (D-341): one read. */
+  async function viewing(calc: Calculation, isrcs: readonly string[]): Promise<Viewing> {
+    const [sublabelTerms, rules, sublabels, own] = await db.snapshot(() =>
+      Promise.all([links.sublabelTerms({ isrcs }), ads.listTerms({ isrcs: [...isrcs] }), labels.listSublabels(), labels.listLabels()]),
+    );
+    const at = sublabelTermIndex(sublabelTerms, (x) => new Decimal(x));
+    const rule = new Map(rules.map((t) => [t.id, t]));
+    const names = new Map([...sublabels, ...own].map((x) => [x.id, x.name]));
+    return {
+      artistIndex: calc.artistIndex,
+      pieces: (r) => adBearerPieces(r, r.ourLabelId, (id) => rule.get(id), at),
+      bearerName: (b) => names.get(b.id) ?? null,
+    };
+  }
 
   return {
     /** A batch of expenses (facts): every arrival of data is a new record. All or nothing. */
@@ -111,7 +141,8 @@ export function adsApi(ctx: FacadeContext) {
       // only the allocations of the listed records are read: the units of their ISRCs suffice (D-161)
       const calc = await timed('calculate', () => calculate(scoped(modules, { isrcs: isrcsOf(records), publishingLines: false })));
       const byId = new Map(calc.ads.map((r) => [r.adId, r]));
-      return { count: all.length, items: records.map((rec) => viewOf(rec, byId.get(rec.id), calc.artistIndex)) };
+      const v = await viewing(calc, isrcsOf(records));
+      return { count: all.length, items: records.map((rec) => viewOf(rec, byId.get(rec.id), v)) };
     },
 
     /** One record with its allocation (null when it is deactivated); a viewer of some labels (D-171): one its labels pay, else 404. */
@@ -119,7 +150,7 @@ export function adsApi(ctx: FacadeContext) {
       const rec = await ads.get(id);
       if (!viewerHolds(viewer, rec.labelId)) throw new NotFoundError('Ad expense', id);
       const calc = await timed('calculate', () => calculate(scoped(modules, { isrcs: isrcsOf([rec]), publishingLines: false })));
-      return viewOf(rec, calc.ads.find((r) => r.adId === id), calc.artistIndex);
+      return viewOf(rec, calc.ads.find((r) => r.adId === id), await viewing(calc, [rec.isrc]));
     },
 
     /** Per month and payer: the expense, what artists return, what we bear (YYYY-MM). */
