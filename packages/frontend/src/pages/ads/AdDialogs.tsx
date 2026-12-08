@@ -34,11 +34,18 @@ type AdItem = z.input<typeof adExpenseInput>;
  * charges to the artists and leaves unrecovered, and its hints; «Записать» (`POST /ads/apply`) writes the same items,
  * all or nothing. Changed items need a new preview.
  */
-function useAdsApply(items: readonly AdItem[], opts: { ready: boolean; onDone: () => void; success: (n: number) => string }) {
+function useAdsApply(
+  items: readonly AdItem[],
+  opts: { ready: boolean; selectable?: boolean; onDone: () => void; success: (n: number) => string },
+) {
   const key = JSON.stringify(items);
-  const [preview, setPreview] = useState<{ key: string; result: AdsPreview } | null>(null);
+  const [preview, setPreview] = useState<{ key: string; result: AdsPreview; picks: boolean[] } | null>(null);
   const check = useAction(() => api.ads.preview({ items: [...items] }), { invalidate: 'reference' });
-  const save = useAction(() => api.ads.apply({ items: [...items] }), {
+  const fresh = preview?.key === key ? preview : null;
+  // D-343: with `selectable` a row of the preview is sent only when checked; a repeat (`same_as`) or an error starts unchecked
+  const picks = opts.selectable ? (fresh?.picks ?? []) : items.map(() => true);
+  const chosen = items.filter((_, i) => picks[i] === true);
+  const save = useAction(() => api.ads.apply({ items: chosen }), {
     invalidate: 'all',
     success: (r) => opts.success(r.created.length),
     // the world changed since the preview (a row is refused now): the toast says so and the preview is dropped
@@ -47,10 +54,24 @@ function useAdsApply(items: readonly AdItem[], opts: { ready: boolean; onDone: (
       return false;
     },
   });
-  const current = preview?.key === key ? preview.result : null;
-  const saveReason = !current ? t.create.previewNeeded : current.totals.errors > 0 ? t.create.previewErrors : undefined;
+  const firstPicks = (r: AdsPreview) => r.rows.map((x) => x.class === 'new' && !x.warnings.some((w) => w.code === 'same_as'));
+  const current = fresh ? fresh.result : null;
+  const pickedError = current ? current.rows.some((x, i) => picks[i] === true && x.class === 'error') : false;
+  const saveReason = !current
+    ? t.create.previewNeeded
+    : opts.selectable
+      ? pickedError
+        ? t.create.previewErrors
+        : chosen.length === 0
+          ? t.create.nothing
+          : undefined
+      : current.totals.errors > 0
+        ? t.create.previewErrors
+        : undefined;
   return {
     current,
+    picks,
+    setPick: (i: number, on: boolean) => setPreview((p) => (p ? { ...p, picks: p.picks.map((v, j) => (j === i ? on : v)) } : p)),
     previewButton: (
       <ActionButton
         name="ad-preview"
@@ -59,7 +80,7 @@ function useAdsApply(items: readonly AdItem[], opts: { ready: boolean; onDone: (
         isPending={check.isPending}
         isDisabled={!opts.ready}
         reason={ru.actions.hints.fillFields}
-        onPress={() => check.mutate(undefined, { onSuccess: (r) => setPreview({ key, result: r }) })}
+        onPress={() => check.mutate(undefined, { onSuccess: (r) => setPreview({ key, result: r, picks: firstPicks(r) }) })}
       >
         {t.create.preview}
       </ActionButton>
@@ -193,8 +214,10 @@ export function BatchAdDialog(props: { onClose: () => void }) {
     ...(r.comment ? { comment: r.comment } : {}),
     labelId,
   }));
+  // D-343: the lines with an error are shown and never sent; the rest is previewed, a repeat unchecked
   const flow = useAdsApply(items, {
-    ready: good.length > 0 && bad.length === 0 && labelId !== '',
+    selectable: true,
+    ready: good.length > 0 && labelId !== '',
     onDone: props.onClose,
     success: (n) => fmt(b.toast, { created: n }),
   });
@@ -245,12 +268,24 @@ export function BatchAdDialog(props: { onClose: () => void }) {
               </span>
             </span>
           ) : null}
-          <SimpleTable head={[b.cols.line, b.cols.isrc, b.cols.month, b.cols.amount, b.cols.error, b.cols.charged, b.cols.unrecovered]} testId="ad-batch-preview">
+          <SimpleTable head={[b.cols.send, b.cols.line, b.cols.isrc, b.cols.month, b.cols.amount, b.cols.error, b.cols.charged, b.cols.unrecovered]} testId="ad-batch-preview">
             {[...bad, ...good].slice(0, PREVIEW_ROWS).map((r) => {
               // the answer row of a good line: the items are the good lines in order
-              const res = r.error === null && answer ? answer.rows[good.indexOf(r)] : undefined;
+              const at = r.error === null ? good.indexOf(r) : -1;
+              const res = at >= 0 && answer ? answer.rows[at] : undefined;
               return (
-                <tr key={r.line} data-testid={`ad-batch-row-${r.line}`} data-class={res?.class ?? ''}>
+                <tr key={r.line} data-testid={`ad-batch-row-${r.line}`} data-class={res?.class ?? ''} data-picked={res ? String(flow.picks[at] === true) : ''}>
+                  <Td>
+                    {res ? (
+                      <input
+                        type="checkbox"
+                        data-testid={`ad-batch-pick-${r.line}`}
+                        aria-label={b.cols.send}
+                        checked={flow.picks[at] === true}
+                        onChange={(e) => flow.setPick(at, e.target.checked)}
+                      />
+                    ) : null}
+                  </Td>
                   <Td>{r.line}</Td>
                   <Td>{r.isrc}</Td>
                   <Td>{r.month}</Td>

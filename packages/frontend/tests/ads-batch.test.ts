@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseBatch } from '../src/pages/ads/parse-batch';
+import { amountOf, monthOf, parseBatch } from '../src/pages/ads/parse-batch';
 
 describe('parseBatch: the pasted list of advertising expenses (D-340: ISRC; month; amount; [comment])', () => {
   it('reads semicolons and tabs, a decimal comma, a comment, and leaves out a header and empty lines', () => {
@@ -20,5 +20,33 @@ describe('parseBatch: the pasted list of advertising expenses (D-340: ISRC; mont
     expect(errors('QZTST2600001;2026-07;0')).toEqual(['amount']);
     expect(errors('QZTST2600001;2026-07;1.1234567890123')).toEqual(['amount']);
     expect(errors('QZTST2600001;2026-07;1.123456789012')).toEqual([null]);
+  });
+
+  it('D-343: a date as YYYY-MM, YYYY-MM-DD or DD.MM.YYYY is its month; anything else is the month error', () => {
+    expect(monthOf('2026-07')).toBe('2026-07');
+    expect(monthOf('2026-07-31')).toBe('2026-07');
+    expect(monthOf('15.07.2026')).toBe('2026-07');
+    const rows = parseBatch('QZTST2600001;15.07.2026;1\nQZTST2600001;2026-07-01;1\nQZTST2600001;07/2026;1\nQZTST2600001;15.13.2026;1');
+    expect(rows.map((r) => [r.month, r.error])).toEqual([
+      ['2026-07', null],
+      ['2026-07', null],
+      ['07/2026', 'month'],
+      ['2026-13', 'month'],
+    ]);
+  });
+
+  it('D-343: an amount drops $ and spaces; with a comma and a point the last is decimal; up to 12 decimals, never rounded', () => {
+    expect(amountOf('$1 040,50')).toBe('1040.50');
+    expect(amountOf('1,040.50')).toBe('1040.50');
+    expect(amountOf('1.040,50')).toBe('1040.50');
+    expect(amountOf('1\u00a0040.5')).toBe('1040.5');
+    expect(amountOf('1,040,500')).toBe('1040500');
+    expect(amountOf('12,5')).toBe('12.5');
+    expect(amountOf('$ 7')).toBe('7');
+    const errors = (t: string) => parseBatch(t).map((r) => [r.amount, r.error]);
+    expect(errors('QZTST2600001;2026-07;$1 040,123456789012')).toEqual([['1040.123456789012', null]]);
+    expect(errors('QZTST2600001;2026-07;1 040,1234567890123')).toEqual([['1040.1234567890123', 'amount']]);
+    expect(errors('QZTST2600001;2026-07;1,2,3.4,5')[0]?.[1]).toBe('amount');
+    expect(errors('QZTST2600001;2026-07;abc')).toEqual([['abc', 'amount']]);
   });
 });
