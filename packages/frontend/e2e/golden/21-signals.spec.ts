@@ -36,8 +36,7 @@ test('the index lists the 24 lists with their counts and links (D-234: − ambig
   await expect(page.getByTestId('signal-list-filesWithoutLabel').getByTestId('signal-count')).toHaveText('0');
   // D-169: the one B17 statement of the seed is loaded under 0to8, so «Выписки B17 без лейбла» is empty too
   await expect(page.getByTestId('signal-list-statementsWithoutLabel').getByTestId('signal-count')).toHaveText('0');
-  // D-169: the seed posts no advertising (32-ads acts on its own records later), so both ad lists are empty here
-  await expect(page.getByTestId('signal-list-adsWithoutLabel').getByTestId('signal-count')).toHaveText('0');
+  // D-169: the seed posts no advertising (32-ads acts on its own records later), so the ad list is empty here (D-340: no «без лейбла»)
   await expect(page.getByTestId('signal-list-adOutsideBook').getByTestId('signal-count')).toHaveText('0');
   await page.getByTestId('signal-list-unfunded').getByRole('link').click();
   await expect(page).toHaveURL(/\/signals\/unfunded$/);

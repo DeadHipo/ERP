@@ -80,10 +80,10 @@ describe('the viewer of a label (D-171)', () => {
     const { c, f, vA } = w;
     const o = f.modules.owners;
     // advertising
-    await expect(f.updateAd(w.adB, { recoveryPercent: '50' }, vA)).rejects.toMatchObject(forbidden);
+    await expect(f.updateAd(w.adB, { comment: 'x' }, vA)).rejects.toMatchObject(forbidden);
     await expect(f.deactivateAd(w.adB, 'no', vA)).rejects.toMatchObject(forbidden);
     await expect(f.updateAd(w.adA, { labelId: w.A }, vA)).rejects.toMatchObject({ statusCode: 403, code: 'forbidden' });
-    expect((await f.updateAd(w.adA, { recoveryPercent: '50' }, vA)).recoveryPercent).toBe('50');
+    expect((await f.updateAd(w.adA, { comment: 'checked' }, vA)).comment).toBe('checked');
     // operations by id
     await expect(f.setOperationDeferred(w.payB.id, true, vA)).rejects.toMatchObject(forbidden);
     await expect(f.deactivateOperation(w.payB.id, 'no', {}, vA)).rejects.toMatchObject(forbidden);

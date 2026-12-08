@@ -339,7 +339,7 @@ export async function recordLayout(
 
 export async function recordReach(fn: 'ownerReach' | 'ownersReach' | 'artistReach' | 'artistsReach', modules: Modules, ids: unknown, result: unknown): Promise<void> {
   const ref = await referenceRows(modules.db);
-  const ads = (await modules.ads.list({})).map((a) => ({ isrc: a.isrc, artistId: a.artistId, active: a.active }));
+  const ads = (await modules.ads.list({})).map((a) => ({ isrc: a.isrc, active: a.active }));
   counters.reach++;
   put(tables.reaches, testRecord().reaches, { fn, rows: plain({ artists: ref.artists, owners: ref.owners, ...(await splitRows(modules.splits)), ads }), ids: plain(ids), expected: plain(result) });
 }

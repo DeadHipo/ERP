@@ -113,6 +113,18 @@ describe('module boundaries (README 4)', () => {
       expect(readFileSync(file, 'utf8'), file).not.toMatch(/sublabelTerms|sublabel_terms|listSublabels|labels\.sublabels|sublabel-report|from '\.\/sublabels'/);
   });
 
+  it('D-340: the no-recoup rules reach the money only through calculate() (`Modules.adTerms`) and the pure `termAt` of ads.ts', () => {
+    // calculation.ts reads the live rules in its one snapshot through the shape `Modules.adTerms` (no import of the
+    // module's service there); the layers, the balance and the scopes never read them
+    const callers = filesOf(join(SRC, 'facade'))
+      .filter((f) => /\.activeTerms\(/.test(readFileSync(f, 'utf8')))
+      .map((f) => f.slice(join(SRC, 'facade').length + 1))
+      .sort();
+    expect(callers).toEqual(['calculation.ts', 'modules.ts']);
+    for (const file of [...filesOf(join(SRC, 'facade', 'layers')), ...['balance.ts', 'scope.ts', 'owner-scope.ts', 'label-scope.ts'].map((f) => join(SRC, 'facade', f))])
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/adTerms|recoupTerm|recoup_terms|termAt/);
+  });
+
   it('D-321 / section C of the buyouts SPEC (explicit exception): the buyout registry is an input of the money only through calculate() and the pure buyoutsAt of the layers', () => {
     // the registry is opened in modules.ts and written / shown by the facade methods of the registry (buyouts-api.ts:
     // the API, the states, the marks of the split reads; no money); calculation.ts reads its live items (`activeItems`)

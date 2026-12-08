@@ -119,23 +119,6 @@ export const LABEL_SIGNALS = {
       />
     );
   },
-  adsWithoutLabel: ({ data, count, open, close }: ListProps): ReactNode => {
-    type R = Signals['adsWithoutLabel'][number];
-    return (
-      <Grid<R>
-        name="adsWithoutLabel"
-        count={count}
-        rows={data.adsWithoutLabel}
-        rowKey={(r) => r.adId}
-        columns={[
-          adMonthCol<R>(),
-          isrcCol<R>((r) => r.isrc),
-          moneyCol('amount', c.amount, (r) => r.amount),
-          actionCol((r) => btn('set-payer', ru.actions.setPayer, () => open(<EditAdByIdDialog adId={r.adId} onClose={close} />))),
-        ]}
-      />
-    );
-  },
   adOutsideBook: ({ data, count, open, close }: ListProps): ReactNode => {
     type R = Signals['adOutsideBook'][number];
     return (

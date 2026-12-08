@@ -169,7 +169,7 @@ export const OPERATION_COVERAGE = {
   'PATCH /releases/platforms/:id': { page: 'P8', route: '/releases/:upc', note: 'D-275: action-edit-release-platform-<id> → action-release-platform-submit' },
   'POST /releases/platforms/:id/remove': { page: 'P8', route: '/releases/:upc', note: 'D-275: action-remove-release-platform-<id> → ConfirmDialog' },
   'GET /reconciliation': { refusal: 'superseded by /overview, which returns the same rows with the queue and signal counts (one money call, P1)' },
-  'GET /signals': { page: 'P21', route: '/signals/:name', note: 'one call with limit 5000 (the API cap) for the index and the lists; the grids page on the client; the label lists (filesWithoutLabel, statementsWithoutLabel, adsWithoutLabel, adOutsideBook, D-169) in pages/work/signals/label-signals.tsx' },
+  'GET /signals': { page: 'P21', route: '/signals/:name', note: 'one call with limit 5000 (the API cap) for the index and the lists; the grids page on the client; the label lists (filesWithoutLabel, statementsWithoutLabel, adOutsideBook, D-169; adsWithoutLabel left with D-340) in pages/work/signals/label-signals.tsx' },
   'GET /overview': { page: 'P1', route: '/', note: 'also the queue summary of P2' },
   'GET /onboarding': { page: 'P1', route: '/', note: 'D-172: the checklist of the label of the switch (onboarding-checklist, onboarding-step-<key>); not under «Все»' },
   'GET /onboarding/organization': { page: 'P1', route: '/', note: 'D-172: the checklist of the organization under «Все» (org-checklist), for its administrator only' },
@@ -204,7 +204,7 @@ export const OPERATION_COVERAGE = {
   'POST /ads': { page: 'P22', route: '/ads', note: 'action-create-ad (one record), action-create-ads-batch (a pasted list); every item carries the payer labelId (ad-label / ad-batch-label, default the switch), both closed under «Все» (D-169)' },
   'GET /ads/:id': { page: 'P22', route: '/ads/:id', note: 'the card of one expense: the payer (ad-label), the income book when it differs (ad-income-book), who bears it, history; read by EditAdByIdDialog of P21 (D-169)' },
   'GET /ads/summary': { page: 'P22', route: '/ads', note: 'the summary by month and payer; label= of the switch = the payer (D-169)' },
-  'PATCH /ads/:id': { page: 'P22', route: '/ads', note: 'action-ad-edit: recovery percent, scope and the payer (ad-edit-label, sent when changed); also from P21 adsWithoutLabel / adOutsideBook (action-set-payer, D-169)' },
+  'PATCH /ads/:id': { page: 'P22', route: '/ads', note: 'action-ad-edit: the payer (ad-edit-label, sent when changed) and the comment (D-340); also from P21 adOutsideBook (action-set-payer, D-169)' },
   'POST /ads/:id/deactivate': { page: 'P22', route: '/ads', note: 'action-ad-deactivate' },
   'GET /settlements/operations/:id/snapshot': { page: 'P20', route: '/operations', note: 'action-snapshot; also the balance tab of P10' },
 

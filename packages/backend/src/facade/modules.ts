@@ -46,6 +46,7 @@ export function openModules(db: Db, org: OrgScope, opts: ModuleOptions) {
     : module;
   const splits = openSplitsModule(db, org, zero).service;
   const labels = openLabelsModule(db, org).service;
+  const ads = openAdsModule(db, org).service;
   return {
     owners,
     splits,
@@ -55,7 +56,9 @@ export function openModules(db: Db, org: OrgScope, opts: ModuleOptions) {
     pubv2: openPubV2Module(db, org, join(opts.publishingDir, 'v2')).service,
     links,
     audit: openAuditModule(db, org).service,
-    ads: openAdsModule(db, org).service,
+    ads,
+    // the no-recoup rules the money reads (D-340, `Modules.adTerms`); a preview replaces it with draft terms
+    adTerms: { activeTerms: () => ads.activeTerms() },
   };
 }
 

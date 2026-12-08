@@ -1,47 +1,39 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { useBearerName } from './BearerField';
 import { useLabel, useWriteLabel } from '../../lib/label';
 import type { ColDef } from 'ag-grid-community';
 import type { z } from 'zod';
 import type { adsQuery } from '@erp/shared/api-schemas';
 import type { AdSummary, AdView } from '@erp/shared/api-responses';
 import { adQueries } from '../../api/queries/ads';
-import { artistQueries } from '../../api/queries/artists';
 import { ActionButton, OperatorNotice } from '../../components/ActionButton';
 import { EntityLink } from '../../components/EntityLink';
 import { Money } from '../../components/Money';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryView } from '../../components/PageState';
-import { EntityPicker } from '../../components/fields/EntityPicker';
-import { SelectField } from '../../components/fields/SelectField';
 import { TextField } from '../../components/fields/TextField';
 import { DataGrid } from '../../components/grid/DataGrid';
 import { compareDecimal, formatMoney } from '../../lib/money';
 import { fmt, ru } from '../../i18n/ru';
-import { centsToText } from '../owners/components/cents';
 import { Section, SimpleTable, Td } from '../owners/components/Fact';
 import { useOwnLabels } from '../../components/LabelSwitch';
 import { BatchAdDialog, CreateAdDialog, DeactivateAdDialog, EditAdDialog } from './AdDialogs';
 
 const t = ru.ads;
-const STATUSES = ['allocated', 'pre_allocated', 'no_split', 'no_artist'] as const;
-const KEYS = ['isrc', 'artistId', 'status', 'from', 'to'] as const;
+const KEYS = ['isrc', 'from', 'to'] as const;
 /** The API cap of one `GET /ads`; the grid pages on the client. */
 const LIST_LIMIT = 5000;
 type Key = (typeof KEYS)[number];
 type Filter = z.input<typeof adsQuery>;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** The filters of P22 from the URL (`isrc`, `artistId`, `status`, `from`, `to`), sent as they are; the summary takes the months. */
+/** The filters of P22 from the URL (`isrc`, `from`, `to`), sent as they are; the summary takes the months. */
 function useAdsFilter(): [Filter, (f: Record<Key, string>) => void] {
   const [params, setParams] = useSearchParams();
   const month = (v: string | null) => (v && MONTH.test(v) ? v : undefined);
   const filter: Filter = {
     isrc: params.get('isrc') ?? undefined,
-    artistId: params.get('artistId') ?? undefined,
-    status: STATUSES.find((s) => s === params.get('status')),
     from: month(params.get('from')),
     to: month(params.get('to')),
   };
@@ -171,33 +163,12 @@ function SummaryTable(props: { data: AdSummary }) {
 function Filters(props: { filter: Filter; onApply: (f: Record<Key, string>) => void }) {
   const f = t.filters;
   const [isrc, setIsrc] = useState(props.filter.isrc ?? '');
-  const [artistId, setArtistId] = useState(props.filter.artistId ?? '');
-  const chosen = useQuery({ ...artistQueries.detail(props.filter.artistId ?? ''), enabled: !!props.filter.artistId });
-  const [status, setStatus] = useState<string>(props.filter.status ?? 'all');
   const [from, setFrom] = useState(props.filter.from ?? '');
   const [to, setTo] = useState(props.filter.to ?? '');
   return (
     <div className="flex flex-wrap items-end gap-2" data-testid="ads-filters">
       <div className="w-48">
         <TextField name="filter-isrc" label={f.isrc} value={isrc} onChange={setIsrc} />
-      </div>
-      <div className="w-56">
-        <EntityPicker
-          name="filter-artist"
-          label={f.artist}
-          kind="artists"
-          value={artistId || null}
-          onChange={(id) => setArtistId(id ?? '')}
-        />
-      </div>
-      <div className="w-44">
-        <SelectField
-          name="filter-status"
-          label={f.status}
-          value={status}
-          onChange={setStatus}
-          options={[{ id: 'all', label: f.all }, ...STATUSES.map((s) => ({ id: s, label: t.status[s] }))]}
-        />
       </div>
       <div className="w-40">
         <TextField name="filter-from" label={f.from} value={from} onChange={setFrom} placeholder="2026-01" />
@@ -209,7 +180,7 @@ function Filters(props: { filter: Filter; onApply: (f: Record<Key, string>) => v
         name="ads-apply"
         write={false}
         onPress={() =>
-          props.onApply({ isrc: isrc.trim().toUpperCase(), artistId, status: status === 'all' ? '' : status, from: from.trim(), to: to.trim() })
+          props.onApply({ isrc: isrc.trim().toUpperCase(), from: from.trim(), to: to.trim() })
         }
       >
         {f.apply}
@@ -220,21 +191,13 @@ function Filters(props: { filter: Filter; onApply: (f: Record<Key, string>) => v
         variant="secondary"
         onPress={() => {
           setIsrc('');
-          setArtistId('');
-          setStatus('all');
           setFrom('');
           setTo('');
-          props.onApply({ isrc: '', artistId: '', status: '', from: '', to: '' });
+          props.onApply({ isrc: '', from: '', to: '' });
         }}
       >
         {f.reset}
       </ActionButton>
-      {props.filter.artistId ? (
-        <span className="w-full text-sm" data-testid="ads-filter-artist">
-          {f.artistChosen}
-          <EntityLink kind="artist" id={props.filter.artistId} label={chosen.data?.artist.pseudonym ?? props.filter.artistId} />
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -245,11 +208,10 @@ type P = { data?: AdView };
 function AdsGrid(props: { rows: AdView[] }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const own = useOwnLabels();
-  const bearerName = useBearerName();
   const columns = useMemo(() => {
     const names = new Map(own.map((l) => [l.id, l.name]));
-    return adColumns(setDialog, (id) => (id ? (names.get(id) ?? id) : t.noPayer), bearerName);
-  }, [own, bearerName]);
+    return adColumns(setDialog, (id) => (id ? (names.get(id) ?? id) : t.noPayer));
+  }, [own]);
   return (
     <>
       <OperatorNotice />
@@ -284,7 +246,6 @@ const payerText = (ad: AdView, nameOf: (id: string | null) => string) => {
 function adColumns(
   open: (d: Dialog) => void,
   nameOf: (id: string | null) => string,
-  bearerName: (id: string | null) => string,
 ): ColDef<AdView>[] {
   const c = t.cols;
   return [
@@ -309,18 +270,9 @@ function adColumns(
       minWidth: 110,
       filter: false,
       comparator: compareDecimal,
-      valueGetter: (p) => (p.data ? centsToText(p.data.amountCents) : ''),
-      cellRenderer: (p: P) => (p.data ? <span data-col="amount"><Money value={centsToText(p.data.amountCents)} /></span> : null),
+      valueGetter: (p) => (p.data ? p.data.amount : ''),
+      cellRenderer: (p: P) => (p.data ? <span data-col="amount"><Money value={p.data.amount} /></span> : null),
     },
-    {
-      colId: 'percent',
-      headerName: c.percent,
-      minWidth: 90,
-      maxWidth: 110,
-      valueGetter: (p) => p.data?.recoveryPercent,
-      cellRenderer: (p: P) => (p.data ? <span data-col="percent">{p.data.recoveryPercent}</span> : null),
-    },
-    { colId: 'scope', headerName: c.scope, minWidth: 120, valueGetter: (p) => (p.data ? t.scopes[p.data.scope] : '') },
     {
       colId: 'status',
       headerName: c.status,
@@ -331,7 +283,6 @@ function adColumns(
         p.data ? (
           <span data-col="status" data-value={p.data.allocation?.status ?? 'inactive'} className={p.data.active ? '' : 'text-danger'}>
             {p.data.active ? (p.data.allocation ? t.status[p.data.allocation.status] : '') : t.inactive}
-            {p.data.migration ? <span className="ml-1 text-xs text-muted">{t.migration}</span> : null}
           </span>
         ) : null,
     },
@@ -347,7 +298,6 @@ function adColumns(
           </span>
         ) : null,
     },
-    { colId: 'sublabel', headerName: c.sublabel, minWidth: 110, valueGetter: (p) => (p.data?.bearerSublabelId ? bearerName(p.data.bearerSublabelId) : '') },
     {
       colId: 'artists',
       headerName: c.artists,

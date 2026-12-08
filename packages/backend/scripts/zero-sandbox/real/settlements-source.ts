@@ -53,7 +53,8 @@ export async function readErpSettlements(q: Rows, org: string): Promise<ErpSettl
   ).map((a) => ({ id: a.id, ownerId: a.owner_id, labelId: a.label_id, dueCents: a.due_cents, decision: a.decision, deactivatedAt: a.deactivated_at, deactivatedReason: a.deactivated_reason }));
   const ads: ErpAd[] = (
     await q<{ id: string; isrc: string | null; month: string; amount_cents: string; recovery_percent: string; scope: string; artist_id: string | null; label_id: string | null; active: boolean }>(
-      `SELECT id, isrc, month::text AS month, amount_cents::text AS amount_cents, recovery_percent::text AS recovery_percent, scope, artist_id, label_id, deactivated_at IS NULL AS active FROM ads.expenses WHERE org_id = $1 ORDER BY month, id`,
+      // D-340: a record is only a fact (amount in pico); the percent is a rule, every record is charged in full by default
+      `SELECT id, isrc, month::text AS month, round(amount_pico / 10000000000.0)::bigint::text AS amount_cents, '100' AS recovery_percent, 'any' AS scope, NULL::text AS artist_id, label_id, deactivated_at IS NULL AS active FROM ads.expenses WHERE org_id = $1 ORDER BY month, id`,
       [org],
     )
   ).map((a) => ({ id: a.id, isrc: a.isrc, month: a.month, amountCents: a.amount_cents, recoveryPercent: a.recovery_percent, scope: a.scope, artistId: a.artist_id, labelId: a.label_id, active: a.active }));
@@ -62,7 +63,8 @@ export async function readErpSettlements(q: Rows, org: string): Promise<ErpSettl
 
 /** The external reference of every advertising record of the ERP (`mvp:main:ads:<source>:<row>` for the Main history). */
 export async function readErpAdRefs(q: Rows, org: string): Promise<Map<string, string | null>> {
-  const rows = await q<{ id: string; external_ref: string | null }>('SELECT id, external_ref FROM ads.expenses WHERE org_id = $1 ORDER BY id', [org]);
+  // D-340: a record has no external ref
+  const rows = await q<{ id: string; external_ref: string | null }>('SELECT id, NULL::text AS external_ref FROM ads.expenses WHERE org_id = $1 ORDER BY id', [org]);
   return new Map(rows.map((r) => [r.id, r.external_ref]));
 }
 

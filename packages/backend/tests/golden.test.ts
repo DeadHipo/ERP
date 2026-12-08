@@ -1149,8 +1149,9 @@ describe('G54 (D-169): the label of an advertising record is its payer', () => {
     expect(s.adOutsideBook.map((x) => [x.adId, x.isrc, x.month, x.amount.toFixed(), x.payerLabelName, x.bookLabelName])).toEqual([
       [created[0]?.id, I(1), '2026-03', '10', '0to8', 'Echo8'],
     ]);
-    expect([s.counts.adOutsideBook, s.counts.adsWithoutLabel]).toEqual([1, 0]);
-    await expect(f.createAds([{ isrc: I(1), month: '2026-03', amount: '10' }])).rejects.toMatchObject({ code: 'label_required' });
+    expect(s.counts.adOutsideBook).toBe(1);
+    expect('adsWithoutLabel' in s.counts).toBe(false); // D-340: no signal «без лейбла»
+    await expect(f.createAds([{ isrc: I(1), month: '2026-03', amount: '10', labelId: '' }])).rejects.toMatchObject({ code: 'label_required' });
     await c.verify();
   });
 });
@@ -1647,6 +1648,34 @@ describe('G64–G68 (section C of the buyouts SPEC): the buyout of the master is
       '30',
     ]);
     expect([(await c.balance('A')).total.adsCharged, (await c.balance('B')).total.adsCharged].map((x) => x.toFixed())).toEqual(['0', '20']);
+    await c.verify();
+  });
+});
+
+describe('G69 (D-340): the advertising expense is a fact, a no-recoup rule decides a pseudonym\'s part', () => {
+  it('G69: 200 $ on a track A 25 / B 25, a rule A 0 % → A charged 0, B 100, unrecovered 100', async () => {
+    const c = await Case.start();
+    const zero = c.f.testLabels['0to8'];
+    await c.person('A', 'B');
+    await c.track(I(1));
+    await c.split(I(1), [['A', '25'], ['B', '25']]);
+    await c.load('2026-03', [{ isrc: I(1), net: '1000' }]);
+    await c.f.createAds([{ isrc: I(1), month: '2026-03', amount: '200', labelId: zero }]);
+    // without a rule every part is recovered in full (100 %)
+    expect([(await c.balance('A')).total.adsCharged, (await c.balance('B')).total.adsCharged].map((x) => x.toFixed())).toEqual(['100', '100']);
+    const m = c.f.modules.ads;
+    await c.f.db.transaction(async () =>
+      m.writeTerms(await m.classifyTerms([{ action: 'set', artistId: c.id('A'), isrc: I(1), recoveryPercent: '0', from: '2026-01' }]), 'tester'),
+    );
+    const [ad] = (await calculate({ ...c.f.modules, db: c.f.db })).ads;
+    expect([ad?.parts.map((p) => [c.names.get(p.artistId), p.amount.toFixed(), p.percent.toFixed(), p.recovered.toFixed(), p.unrecovered.toFixed()]), ad?.unrecovered.toFixed()]).toEqual([
+      [
+        ['A', '100', '0', '0', '100'],
+        ['B', '100', '100', '100', '0'],
+      ],
+      '100',
+    ]);
+    expect([(await c.balance('A')).total.adsCharged, (await c.balance('B')).total.adsCharged].map((x) => x.toFixed())).toEqual(['0', '100']);
     await c.verify();
   });
 });

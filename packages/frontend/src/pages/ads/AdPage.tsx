@@ -13,10 +13,8 @@ import { QueryView } from '../../components/PageState';
 import { useOwnLabels } from '../../components/LabelSwitch';
 import { formatDateTime } from '../../lib/datetime';
 import { ru } from '../../i18n/ru';
-import { centsToText } from '../owners/components/cents';
 import { Fact, Section, SimpleTable, Td } from '../owners/components/Fact';
 import { DeactivateAdDialog, EditAdDialog } from './AdDialogs';
-import { useBearerName } from './BearerField';
 
 const t = ru.ads;
 const d = t.detail;
@@ -49,7 +47,6 @@ function AdCard({ ad, title }: { ad: AdView; title: string }) {
   const audit = useQuery(adQueries.audit(ad.id));
   const a = ad.allocation;
   const own = useOwnLabels();
-  const bearerName = useBearerName();
   // the payer (D-169) is the label of the record; the income book of the ISRC that month is shown when it differs
   const payer = ad.labelId ? (a?.ourLabelName ?? own.find((l) => l.id === ad.labelId)?.name ?? ad.labelId) : t.noPayer;
   const otherBook = a?.incomeBookLabelName && a.incomeBookLabelId !== ad.labelId ? a.incomeBookLabelName : null;
@@ -78,9 +75,7 @@ function AdCard({ ad, title }: { ad: AdView; title: string }) {
       )}
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title={d.subtitle} testId="ad-facts">
-          <Fact testId="ad-amount" label={d.amount} value={centsToText(ad.amountCents)} strong />
-          <Text testId="ad-percent" label={d.percent}>{ad.recoveryPercent} %</Text>
-          <Text testId="ad-scope" label={d.scope}>{t.scopes[ad.scope]}</Text>
+          <Fact testId="ad-amount" label={d.amount} value={ad.amount} strong />
           <Text testId="ad-status" label={d.status}>{a ? t.status[a.status] : t.inactive}</Text>
           <Text testId="ad-label" label={d.label}>
             <span data-label-id={ad.labelId ?? ''} className={ad.labelId ? '' : 'text-danger'}>{payer}</span>
@@ -90,11 +85,6 @@ function AdCard({ ad, title }: { ad: AdView; title: string }) {
               <span title={d.incomeBookHint}>{otherBook}</span>
             </Text>
           ) : null}
-          <Text testId="ad-bearer" label={ru.ads.bearer.label}>
-            <span data-sublabel-id={ad.bearerSublabelId ?? ''}>{bearerName(ad.bearerSublabelId)}</span>
-          </Text>
-          <Text testId="ad-source" label={d.source}>{ad.migration ? t.migration : ad.source}</Text>
-          {ad.externalRef ? <Text testId="ad-ref" label={d.ref}><span className="break-all">{ad.externalRef}</span></Text> : null}
           {ad.comment ? <Text testId="ad-comment" label={d.comment}>{ad.comment}</Text> : null}
           <Text testId="ad-created" label={d.created}>{formatDateTime(ad.createdAt)}</Text>
           {ad.isrc ? <Text testId="ad-isrc" label="ISRC"><EntityLink kind="isrc" id={ad.isrc} /></Text> : null}

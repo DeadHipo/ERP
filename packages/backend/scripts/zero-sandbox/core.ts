@@ -313,7 +313,7 @@ export function runtimeOver(input: CoreInput, columnar: BelieveColumnar, orgId: 
   } as unknown as PubV2Service;
   const ads = { list: () => Promise.resolve(input.ads.filter((a) => a.active)) } as unknown as AdsService;
   const publishing = pubV2Source(memoryDb, { pubv2, links, owners, splits });
-  return { modules: { db: memoryDb, owners, splits, labels, sources, publishing, ads, buyouts: { activeItems: () => Promise.resolve([]) } }, settlements: settlementsOver(input) };
+  return { modules: { db: memoryDb, owners, splits, labels, sources, publishing, ads, buyouts: { activeItems: () => Promise.resolve([]) }, adTerms: { activeTerms: () => Promise.resolve([]) } }, settlements: settlementsOver(input) };
 }
 
 /** A columnar whose `units` reads are remembered: the two sides of a comparison read the same files once. */
@@ -439,7 +439,7 @@ export async function evaluate(rt: Runtime, opts: EvaluateOptions): Promise<Outc
   // `gateOf` is the function of the facade context; of the context it reads only the default threshold.
   const { gateOf } = createFacadeContext(
     { db: m.db, orgId: '', dataDir: '', sources: m.sources, payoutThresholdCents: opts.thresholdCents },
-    { db: m.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, settlements: settlements as SettlementsService, publishing: m.publishing, buyouts: m.buyouts, audit: {} as AuditService, ads: m.ads },
+    { db: m.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, settlements: settlements as SettlementsService, publishing: m.publishing, buyouts: m.buyouts, audit: {} as AuditService, ads: m.ads, adTerms: m.adTerms },
   );
   // context.ts:138–142: the documents of the operations are documents of the calculation
   const docIds = (await settlements.allOperations()).flatMap((o) => [o.documentId, o.paymentProofId].filter((x): x is string => !!x));
@@ -521,7 +521,7 @@ export function outcomeOf({ calc, reconciliation, owners, artists }: Evaluated):
   }
   for (const [key, s] of pubSums) out.publishing.set(key, { payable: dec(s.payable), authorAmount: dec(s.authorAmount), labelAmount: dec(s.labelAmount), lines: String(s.lines) });
   for (const a of calc.ads) {
-    const flat: Flat = { isrc: a.isrc ?? '', month: a.month, amount: dec(a.amount), recoveryPercent: dec(a.recoveryPercent), scope: a.scope, status: a.status, ourLabelId: a.ourLabelId ?? '', incomeBookLabelId: a.incomeBookLabelId ?? '', bearerSublabelId: a.bearerSublabelId ?? '', unrecovered: dec(a.unrecovered) };
+    const flat: Flat = { isrc: a.isrc, month: a.month, amount: dec(a.amount), status: a.status, ourLabelId: a.ourLabelId, incomeBookLabelId: a.incomeBookLabelId ?? '', unrecovered: dec(a.unrecovered) };
     for (const part of a.parts) flatten({ ownerId: part.ownerId ?? '', weight: part.weight, amount: part.amount, recovered: part.recovered }, `part.${part.artistId}`, flat);
     out.ads.set(a.adId, flat);
   }

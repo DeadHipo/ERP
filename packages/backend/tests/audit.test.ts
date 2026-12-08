@@ -130,12 +130,12 @@ describe('operator header hook', () => {
     // the one label of body.items[] (POST /ads); two different labels → none
     const ads = await writer(app)
       .post('/api/v1/ads')
-      .send({ items: [{ month: '2026-07', amount: '3', artistId: artist.id, labelId: echo }, { month: '2026-07', amount: '1', artistId: artist.id, labelId: echo }] })
+      .send({ items: [{ isrc: 'QZTST2600001', month: '2026-07', amount: '3', labelId: echo }, { isrc: 'QZTST2600001', month: '2026-07', amount: '1', labelId: echo }] })
       .expect(201);
     expect((await last())?.labelId).toBe(echo);
     await writer(app)
       .post('/api/v1/ads')
-      .send({ items: [{ month: '2026-08', amount: '3', artistId: artist.id, labelId: echo }, { month: '2026-08', amount: '1', artistId: artist.id, labelId: zero }] })
+      .send({ items: [{ isrc: 'QZTST2600001', month: '2026-08', amount: '3', labelId: echo }, { isrc: 'QZTST2600001', month: '2026-08', amount: '1', labelId: zero }] })
       .expect(201);
     expect((await last())?.labelId).toBeNull();
     // the response of a listed route: the operation's, the record's, the document's label

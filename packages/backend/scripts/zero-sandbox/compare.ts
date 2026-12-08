@@ -302,7 +302,7 @@ try {
   const opened = openModules(stack.db, scope, { publishingDir: orgFilesDir(dataDir, stack.orgId, 'publishing') });
   const sources = createSourcesService({ registry, columnar, storageDir: orgFilesDir(dataDir, stack.orgId, 'sources') });
   const publishing = pubV2Source(stack.db, { pubv2: opened.pubv2, links: opened.links, owners: opened.owners, splits: opened.splits }); // the signed splits, as the API (D-326)
-  const erpRuntime: Runtime = { modules: { db: stack.db, owners: opened.owners, splits: opened.splits, labels: opened.labels, sources, publishing, ads: opened.ads, buyouts: opened.buyouts }, settlements: opened.settlements };
+  const erpRuntime: Runtime = { modules: { db: stack.db, owners: opened.owners, splits: opened.splits, labels: opened.labels, sources, publishing, ads: opened.ads, buyouts: opened.buyouts, adTerms: opened.adTerms }, settlements: opened.settlements };
   const erp = await evaluate(erpRuntime, { thresholdCents });
   const A = erp.totals.A;
   console.log(`ERP: ${erp.totals.units} units, ${erp.recon.size} reconciliation rows, ${erp.artists.size} pseudonyms, ${erp.owners.size} owners (${elapsed()})`);

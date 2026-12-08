@@ -936,16 +936,16 @@ const OPERATOR = 'contract-test';
     const deductions = await call('get', '/settlements/operations', { query: { kind: 'deduction', labelSource: 'operator' } });
     expect(deductions.map((o: { id: string }) => o.id)).toContain(deduction.id);
 
-    // advertising expenses (D-156): a batch, the list with the allocation, the summary, a percent change, a rollback;
-    // every record carries its payer (D-169)
+    // advertising expenses (D-156, D-340): a batch of facts, the list with the allocation, the summary, a comment, a
+    // rollback; every record carries its payer (D-169)
     const adRefused = (await R.post('/api/v1/ads').set('X-Operator', OPERATOR).send({ items: [{ isrc: I1, month: '2026-07', amount: '1' }] }))
       .body as { error: { code: string; message: string } };
     expect([adRefused.error.code, adRefused.error.message.startsWith('Item 1: ')]).toEqual(['label_required', true]);
     const ads = await call('post', '/ads', {
       body: {
         items: [
-          { isrc: I1, month: '2026-07', amount: '12.50', recoveryPercent: '50', externalRef: 'contract-ad-1', labelId: zero.id },
-          { month: '2026-07', amount: '3', artistId: a1.id, scope: 'any', labelId: zero.id },
+          { isrc: I1, month: '2026-07', amount: '12.50', labelId: zero.id },
+          { isrc: I1, month: '2026-07', amount: '3.000000000001', comment: 'agency', labelId: zero.id },
         ],
       },
       labelId: zero.id, // the one label of the items
@@ -959,8 +959,8 @@ const OPERATOR = 'contract-test';
     await call('get', '/ads/summary', { query: { label: zero.id } });
     const oneAd = await call('get', '/ads/:id', { params: { id: ads.created[0].id } });
     expect(oneAd.allocation.isrc).toBe(I1);
-    const patched = await call('patch', '/ads/:id', { params: { id: ads.created[0].id }, body: { recoveryPercent: '0' } });
-    expect(patched.recoveryPercent).toBe('0');
+    const patched = await call('patch', '/ads/:id', { params: { id: ads.created[0].id }, body: { comment: 'checked' } });
+    expect(patched.comment).toBe('checked');
     const echoPayer = (labelList as unknown as { id: string; name: string }[]).find((l) => l.name === 'Echo8') as { id: string };
     const repaid = await call('patch', '/ads/:id', { params: { id: ads.created[0].id }, body: { labelId: echoPayer.id }, labelId: echoPayer.id });
     expect(repaid.labelId).toBe(echoPayer.id);

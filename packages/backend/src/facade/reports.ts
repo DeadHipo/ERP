@@ -411,13 +411,7 @@ export async function signalsFrom(
     ),
     filesWithoutLabel,
     statementsWithoutLabel,
-    // active advertising records without a payer (D-169): migrated records until `assign-label-books --step ads`
-    adsWithoutLabel: visible
-      ? []
-      : calc.ads
-          .filter((r) => r.ourLabelId === null)
-          .map((r) => ({ adId: r.adId, isrc: r.isrc, month: r.month, amount: r.amount }))
-          .sort((a, b) => b.month.localeCompare(a.month) || a.adId.localeCompare(b.adId)),
+    // D-340: an advertising record always names its payer: the signal «реклама без лейбла» left with the column
     adOutsideBook: adOutside ?? adsOutsideBook(calc.ads),
     // the catalog label of an ISRC vs the book of its units (D-172, information; under a label its units only)
     ...catalogSignals(calc.units, history, f),

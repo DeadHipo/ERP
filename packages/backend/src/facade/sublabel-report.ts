@@ -39,17 +39,17 @@ interface Acc {
 }
 
 export function sublabelReportApi(ctx: FacadeContext, m: { links: LinksService }) {
-  const { db, labels, owners, splits, modules, sources, ads } = ctx;
+  const { db, labels, owners, splits, modules, sources } = ctx;
   const { links } = m;
 
   async function report(sublabelId: string, period: { from?: string; to?: string } = {}) {
     const sublabel = await labels.getSublabel(sublabelId);
     const terms = await db.snapshot(() => links.sublabelTerms({ sublabelId }));
     const isrcs = [...new Set(terms.map((t) => t.isrc))].sort();
-    // the advertising whose unrecovered part this sublabel bears, set by hand on the record (D-231)
-    const inPeriod = (m: string) => (!period.from || m >= period.from) && (!period.to || m <= period.to);
-    const borne = (await ads.list({ active: true })).filter((a) => a.bearerSublabelId === sublabelId && inPeriod(a.month));
-    const calcIsrcs = [...new Set([...isrcs, ...borne.flatMap((a) => (a.isrc ? [a.isrc] : []))])].sort();
+    // the advertising whose unrecovered part this sublabel bears: the bearer of a record is gone (D-340); the bearer
+    // by the no-recoup rules and the sublabel terms comes with D-341
+    const borne: { id: string; isrc: string; month: string }[] = [];
+    const calcIsrcs = isrcs;
     const empty = {
       sublabel,
       period: { from: period.from ?? null, to: period.to ?? null },
@@ -58,7 +58,7 @@ export function sublabelReportApi(ctx: FacadeContext, m: { links: LinksService }
       tracks: [] as ({ isrc: string; title: string | null; artists: ArtistRef[]; months: number } & Sums)[],
       artists: [] as ({ key: string; artists: ArtistRef[]; tracks: number; isrcs: string[] } & Sums)[],
       total: { labelShare: '0', amount: '0', confirmed: '0', waiting: '0' },
-      ads: [] as { adId: string; isrc: string | null; month: string; amount: string; recoveryPercent: string; unrecovered: string }[],
+      ads: [] as { adId: string; isrc: string; month: string; amount: string; unrecovered: string }[],
       adsTotal: '0',
       amountAfterAds: '0',
     };
@@ -173,7 +173,6 @@ export function sublabelReportApi(ctx: FacadeContext, m: { links: LinksService }
           isrc: a.isrc,
           month: a.month,
           amount: money(r?.amount ?? ZERO),
-          recoveryPercent: a.recoveryPercent,
           unrecovered: money(r?.unrecovered ?? ZERO),
         };
       })

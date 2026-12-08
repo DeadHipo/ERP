@@ -44,7 +44,6 @@ export function reportsRouter(facade: Facade) {
       labelOutsideAccount: cut(s.labelOutsideAccount),
       filesWithoutLabel: cut(s.filesWithoutLabel),
       statementsWithoutLabel: cut(s.statementsWithoutLabel),
-      adsWithoutLabel: cut(s.adsWithoutLabel),
       adOutsideBook: cut(s.adOutsideBook),
       catalogOutsideAccount: cut(s.catalogOutsideAccount),
       tracksWithoutLabel: cut(s.tracksWithoutLabel),

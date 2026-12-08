@@ -139,7 +139,7 @@ try {
   const opened = openModules(stack.db, scope, { publishingDir: orgFilesDir(dataDir, stack.orgId, 'publishing') });
   const sources = createSourcesService({ registry, columnar, storageDir: orgFilesDir(dataDir, stack.orgId, 'sources') });
   const publishing = pubV2Source(stack.db, { pubv2: opened.pubv2, links: opened.links, owners: opened.owners, splits: opened.splits }); // the signed splits, as the API (D-326)
-  const erpModules: Modules = { db: stack.db, owners: opened.owners, splits: opened.splits, labels: opened.labels, sources, publishing, ads: opened.ads, buyouts: opened.buyouts };
+  const erpModules: Modules = { db: stack.db, owners: opened.owners, splits: opened.splits, labels: opened.labels, sources, publishing, ads: opened.ads, buyouts: opened.buyouts, adTerms: opened.adTerms };
   const docIds = (await opened.settlements.allOperations()).flatMap((o) => [o.documentId, o.paymentProofId].filter((x): x is string => !!x));
   const erpCalc = await calculate(erpModules, docIds);
   /** What the report lines themselves say, per ERP label: label strings and ISRC + UPC pairs. */
@@ -297,10 +297,11 @@ try {
     id: r.id, ownerId: holderOf(artistId(text(r, 'participant_id'))), labelId: erpLabel, dueCents: wholeCents(r, 'due_cents'), decision: text(r, 'decision') as PayoutAnswerView['decision'], why: '', about: '', answeredBy: '',
     source: null, createdAt: '', active: r.deactivated_at === null, deactivatedReason: null,
   });
-  const adOf = (r: Row, erpLabel: string): AdExpense => ({
-    id: r.id, isrc: r.isrc ?? null, month: text(r, 'month').slice(0, 7), amountCents: wholeCents(r, 'amount_cents'), recoveryPercent: text(r, 'recovery_percent'), scope: text(r, 'scope') as AdExpense['scope'],
-    artistId: r.participant_id ? artistId(r.participant_id) : null, externalRef: null, source: 'erp', migration: true, comment: '', createdAt: '', active: true, deactivatedReason: null, labelId: erpLabel, bearerSublabelId: null,
-  });
+  // D-340: an expense is only a fact of an ISRC (a row on a pseudonym, without an ISRC, is not carried over)
+  const adOf = (r: Row, erpLabel: string): AdExpense | null =>
+    r.isrc
+      ? { id: r.id, isrc: r.isrc, month: text(r, 'month').slice(0, 7), amount: new Decimal(wholeCents(r, 'amount_cents')).div(100).toFixed(), labelId: erpLabel, comment: '', createdAt: '', active: true, deactivatedReason: null }
+      : null;
   console.log(`rows of the plan of the loader: operations ${plans.operations.rows.length}, holds ${plans.holds.rows.length}, payees ${plans.payees.rows.length}, answers ${plans.answers.rows.length}, advertising expenses ${plans.ads.rows.length}; participations beside ${sidecar.length} of ${erpInput.participations.length}`);
 
   // ───────── the core, per label: every pseudonym its own holder ─────────
@@ -324,7 +325,7 @@ try {
       holds: ofLabel(plans.holds.rows, zeroLabel).map((r) => holdOf(r, erpLabel)),
       payees: ofLabel(plans.payees.rows, zeroLabel).map(payeeOf),
       answers: ofLabel(plans.answers.rows, zeroLabel).map((r) => answerOf(r, erpLabel)),
-      ads: ofLabel(plans.ads.rows, zeroLabel).map((r) => adOf(r, erpLabel)),
+      ads: ofLabel(plans.ads.rows, zeroLabel).flatMap((r) => adOf(r, erpLabel) ?? []),
     };
     const outcome = await evaluate(runtimeOver(input, columnar, stack.orgId), { thresholdCents });
     if (withAccruals) {

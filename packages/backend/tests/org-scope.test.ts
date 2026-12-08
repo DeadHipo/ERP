@@ -56,7 +56,7 @@ describe('organization scope: static checks (D-170)', () => {
         [MODULES],
       )
     ).rows;
-    expect(tables.length).toBe(45); // D-339: − owners.merges (0047); D-321: + buyouts.deals, buyouts.items (0046); D-302: + links.zero_participant (0044); D-287: + links.song_splits, links.song_split_rows (0042); D-279: + links.song_owner (0041); D-265: + owners.release_meta, owners.release_platforms (0040); D-238: + owners.track_meta, owners.track_platforms (0039); D-235: the schema `publishing` dropped (0038); D-234: − the five tables of `publishing` from the walked schemas; D-233: − owners.artist_tracks (0037); D-232: − labels.label_rules (0036); D-225: − settlements.opening_balances (0034); D-198: + settlements.cuts (0031); D-217: + labels.sublabels, links.sublabel_terms (0033)
+    expect(tables.length).toBe(46); // D-340: + ads.recoup_terms (0048); D-339: − owners.merges (0047); D-321: + buyouts.deals, buyouts.items (0046); D-302: + links.zero_participant (0044); D-287: + links.song_splits, links.song_split_rows (0042); D-279: + links.song_owner (0041); D-265: + owners.release_meta, owners.release_platforms (0040); D-238: + owners.track_meta, owners.track_platforms (0039); D-235: the schema `publishing` dropped (0038); D-234: − the five tables of `publishing` from the walked schemas; D-233: − owners.artist_tracks (0037); D-232: − labels.label_rules (0036); D-225: − settlements.opening_balances (0034); D-198: + settlements.cuts (0031); D-217: + labels.sublabels, links.sublabel_terms (0033)
     // + owners.track_labels, owners.releases (0018, D-172), settlements.opening_balances (0020, D-174), settlements.payees / holds / payout_answers (0021, D-176)
     for (const r of tables) expect(r.nullable, `${r.t}.org_id`).toBe('NO');
 
@@ -171,7 +171,12 @@ describe('two organizations in one database (D-170)', () => {
     });
     await f.ingestBelieve(believe, label);
     for (const x of b17.files) await f.modules.pubv2.ingest({ ...x, labelId: label, replace: false }); // D-234: v2
-    await f.createAds([{ isrc: ISRC, month: '2026-07', amount: '5', labelId: label, externalRef: 'ref-same' }]);
+    await f.createAds([{ isrc: ISRC, month: '2026-07', amount: '5', labelId: label }]);
+    // a no-recoup rule (D-340): the same pair in both organizations, never seen across
+    const m = f.modules.ads;
+    await f.db.transaction(async () =>
+      m.writeTerms(await m.classifyTerms([{ action: 'set', artistId: artist.id, isrc: ISRC, recoveryPercent: '0', from: '2026-01' }]), 'tests'),
+    );
     return { owner, artist };
   }
 
@@ -212,6 +217,11 @@ describe('two organizations in one database (D-170)', () => {
     expect((await b.f.modules.sources.listFiles()).length).toBe(1);
     expect((await a.f.listAds()).count).toBe(1);
     expect((await b.f.listAds()).count).toBe(1);
+    const termsA = await a.f.modules.ads.listTerms({ includeCancelled: true });
+    const termsB = await b.f.modules.ads.listTerms({ includeCancelled: true });
+    expect([termsA.map((t) => t.artistId), termsB.map((t) => t.artistId)]).toEqual([[inA.artist.id], [inB.artist.id]]);
+    expect((await a.f.modules.ads.activeTerms()).map((t) => t.id)).toEqual(termsA.map((t) => t.id));
+    await expect(a.f.modules.ads.getTerm(termsB[0]!.id)).rejects.toMatchObject({ code: 'not_found' });
 
     // the money of the two organizations is the same, separately
     const calcB = await calculate({ ...b.f.modules, db: b.f.db });
@@ -496,11 +506,11 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'POST /settlements/operations/:id/return': (x) => ({ params: { id: x.operation }, body: { fileRef: 'dummy://r.pdf', date: '2099-12-31', comment: 'c' } }),
     'GET /settlements/operations/:id/snapshot': (x) => ({ params: { id: x.operation } }),
     'GET /audit': (x) => ({ query: { entityId: x.owner } }),
-    'GET /ads': (x) => ({ query: { artistId: x.artist } }),
-    'POST /ads': (x) => ({ body: { items: [{ month: '2026-07', amount: '1', artistId: x.artist, scope: 'any', labelId: A.label }] } }),
+    'GET /ads': (x) => ({ query: { isrc: x.isrc } }),
+    'POST /ads': (x) => ({ body: { items: [{ isrc: x.isrc, month: '2026-07', amount: '1', labelId: x.label }] } }),
     'GET /ads/summary': (x) => ({ query: { label: x.label } }),
     'GET /ads/:id': (x) => ({ params: { id: x.ad } }),
-    'PATCH /ads/:id': (x) => ({ params: { id: x.ad }, body: { recoveryPercent: '0' } }),
+    'PATCH /ads/:id': (x) => ({ params: { id: x.ad }, body: { comment: 'into A' } }),
     'POST /ads/:id/deactivate': (x) => ({ params: { id: x.ad }, body: { reason: 'r' } }),
     // stage 4 (D-172)
     'POST /splits/assume': (x) => ({ body: { labelId: A.label, splitIds: [x.split], reason: 'scope check' } }),

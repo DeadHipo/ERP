@@ -33,8 +33,13 @@ async function world() {
   await c.load('2026-04', [{ isrc: I(1), net: '200' }, { isrc: I(3), net: '30', upc: UPC2 }], ACC2);
   const { created } = await c.f.createAds([
     { isrc: I(1), month: '2026-03', amount: '40', labelId: c.f.testLabels['0to8'] },
-    { isrc: I(3), month: '2026-04', amount: '10', recoveryPercent: '30', labelId: c.f.testLabels['0to8'] },
+    { isrc: I(3), month: '2026-04', amount: '10', labelId: c.f.testLabels['0to8'] },
   ]);
+  // a no-recoup rule of 30 % on A's part of I(1) (D-340): scoped = full covers the rules too
+  const m = c.f.modules.ads;
+  await c.f.db.transaction(async () =>
+    m.writeTerms(await m.classifyTerms([{ action: 'set', artistId: c.id('A'), isrc: I(1), recoveryPercent: '30', from: '2026-01' }]), 'tests'),
+  );
   return { c, adId: (created[0] as { id: string }).id };
 }
 
@@ -253,14 +258,14 @@ describe('unit scope of the facade (D-161)', () => {
     await expect(f.ownerPayables({ ids: Array.from({ length: 201 }, (_, n) => `id-${n}`).join(',') })).rejects.toThrow(/at most 200/);
   });
 
-  it('a record on a pseudonym alone needs no unit; the full methods stay full', async () => {
+  it('a record on an ISRC without a unit reads no unit; the full methods stay full', async () => {
     const { c } = await world();
     const f = c.f;
-    const { created } = await f.createAds([{ isrc: null, artistId: c.id('A'), month: '2026-03', amount: '5', labelId: f.testLabels['0to8'] }]);
+    const { created } = await f.createAds([{ isrc: I(9), month: '2026-03', amount: '5', labelId: f.testLabels['0to8'] }]);
     const reads = await spy();
     const id = (created[0] as { id: string }).id;
     const one = text(await f.getAd(id));
-    expect([reads[0]?.filter.isrcs, reads[0]?.units]).toEqual([[], 0]);
+    expect([reads[0]?.filter.isrcs, reads[0]?.units]).toEqual([[I(9)], 0]);
     expect(text(await withFullReads(c, () => f.getAd(id)))).toBe(one);
     reads.length = 0;
     await f.overview();
@@ -606,7 +611,7 @@ describe('the label as a book (D-168)', () => {
     const echoAdvance = await advance('20', echo);
     await f.createAds([
       { isrc: I(1), month: '2026-03', amount: '10', labelId: zero },
-      { isrc: null, artistId: c.id('A'), month: '2026-03', amount: '5', labelId: echo },
+      { isrc: I(1), month: '2026-03', amount: '5', labelId: echo }, // D-340: A is the only row of I(1), the whole 5 is A's (as the record on A before)
     ]);
     return { c, f, zero, echo, unlabelled, echoAdvance };
   }
@@ -687,8 +692,8 @@ describe('the label as a book (D-168)', () => {
     // D-232: the sublabel rule model removed (an operation under a sublabel label was label_not_own)
     const d = await f.createOperation({ ...deduction, labelId: zero });
     expect(d.labelId).toBe(zero);
-    // an ad without an ISRC needs a label; an own one
-    await expect(f.createAds([{ isrc: null, artistId: c.id('A'), month: '2026-05', amount: '1' }])).rejects.toMatchObject({ code: 'label_required' });
+    // an ad needs a label; an own one
+    await expect(f.createAds([{ isrc: I(1), month: '2026-05', amount: '1', labelId: '' }])).rejects.toMatchObject({ code: 'label_required' });
     // D-232: the sublabel rule model removed (an ad under a sublabel label was label_not_own)
     // the accounts of a label
     await expect(f.modules.labels.addAccount(echo, ACC1)).rejects.toMatchObject({ code: 'account_taken' });
@@ -769,13 +774,19 @@ describe('the label as a book (D-168)', () => {
     reads.length = 0;
     expect((await f.signals({}, echo)).labelOutsideAccount).toEqual([]);
     expect((await f.signals({}, zero)).labelOutsideAccount).toEqual([]);
-    // the ads under a label (D-169): the income book of the ISRCs the label pays (I1 under 0to8) needs every unit of them
-    expect(reads.map((r) => [r.filter.labelIds, r.filter.isrcs, r.units])).toEqual([[[echo], undefined, 3], [[zero], undefined, 2], [undefined, [I(1)], 1]]);
+    // the ads under a label (D-169): the income book of the ISRCs the label pays (I1 under both: D-340, the Echo8 ad is
+    // on I1 now) needs every unit of them
+    expect(reads.map((r) => [r.filter.labelIds, r.filter.isrcs, r.units])).toEqual([
+      [[echo], undefined, 3],
+      [undefined, [I(1)], 1],
+      [[zero], undefined, 2],
+      [undefined, [I(1)], 1],
+    ]);
     // the operations and the advertising under a label
     expect((await f.listOperations({ labelId: echo })).map((o) => [o.amountCents, o.labelName])).toEqual([[2000, 'Echo8']]);
     expect((await f.listOperations({ labelId: null })).map((o) => o.amountCents)).toEqual([6000]);
-    expect((await f.listAds({ labelId: echo })).items.map((a) => [a.amountCents, a.allocation?.ourLabelName])).toEqual([[500, 'Echo8']]);
-    expect((await f.listAds({ labelId: zero })).items.map((a) => a.amountCents)).toEqual([1000]);
+    expect((await f.listAds({ labelId: echo })).items.map((a) => [a.amount, a.allocation?.ourLabelName])).toEqual([['5', 'Echo8']]);
+    expect((await f.listAds({ labelId: zero })).items.map((a) => a.amount)).toEqual(['10']);
     // under a label = the full answer restricted to the records the label pays (D-169: the payer, not the line)
     const allAds = (await f.listAds()).items;
     for (const id of [zero, echo]) expect(text((await f.listAds({ labelId: id })).items)).toBe(text(allAds.filter((x) => x.labelId === id)));

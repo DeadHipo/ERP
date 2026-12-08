@@ -47,7 +47,6 @@ export const SIGNAL_ACTIONS: Record<SignalName, ActionEntry> = {
   labelOutsideAccount: { information: true, note: 'units of an account that lead to another own label (D-168): the known history, nothing to fix' },
   filesWithoutLabel: { information: true, note: 'loaded Believe files without a label (D-169): marked by the script assign-label-books, nothing to fix here' },
   statementsWithoutLabel: { information: true, note: 'loaded B17 statements without a label (D-169): marked by the script assign-label-books, nothing to fix here' },
-  adsWithoutLabel: { action: 'EditAdByIdDialog' },
   adOutsideBook: { action: 'EditAdByIdDialog' },
   catalogOutsideAccount: { information: true, note: 'units whose book is not the catalog label of their month (D-172): a tail on the old account, nothing to fix' },
   tracksWithoutLabel: { action: 'TrackLabelsDialog' },

@@ -84,6 +84,7 @@ G29, G31, G38, G41, G62. G21 keeps its numbers without the sublabel.
 | G66 | A 30 bought whole, a participation E 20 % funded from A, B 20 | E 6 untouched, B 20, ours 74 | | | 74 | D-328 |
 | G67 | removed by D-339 (no merged ids any more) | | | | | D-328, D-339 |
 | G68 | an ad on a bought ISRC: one seller whole, one part | the whole seller is not charged, the part seller only for what is not bought; the rest is the label's unrecovered part | | | | D-330 |
+| G69 | an ad of 200 on I(1), split A 25 / B 25, a no-recoup rule A 0 % from 2026-01 | A charged 0 (part 100, unrecovered 100), B 100; without the rule A 100, B 100 | | | | D-340 |
 
 ## Publishing cases
 

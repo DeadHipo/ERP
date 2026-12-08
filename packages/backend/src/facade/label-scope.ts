@@ -61,7 +61,7 @@ export async function labelVisibility(
   const canon = (id: string) => idx.get(id)?.id ?? id;
   const artistIds = new Set<string>();
   const paid = await ads.list({ active: true, labelId: book.id });
-  const adIsrcs = new Set(paid.map((ad) => ad.isrc).filter((x): x is string => x !== null));
+  const adIsrcs = new Set(paid.map((ad) => ad.isrc));
   for (const s of await splits.listSplits())
     if (isrcs.has(s.isrc) || adIsrcs.has(s.isrc)) for (const sh of s.shares) artistIds.add(canon(sh.artistId));
   for (const p of await splits.listParticipations()) {
@@ -69,7 +69,6 @@ export async function labelVisibility(
     artistIds.add(canon(p.artistId));
     if (p.fromArtistId !== null) artistIds.add(canon(p.fromArtistId));
   }
-  for (const ad of paid) if (ad.artistId) artistIds.add(canon(ad.artistId));
   const ownerIds = new Set<string>();
   for (const o of await settlements.listOperations({ labelId: book.id, active: true })) {
     if (o.artistId) artistIds.add(canon(o.artistId));

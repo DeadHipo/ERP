@@ -1,25 +1,22 @@
 import { ForbiddenError, NotFoundError, ValidationError } from '../shared/errors';
-import type { AdExpense, AdExpenseInput, AdScope } from '../modules/ads';
-import { ZERO } from '../shared/money';
+import type { AdExpense, AdExpenseInput } from '../modules/ads';
+import { ZERO, type Decimal } from '../shared/money';
 import { calculate, type Calculation } from './calculation';
 import { scoped } from './scope';
-
-/** The distinct ISRCs of advertising records (a record on a pseudonym alone has none and needs no unit). */
-const isrcsOf = (records: readonly { isrc: string | null }[]) =>
-  [...new Set(records.map((r) => r.isrc).filter((x): x is string => x !== null))].sort();
-import { adSummary, type AdResult, type AdStatus } from './ads';
+import type { AdResult } from './ads';
+import { sumOf } from './layers/exact';
 import type { FacadeContext } from './context';
 import { timed } from '../shared/timing';
 import { ALL_VIEWER, assertViewerHolds, viewerHolds, type Viewer } from './viewer';
 
+/** The distinct ISRCs of advertising records. */
+const isrcsOf = (records: readonly { isrc: string }[]) => [...new Set(records.map((r) => r.isrc))].sort();
+
 export interface AdsQuery {
   isrc?: string;
-  artistId?: string;
-  ownerId?: string;
   /** YYYY-MM, inclusive. */
   from?: string;
   to?: string;
-  status?: AdStatus;
   /** Also the deactivated records (they take part in nothing). */
   includeInactive?: boolean;
   /** Records paid by this own label (D-169, R9: the record's label); filtered before the calculation. */
@@ -28,65 +25,67 @@ export interface AdsQuery {
   offset?: number;
 }
 
+type Named<T> = T & { pseudonym: string };
+
 /** A record with what the calculation decides for it (null for a deactivated record). */
 export type AdView = AdExpense & {
-  allocation: (Omit<AdResult, 'parts' | 'adId'> & { parts: (AdResult['parts'][number] & { pseudonym: string })[] }) | null;
+  allocation:
+    | (Omit<AdResult, 'parts' | 'outside' | 'adId'> & {
+        parts: Named<AdResult['parts'][number]>[];
+        outside: Named<AdResult['outside'][number]>[];
+      })
+    | null;
 };
 
 function viewOf(rec: AdExpense, r: AdResult | undefined, artistIndex: Calculation['artistIndex']): AdView {
   if (!r) return { ...rec, allocation: null };
-  const { parts, ...rest } = r;
+  const { parts, outside, ...all } = r;
+  const rest: Omit<AdResult, 'parts' | 'outside' | 'adId'> & { adId?: string } = { ...all };
+  delete rest.adId;
+  const name = (id: string) => artistIndex.get(id)?.pseudonym ?? id;
   return {
     ...rec,
     allocation: {
       ...rest,
-      parts: parts.map((p) => ({ ...p, pseudonym: artistIndex.get(p.artistId)?.pseudonym ?? p.artistId })),
+      parts: parts.map((p) => ({ ...p, pseudonym: name(p.artistId) })),
+      outside: outside.map((p) => ({ ...p, pseudonym: name(p.artistId) })),
     },
   };
 }
 
-/** Advertising expenses (D-155, D-156): records in the ads module, allocation recalculated from scratch. */
+interface SummaryRow {
+  month: string;
+  label: string;
+  count: number;
+  amount: Decimal;
+  recoveredFromArtists: Decimal;
+  borneBySublabels: Decimal;
+  borneByUs: Decimal;
+  noSplit: Decimal;
+}
+
+/** Advertising expenses (D-155, D-156, D-340): records in the ads module, allocation recalculated from scratch. */
 export function adsApi(ctx: FacadeContext) {
-  const { ads, owners, modules, assertOwnLabel, labels } = ctx;
-
-  /** The bearer of the unrecovered part (D-231): a sublabel of the register, else 404. */
-  async function checkBearers(ids: (string | null | undefined)[]) {
-    for (const id of new Set(ids.filter((x): x is string => !!x))) await labels.getSublabel(id);
-  }
-
-  async function checkArtists(ids: (string | null | undefined)[]) {
-    const unique = [...new Set(ids.filter((x): x is string => !!x))];
-    if (unique.length === 0) return;
-    const idx = await owners.artistIndex();
-    const missing = unique.filter((id) => !idx.has(id));
-    if (missing.length > 0) throw new NotFoundError('Artist', missing[0] as string);
-  }
+  const { ads, modules, assertOwnLabel } = ctx;
 
   return {
-    /** A batch of expenses: every arrival of data is a new record; a known external ref is skipped. */
+    /** A batch of expenses (facts): every arrival of data is a new record. All or nothing. */
     async createAds(items: AdExpenseInput[]) {
-      await checkArtists(items.map((i) => i.artistId));
-      await checkBearers(items.map((i) => i.bearerSublabelId));
       for (const id of new Set(items.map((i) => i.labelId).filter((x): x is string => !!x))) await assertOwnLabel(id);
-      return ads.createMany(items);
+      return { created: await ads.create(items) };
     },
 
     /**
-     * The recovery percent, the scope (D-155) and the payer (D-169: an own label). A viewer of some labels (D-171):
-     * a record its labels pay (else 403 `label_forbidden`); moving it to another payer is the administrator's (403 `forbidden`).
+     * The payer (D-169: an own label) and the comment: the only changes of a fact. A viewer of some labels (D-171): a
+     * record its labels pay (else 403 `label_forbidden`); moving it to another payer is the administrator's (403 `forbidden`).
      */
-    async updateAd(
-      id: string,
-      patch: { recoveryPercent?: string; scope?: AdScope; labelId?: string; bearerSublabelId?: string | null },
-      viewer: Viewer = ALL_VIEWER,
-    ) {
+    async updateAd(id: string, patch: { labelId?: string; comment?: string }, viewer: Viewer = ALL_VIEWER) {
       if (viewer.kind !== 'all') {
         assertViewerHolds(viewer, (await ads.get(id)).labelId);
         if (patch.labelId !== undefined)
           throw new ForbiddenError('Moving an expense to another payer is for the organization administrator', 'forbidden');
       }
       if (patch.labelId !== undefined) await assertOwnLabel(patch.labelId);
-      await checkBearers([patch.bearerSublabelId]);
       return ads.update(id, patch);
     },
 
@@ -96,41 +95,23 @@ export function adsApi(ctx: FacadeContext) {
       return ads.deactivate(id, reason);
     },
 
-    /** Records with their allocation, newest month first; filters on the record and on the allocation. */
+    /** Records with their allocation, newest month first. */
     async listAds(q: AdsQuery = {}) {
-      if (q.ownerId) await owners.getOwner(await owners.resolveOwnerId(q.ownerId));
       if (q.labelId) await assertOwnLabel(q.labelId);
-      const records = await ads.list({
+      const all = await ads.list({
         ...(q.isrc ? { isrc: q.isrc } : {}),
         ...(q.from ? { from: q.from } : {}),
         ...(q.to ? { to: q.to } : {}),
         ...(q.includeInactive ? {} : { active: true }),
         ...(q.labelId ? { labelId: q.labelId } : {}),
       });
+      const offset = Math.max(q.offset ?? 0, 0);
+      const limit = Math.min(Math.max(q.limit ?? 200, 1), 5000);
+      const records = all.slice(offset, offset + limit);
       // only the allocations of the listed records are read: the units of their ISRCs suffice (D-161)
       const calc = await timed('calculate', () => calculate(scoped(modules, { isrcs: isrcsOf(records), publishingLines: false })));
       const byId = new Map(calc.ads.map((r) => [r.adId, r]));
-      const ownerId = q.ownerId ? await owners.resolveOwnerId(q.ownerId) : undefined;
-      const artistId = q.artistId ? (calc.artistIndex.get(q.artistId)?.id ?? q.artistId) : undefined;
-      const views: AdView[] = [];
-      for (const rec of records) {
-        const r = byId.get(rec.id);
-        if (q.status && r?.status !== q.status) continue;
-        if (artistId) {
-          const hit =
-            (rec.artistId && (calc.artistIndex.get(rec.artistId)?.id ?? rec.artistId) === artistId) ||
-            r?.parts.some((p) => p.artistId === artistId);
-          if (!hit) continue;
-        }
-        if (ownerId) {
-          const hit = r?.parts.some((p) => p.ownerId === ownerId);
-          if (!hit) continue;
-        }
-        views.push(viewOf(rec, r, calc.artistIndex));
-      }
-      const offset = Math.max(q.offset ?? 0, 0);
-      const limit = Math.min(Math.max(q.limit ?? 200, 1), 5000);
-      return { count: views.length, items: views.slice(offset, offset + limit) };
+      return { count: all.length, items: records.map((rec) => viewOf(rec, byId.get(rec.id), calc.artistIndex)) };
     },
 
     /** One record with its allocation (null when it is deactivated); a viewer of some labels (D-171): one its labels pay, else 404. */
@@ -141,19 +122,33 @@ export function adsApi(ctx: FacadeContext) {
       return viewOf(rec, calc.ads.find((r) => r.adId === id), calc.artistIndex);
     },
 
-    /** Per month and payer: the expense, what artists return, what sublabels and we bear (YYYY-MM). */
+    /** Per month and payer: the expense, what artists return, what we bear (YYYY-MM). */
     async adsSummary(f: { from?: string; to?: string; labelId?: string } = {}) {
       for (const m of [f.from, f.to])
         if (m && !/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw new ValidationError(`Invalid month "${m}"`);
       if (f.labelId) await assertOwnLabel(f.labelId);
-      // the active records (under a label: those it pays, D-169) take part: the units of their ISRCs (all months: the
-      // label string of an earlier month may decide the sublabel rule)
       const records = await ads.list({ active: true, ...(f.labelId ? { labelId: f.labelId } : {}) });
       const calc = await calculate(scoped(modules, { isrcs: isrcsOf(records), publishingLines: false }));
       const ids = new Set(records.map((r) => r.id));
-      const rows = adSummary(calc.ads.filter((r) => ids.has(r.adId)), f.from, f.to);
-      const total = (k: 'amount' | 'recoveredFromArtists' | 'borneBySublabels' | 'borneByUs' | 'noSplit') =>
-        rows.reduce((s, r) => s.add(r[k]), ZERO);
+      const byKey = new Map<string, SummaryRow>();
+      for (const r of calc.ads) {
+        if (!ids.has(r.adId) || (f.from && r.month < f.from) || (f.to && r.month > f.to)) continue;
+        const label = r.ourLabelName ?? '?';
+        const k = `${r.month}|${label}`;
+        let row = byKey.get(k);
+        if (!row)
+          byKey.set(
+            k,
+            (row = { month: r.month, label, count: 0, amount: ZERO, recoveredFromArtists: ZERO, borneBySublabels: ZERO, borneByUs: ZERO, noSplit: ZERO }),
+          );
+        row.count += 1;
+        row.amount = row.amount.add(r.amount);
+        row.recoveredFromArtists = row.recoveredFromArtists.add(sumOf(r.parts.map((p) => p.recovered)));
+        row.borneByUs = row.borneByUs.add(r.unrecovered);
+        if (r.status === 'no_split') row.noSplit = row.noSplit.add(r.amount);
+      }
+      const rows = [...byKey.values()].sort((a, b) => (a.month !== b.month ? (a.month < b.month ? 1 : -1) : a.label.localeCompare(b.label)));
+      const total = (k: 'amount' | 'recoveredFromArtists' | 'borneBySublabels' | 'borneByUs' | 'noSplit') => rows.reduce((s, r) => s.add(r[k]), ZERO);
       return {
         rows,
         totals: {

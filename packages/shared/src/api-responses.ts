@@ -1186,9 +1186,6 @@ export const signalsSchema = z.object({
       }),
     )
     .describe("Loaded B17 statements without a label (D-169): their lines sit in the book '?'; empty under a label"),
-  adsWithoutLabel: z
-    .array(z.object({ adId: z.string().describe(D.adId), isrc: z.string().nullable().describe(D.isrc), month, amount: money }))
-    .describe("Active advertising records without a payer (D-169): they charge the book '?'; the operator sets the label (PATCH /ads/:id); empty under a label"),
   adOutsideBook: z
     .array(
       z.object({
@@ -2428,46 +2425,52 @@ const adPartSchema = z.object({
   artistId: z.string().describe(D.artistId),
   pseudonym: z.string().describe(D.pseudonym),
   ownerId: z.string().nullable().describe(D.ownerId),
-  weight: money.describe('split percent of the artist (100 for an allocated expense)'),
-  amount: money,
-  recovered: money.describe('part × recovery percent: the debt on the artist'),
+  weight: money.describe('The signed split percent of the artist'),
+  amount: money.describe("The artist's part of the expense by the split"),
+  recovered: money.describe('pct(part − bought, percent): the debt on the artist'),
+  termId: z.string().nullable().describe('The no-recoup rule in force at the month (D-340); null = the default 100 %'),
+  percent: money.describe('The recovery percent applied: the rule\'s, else 100'),
+  bought: money.describe('The part of the part bought by the label (never charged, D-330)'),
+  unrecovered: money.describe('part − recovered'),
+  noOwner: z.boolean().describe('The pseudonym has no owner: the charge waits for one (it counts on the pseudonym)'),
 });
 
 export const adExpenseSchema = z.object({
   id: z.string(),
-  isrc: z.string().nullable().describe(D.isrc),
+  isrc: z.string().describe(D.isrc),
   month,
-  amountCents: z.number().int().describe(D.amountCents),
-  recoveryPercent: money.describe(D.recoveryPercent),
-  scope: z.enum(['any', 'publishing', 'isrc']).describe('Recorded for reference: it decides nothing about money (D-157)'),
-  artistId: z.string().nullable().describe(D.artistId),
-  externalRef: z.string().nullable().describe(D.externalRef),
-  source: z.string().describe(D.source),
-  migration: z.boolean().describe(D.migration),
+  amount: money.describe('USD, up to 12 decimals'),
+  labelId: z.string().describe('The payer (D-169): the own label whose book the expense charges'),
   comment: z.string(),
   createdAt: timestamp,
   active: z.boolean(),
   deactivatedReason: z.string().nullable(),
-  labelId: z.string().nullable().describe('The payer (D-169): the own label whose book the expense charges; required, null only for a migrated record not yet labelled'),
-  bearerSublabelId: z.string().nullable().describe('Who bears the unrecovered part (D-231): a sublabel of the register; null = the payer label'),
 });
 export type AdExpense = z.infer<typeof adExpenseSchema>;
 
 export const adViewSchema = adExpenseSchema.extend({
   allocation: z
     .object({
-      isrc: z.string().nullable().describe(D.isrc),
+      isrc: z.string().describe(D.isrc),
       month,
       amount: money,
-      recoveryPercent: money.describe(D.recoveryPercent),
-      scope: z.enum(['any', 'publishing', 'isrc']).describe('Recorded for reference: it decides nothing about money (D-157)'),
-      status: z.enum(['allocated', 'pre_allocated', 'no_split', 'no_artist']),
-      ourLabelId: z.string().nullable().describe("The payer (D-169): the record's label, the book the expense charges"),
+      status: z.enum(['allocated', 'no_split', 'no_artist']),
+      ourLabelId: z.string().describe("The payer (D-169): the record's label, the book the expense charges"),
       ourLabelName: z.string().nullable().describe(D.ourLabelName),
       incomeBookLabelId: z.string().nullable().describe('The book of the ISRC income at the month of the expense (information, D-169)'),
       incomeBookLabelName: z.string().nullable().describe(D.incomeBookLabelName),
-      bearerSublabelId: z.string().nullable().describe('Who bears the unrecovered part for a sublabel report, set by hand (D-231); the money never reads it'),
       parts: z.array(adPartSchema),
+      outside: z
+        .array(
+          z.object({
+            artistId: z.string().describe(D.artistId),
+            pseudonym: z.string().describe(D.pseudonym),
+            ownerId: z.string().nullable().describe(D.ownerId),
+            share: money.describe('The signed share of the row'),
+            source: z.enum(['mc', 'label_row', 'zero_share']).describe('Why the row bears nothing'),
+          }),
+        )
+        .describe('The rows of the split in force that bear no advertising'),
       unrecovered: money.describe(D.unrecovered),
       borneBy: z.object({ kind: z.literal('ours'), amount: money }).describe('The unrecovered part is the label\'s in the money (D-232)'),
     })
@@ -2477,10 +2480,7 @@ export const adViewSchema = adExpenseSchema.extend({
 export type AdView = z.infer<typeof adViewSchema>;
 
 export const adListSchema = z.object({ count: z.number().int(), items: z.array(adViewSchema) });
-export const adsCreatedSchema = z.object({
-  created: z.array(adExpenseSchema),
-  skipped: z.array(z.string()).describe('External refs already known: not recorded again'),
-});
+export const adsCreatedSchema = z.object({ created: z.array(adExpenseSchema) });
 export const adSummarySchema = z.object({
   rows: z.array(
     z.object({
@@ -3288,10 +3288,9 @@ export const sublabelReportSchema = z.object({
     .array(
       z.object({
         adId: z.string().describe('The advertising record'),
-        isrc: z.string().nullable().describe('The ISRC of the expense'),
+        isrc: z.string().describe('The ISRC of the expense'),
         month: month.describe('The month of the expense'),
         amount: money.describe('The expense'),
-        recoveryPercent: z.string().describe('The share returned from the artists'),
         unrecovered: money.describe('What the artists do not return: borne by this sublabel'),
       }),
     )

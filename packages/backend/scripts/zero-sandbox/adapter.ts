@@ -607,7 +607,7 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
     counts['financial_entries'] = entries.length;
     const operations: OperationView[] = [];
     const ads: AdExpense[] = [];
-    const tallyEntry = { currency: 0, ledger: 0, unreadable: 0, inactive: 0, noOwner: 0, onMerged: 0, adNoMonth: 0, adWrongCategory: 0, besideOperations: 0, besideAds: 0 };
+    const tallyEntry = { currency: 0, ledger: 0, unreadable: 0, inactive: 0, noOwner: 0, onMerged: 0, adNoMonth: 0, adNoIsrc: 0, adWrongCategory: 0, besideOperations: 0, besideAds: 0 };
     for (const e of entries) {
       // with the delta the operations and the advertising have tables of their own (I-040, I-044, I-116): an entry is
       // never read beside them (D-012, I-042); an `ad_expense` entry beside the delta table is two sources (D-156)
@@ -633,12 +633,8 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
           tallyEntry.adNoMonth++;
           continue;
         }
-        // no ISRC, no percent and no scope on an entry (I-044): the pseudonym of the entry bears it, `recoupable` is 100 or 0
-        ads.push({
-          id: e.id, isrc: null, month: e.period, amountCents: e.direction === 'income' ? -amountCents : amountCents, recoveryPercent: e.recoupable ? '100' : '0', scope: 'any',
-          artistId: e.participant_id, externalRef: e.source_id, source: '', migration: false, comment: '', createdAt: e.created, active: e.counted, deactivatedReason: null,
-          labelId: e.label_id, bearerSublabelId: null,
-        });
+        // no ISRC on an entry (I-044): an expense is a fact of an ISRC since D-340, an entry on a pseudonym is not one
+        tallyEntry.adNoIsrc++;
         continue;
       }
       const rule = KIND_OF_ENTRY.find((k) => k.source === e.source_type && k.direction.includes(e.direction) && k.categories.includes(e.category));
@@ -676,6 +672,7 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
     if (exists('ads')) checks.add('D-156', 'проводка ad_expense рядом с таблицей рекламы добавки: два источника', 'refuse', tallyEntry.besideAds);
     else {
       checks.add('D-155', 'реклама без месяца', 'refuse', tallyEntry.adNoMonth);
+      checks.add('D-340', 'реклама без ISRC (на псевдониме): расход — факт ISRC, не переносится', 'count', tallyEntry.adNoIsrc);
       checks.add('D-155', 'реклама без ISRC (поля нет; расход несёт ник проводки)', 'count', ads.length);
       checks.add('D-155', 'проводка ad_expense не категории advertising', 'count', tallyEntry.adWrongCategory);
     }
@@ -760,13 +757,11 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
         if (!isrc && !a.participant_id) tallyAd.noBearer++;
         const percent = new Decimal(a.recovery);
         if (percent.lt(0) || percent.gt(100)) tallyAd.percent++;
+        // D-340: an expense is only a fact (ISRC, month, amount, payer); the percent and the bearer are rules, not fields
+        if (!isrc) continue;
         ads.push({
-          id: a.id, isrc, month: a.month, amountCents: wholeCents(a.amount_cents),
-          // minimality run: without the percent a record is recovered in full, the default of the ERP (ads/service.ts)
-          recoveryPercent: on('ad_recovery') ? percent.toFixed() : '100',
-          // the scope of a record decides nothing about money since D-157 and has no column: every live record is `any`
-          scope: 'any', artistId: a.participant_id, externalRef: null, source: '', migration: false, comment: '', createdAt: a.created, active: true, deactivatedReason: null,
-          labelId: a.label_id, bearerSublabelId: on('ad_bearer') ? a.bearer : null,
+          id: a.id, isrc, month: a.month, amount: new Decimal(wholeCents(a.amount_cents)).div(100).toFixed(),
+          comment: '', createdAt: a.created, active: true, deactivatedReason: null, labelId: a.label_id,
         });
       }
       checks.add('I-118', 'реклама ссылается на неизвестный ник', 'refuse', tallyAd.unknownParticipant);

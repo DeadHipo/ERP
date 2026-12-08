@@ -128,7 +128,7 @@ try {
 async function moneyOf(f: ReturnType<typeof facadeWith>) {
   const m = f.modules;
   const ops = await m.settlements.allOperations();
-  const calc = await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing: m.publishing, ads: m.ads, buyouts: m.buyouts }, ops.flatMap((o) => [o.documentId, o.paymentProofId].filter((x): x is string => !!x)));
+  const calc = await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing: m.publishing, ads: m.ads, buyouts: m.buyouts, adTerms: m.adTerms }, ops.flatMap((o) => [o.documentId, o.paymentProofId].filter((x): x is string => !!x)));
   const byArtistMonth = new Map<string, { b: Decimal; c: Decimal }>();
   const byArtistIsrc = new Map<string, Decimal>();
   const label = new Map<string, { ours: Decimal; c: Decimal; a: Decimal }>();
@@ -429,7 +429,7 @@ async function comparePublishing(plan: Plan) {
   const one = async (name: string, f: ReturnType<typeof facadeWith>) => {
     const m = f.modules;
     const run = async (publishing: typeof m.publishing) =>
-      publishingOf(await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing, ads: m.ads, buyouts: m.buyouts }));
+      publishingOf(await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing, ads: m.ads, buyouts: m.buyouts, adTerms: m.adTerms }));
     const t0 = Date.now();
     const nw = await run(m.publishing);
     const old = await run(pubV2Source(stack.db, { pubv2: m.pubv2, links: m.links, owners: m.owners, splits: m.splits }));

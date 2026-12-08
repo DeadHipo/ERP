@@ -15,7 +15,6 @@ export const signals = {
   labelOutsideAccount: 'Строки лейбла вне своего счёта',
   filesWithoutLabel: 'Файлы Believe без лейбла',
   statementsWithoutLabel: 'Выписки B17 без лейбла',
-  adsWithoutLabel: 'Реклама без лейбла',
   adOutsideBook: 'Реклама вне книги дохода',
   catalogOutsideAccount: 'Продажи вне лейбла каталога',
   tracksWithoutLabel: 'Треки без лейбла каталога',

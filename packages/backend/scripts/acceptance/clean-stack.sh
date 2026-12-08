@@ -411,7 +411,6 @@ step "inputs"
 [ -d "$REFERENCE" ] || die "no reference directory $REFERENCE"
 [ -f "$BASE/owners.sqlite" ] || die "no base data $BASE/owners.sqlite (the data archive, D-093)"
 for f in "${B17_FILES[@]}"; do [ -f "$f" ] || die "missing B17 statement $(basename "$f")"; done
-[ -f "$ROOT/context_data/ERP_data/main_sheet/main.db" ] || die "missing context_data/ERP_data/main_sheet/main.db (extract-main-ads.py)"
 shopt -s nullglob
 # 0to8: every *_1052428_*.zip of the raw folder (the loose .csv duplicates of 2023-12 and the unnamed report are not)
 FILES_0TO8=("$RAW_0TO8"/*_"$ACCOUNT_0TO8"_*.zip)
@@ -554,7 +553,7 @@ create_private_stores() {
   [ "$(printf "SELECT count() FROM system.databases WHERE name = '%s_stage'" "$CH_NAME" | ch_query)" = 1 ] || die "no database ${CH_NAME}_stage after the migrations"
   copy_loader_directory
 }
-# the loader's inputs: extract-main-ads.py writes into this copy, and the loader logs stay apart
+# the loader's inputs: a copy, and the loader logs stay apart
 copy_loader_directory() {
   mkdir -p "$MVP_COPY" "$DATA"
   rsync -a --delete --exclude '/log/' "$ROOT/data/mvp-load/" "$MVP_COPY/"
@@ -753,8 +752,7 @@ for s in $STEPS_AFTER_B17; do run "load-$s" "${LOADER[@]}" "$s" --apply --org "$
 
 # ================================================================== 9. advertising
 step "9-ads"
-run extract-main-ads python3 -I packages/backend/scripts/mvp/extract-main-ads.py
-run load-ads "${LOADER[@]}" ads --apply --org "$ORG"
+# D-340: the advertising records of Main are not transferred; the owner loads the expenses through the API (SPEC §5)
 
 # ================================================================== 10. the labels of the operations
 step "10-operation-labels"
@@ -857,7 +855,7 @@ row "operations" "$(cnt settlements.operations)" 2663
 row "B17 statements" "$(cnt publishing.pub_statements)" 6
 row "B17 lines" "$(cnt publishing.pub_lines)" 1162586
 row "labels" "$(cnt labels.labels)" 17
-row "ads" "$(cnt ads.expenses)" 2686
+row "ads" "$(cnt ads.expenses)" 0
 row "track label rows" "$(cnt owners.track_labels)" 23121
 row "Believe files (loaded)" "$FILES_LOADED" 47
 row "Believe rows" "$CH_ROWS" "$EXPECT_ROWS"

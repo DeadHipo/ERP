@@ -8,11 +8,7 @@
  *   statements  (D-169 commit 5, R8) every loaded B17 statement without a label → 0to8 (the owner's decision), through
  *               `publishing.assignStatementLabel` (only `WHERE label_id IS NULL`); the grouped lines
  *               (`pub_lines_by_key`) are refreshed once after the last statement.
- *   ads         (D-169 commit 3, R9) every active advertising record with an ISRC and without a label → 0to8 (the
- *               payer of the history), through `ads.assignLabel` (only `WHERE label_id IS NULL`). The dry run prints the
- *               disputable records: those whose ISRC income at the month of the expense sits in another book (from one
- *               full calculation, `AdResult.incomeBookLabelId`); after `--apply` they are the signal `adOutsideBook`.
- *               A record without an ISRC and without a label is printed and stops the step.
+ *   ads         nothing since D-340: every advertising record names its payer (`label_id NOT NULL`, migration 0048).
  *   operations-echo8 (D-169 commit 3) the active migrated operations under Echo8 → 0to8 through
  *               `facade.setOperationLabel` (D-168 marked 7 of them by the label string; by R6 Main 0to8 paid them).
  *               Another count than 7 is printed and stops the step unless `--force`.
@@ -26,8 +22,7 @@
 import { join, resolve } from 'node:path';
 import { openFacade } from '../src/facade';
 import { connectOrg, takeOrgArgument } from '../src/connect-sources';
-import { calculate } from '../src/facade/calculation';
-import { centsToDecimal, ZERO, type Decimal } from '../src/shared/money';
+import { centsToDecimal, ZERO } from '../src/shared/money';
 
 // the organization (D-170): --org <id> anywhere on the line, else ERP_ORG / ERP_DEFAULT_ORG
 const ORG = takeOrgArgument();
@@ -99,43 +94,9 @@ const statements: Step = async () => {
   return true;
 };
 
-/** Every active advertising record with an ISRC and without a label → 0to8, the payer of the history (R9). */
-const ads: Step = async (f) => {
-  const zero = await ownLabel(f, '0to8');
-  if (!zero) return false;
-  const all = await f.modules.ads.list({ active: true });
-  const todo = all.filter((r) => r.labelId === null && r.isrc !== null);
-  const orphans = all.filter((r) => r.labelId === null && r.isrc === null);
-  console.log(`step ads: ${all.length} active records`);
-  console.log(`  already_done: ${all.length - todo.length - orphans.length}`);
-  console.log(`  → 0to8: ${todo.length} (Σ ${todo.reduce((s, r) => s.add(centsToDecimal(r.amountCents)), ZERO).toFixed(2)})`);
-  if (orphans.length > 0) {
-    for (const r of orphans) console.log(`  without an ISRC and a label: ${r.id} ${r.month} ${centsToDecimal(r.amountCents).toFixed(2)}`);
-    console.log('  stop: set the payer of these records (PATCH /ads/:id), then rerun');
-    return false;
-  }
-  // the income book of every record from one full calculation (it does not depend on the payer)
-  const calc = await calculate({ ...f.modules, db: stack.db });
-  const byId = new Map(calc.ads.map((r) => [r.adId, r]));
-  const nameOf = (id: string | null) => (id === null ? '?' : (calc.labelName(id) ?? id));
-  const disputable: { id: string; isrc: string; month: string; amount: Decimal; book: string }[] = [];
-  const books = new Map<string, { n: number; sum: Decimal }>();
-  for (const r of todo) {
-    const book = byId.get(r.id)?.incomeBookLabelId ?? null;
-    const k = book === null ? '? (no unit, or files without a label)' : nameOf(book);
-    const cur = books.get(k) ?? { n: 0, sum: ZERO };
-    books.set(k, { n: cur.n + 1, sum: cur.sum.add(centsToDecimal(r.amountCents)) });
-    if (book !== null && book !== zero)
-      disputable.push({ id: r.id, isrc: r.isrc as string, month: r.month, amount: centsToDecimal(r.amountCents), book: nameOf(book) });
-  }
-  for (const [k, v] of [...books.entries()].sort()) console.log(`  income book ${k}: ${v.n} records, Σ ${v.sum.toFixed(2)}`);
-  disputable.sort((a, b) => a.month.localeCompare(b.month) || a.isrc.localeCompare(b.isrc) || a.id.localeCompare(b.id));
-  console.log(`  disputable (the income book is not 0to8): ${disputable.length}, Σ ${disputable.reduce((s, d) => s.add(d.amount), ZERO).toFixed(2)}`);
-  for (const d of disputable) console.log(`    ${d.id} ${d.isrc} ${d.month} ${d.amount.toFixed(2)} ${d.book}`);
-  if (!apply) return true;
-  let n = 0;
-  for (const r of todo) if (await f.modules.ads.assignLabel(r.id, zero)) n += 1;
-  console.log(`  applied ${n} labels`);
+/** D-340: an advertising record always has its payer (`label_id NOT NULL`, migration 0048): nothing to assign. */
+const ads: Step = async () => {
+  console.log('step ads: nothing to do (D-340: every advertising record names its payer)');
   return true;
 };
 

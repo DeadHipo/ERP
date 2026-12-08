@@ -671,44 +671,34 @@ export const releasesQueryBody = z.object({
 
 export const releaseQuery = labelQuery;
 
-// ---- advertising expenses (D-155, D-156) ----
+// ---- advertising expenses (D-155, D-156, D-340) ----
 
-export const adScope = z.enum(['any', 'publishing', 'isrc']);
-const recoveryPercent = z.string().regex(/^\d+(\.\d{1,2})?$/, 'expected 0..100 with up to 2 decimals');
+/** A USD amount of an expense: > 0, up to 12 decimals (the precision of the money, D-340). */
+export const adAmount = z.string().regex(/^\d+(\.\d{1,12})?$/, 'expected a positive USD amount with up to 12 decimals');
+export const recoveryPercent = z.string().regex(/^\d+(\.\d{1,2})?$/, 'expected 0..100 with up to 2 decimals');
 
-export const adExpenseInput = z.object({
-  isrc: z.string().nullish().describe('The track the expense is bound to (its split and label of record)'),
-  month,
-  amount: z.string().regex(/^\d+(\.\d{1,2})?$/, 'expected a positive USD amount with up to 2 decimals'),
-  recoveryPercent: recoveryPercent.optional().describe('0..100, default 100: the share returned from the artists'),
-  scope: adScope.optional().describe('any (default) | publishing | isrc: where the recovered part is recouped from'),
-  artistId: z.string().nullish().describe('An expense already allocated to one pseudonym (no split)'),
-  externalRef: z.string().nullish().describe('A post link or a source row; a known one is skipped'),
-  source: z.string().optional(),
-  comment: z.string().optional(),
-  labelId: z.string().nullish().describe('The payer, required (D-169): the own label whose book the expense charges; 400 label_required without it'),
-  bearerSublabelId: z.string().nullish().describe('Who bears the unrecovered part (D-231): a sublabel of the register; none = the payer label'),
-});
+export const adExpenseInput = z
+  .object({
+    isrc: z.string().describe('The track the expense is bound to (its split decides the parts), required (400 isrc_required)'),
+    month: month.describe('The month of the expense, YYYY-MM'),
+    amount: adAmount.describe('USD, > 0, up to 12 decimals'),
+    labelId: z.string().optional().describe('The payer (D-169): the own label whose book the expense charges; required (400 label_required)'),
+    comment: z.string().optional().describe('Free text'),
+  })
+  .strict();
 export const createAdsBody = z.object({ items: z.array(adExpenseInput).min(1).max(20000) });
 export const updateAdBody = z
   .object({
-    recoveryPercent: recoveryPercent.optional(),
-    scope: adScope.optional(),
     labelId: z.string().min(1).optional().describe('The payer (D-169): an own label'),
-    bearerSublabelId: z.string().min(1).nullable().optional().describe('Who bears the unrecovered part (D-231): a sublabel of the register; null = the payer label'),
+    comment: z.string().optional().describe('Free text'),
   })
-  .refine(
-    (b) => b.recoveryPercent !== undefined || b.scope !== undefined || b.labelId !== undefined || b.bearerSublabelId !== undefined,
-    'recoveryPercent, scope, labelId or bearerSublabelId',
-  );
+  .strict()
+  .refine((b) => b.labelId !== undefined || b.comment !== undefined, 'labelId or comment');
 export const deactivateAdBody = z.object({ reason: z.string().min(1) });
 export const adsQuery = z.object({
   isrc: z.string().optional().describe('Only this ISRC'),
-  artistId: z.string().optional().describe('Only this pseudonym (id)'),
-  ownerId: z.string().optional().describe('Only this owner (id)'),
-  from: month.optional().describe('First day or month of the period'),
-  to: month.optional().describe('Last day or month of the period'),
-  status: z.enum(['allocated', 'pre_allocated', 'no_split', 'no_artist']).optional().describe('Only expenses in this state of the allocation'),
+  from: month.optional().describe('First month of the period'),
+  to: month.optional().describe('Last month of the period'),
   includeInactive: z.enum(['true', 'false']).optional().describe('true: deactivated records too'),
   limit: z.coerce.number().int().min(1).max(5000).optional().describe('Rows of the page'),
   offset: z.coerce.number().int().min(0).optional().describe('Rows to skip from the start of the list'),

@@ -72,6 +72,8 @@ const NO_HOME = [
   // D-321: the registry of master buyouts (laid over the splits when read)
   { table: 'buyouts.deals', key: 'id', ref: 'D-321' },
   { table: 'buyouts.items', key: 'id', ref: 'D-321' },
+  // D-340: the no-recoup rules of advertising
+  { table: 'ads.recoup_terms', key: 'id', ref: 'D-340' },
 ] as const;
 
 /** Tables outside the core (the map marks them «не нужно»): one summary loss line per table, with the row count. */
@@ -310,8 +312,11 @@ async function readErp(pool: pg.Pool, orgId: string): Promise<Erp> {
            FROM settlements.operations WHERE org_id = $1 ORDER BY id`,
       ),
       ads: await rows(
-        `SELECT id, isrc, month, amount_cents::text AS amount_cents, recovery_percent::text AS recovery_percent, scope, artist_id, external_ref IS NOT NULL AS has_external_ref,
-                source, migration, (comment IS NOT NULL AND comment <> '') AS has_comment, created_at, deactivated_at, deactivated_reason IS NOT NULL AS has_deactivated_reason, label_id, bearer_sublabel_id
+        // D-340: a record is only a fact (amount in pico, the cents of the delta rounded half up); the percent is a rule of
+        // ads.recoup_terms (NO_HOME), every record is charged in full by default
+        `SELECT id, isrc, month, round(amount_pico / 10000000000.0)::bigint::text AS amount_cents, '100' AS recovery_percent, 'any' AS scope, NULL::text AS artist_id,
+                false AS has_external_ref, NULL::text AS source, false AS migration, (comment IS NOT NULL AND comment <> '') AS has_comment, created_at, deactivated_at,
+                deactivated_reason IS NOT NULL AS has_deactivated_reason, label_id, NULL::text AS bearer_sublabel_id
            FROM ads.expenses WHERE org_id = $1 ORDER BY id`,
       ),
       // the requisite of a payee (payee_ref) is never selected

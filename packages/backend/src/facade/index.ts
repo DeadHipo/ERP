@@ -73,6 +73,7 @@ export function openFacade(config: FacadeConfig) {
   const links: LinksService = opened.links;
   const audit: AuditService = opened.audit;
   const ads: AdsService = opened.ads;
+  const adTerms = opened.adTerms;
   // D-234: the publishing of the money is the report summaries of v2 and the links (the old module is gone).
   // A song whose source is its track (D-313) follows the signed master split: a master buyout never moves publishing
   // (the owner's answer 7 of the buyouts; the buyout is a master layer, section C, and the splits are read as signed).
@@ -88,6 +89,7 @@ export function openFacade(config: FacadeConfig) {
     publishing,
     audit,
     ads,
+    adTerms,
   });
 
   // D-322: the split reads carry the buyout marks of the registry (the signed share of a bought row, the stored version of a piece)
@@ -99,7 +101,7 @@ export function openFacade(config: FacadeConfig) {
     db,
     /** The organization every module of this facade is opened under (D-170). */
     orgId: config.orgId,
-    modules: { owners, splits, buyouts, labels, sources, settlements, publishing, pubv2, links, audit, ads },
+    modules: { owners, splits, buyouts, labels, sources, settlements, publishing, pubv2, links, audit, ads, adTerms },
 
     ...splitsPart,
     ...aggregatesApi(ctx, splitsPart),

@@ -1,18 +1,16 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Decimal } from '../src/shared/money';
-import type { AdExpense } from '../src/modules/ads';
+import type { AdExpense, RecoupTerm, RecoupTermAction } from '../src/modules/ads';
 import type { SplitAtDate } from '../src/modules/splits';
 import type { LabelOfRecord } from '../src/modules/labels';
-import { adPositionsByOwner, adsOutsideBook, adSummary, allocateAd, type AdContext } from '../src/facade/ads';
-import {
-  approvedAppendix,
-  confirmedOwner,
-  newFacade,
-  writeBelieve,
-  type TestFacade,
-} from './helpers/fixtures';
+import { adPositionsByOwner, adsOutsideBook, allocateAd, recoupTermIndex, type AdContext } from '../src/facade/ads';
+import { legacyAllocateAd } from './helpers/ads-legacy';
+import { approvedAppendix, confirmedOwner, newFacade, writeBelieve, type TestFacade } from './helpers/fixtures';
+import { testStack } from './helpers/test-sources';
 
-// Advertising expenses (D-155, D-156). Synthetic data only.
+// Advertising expenses (D-155, D-156, D-340): an expense is a fact, a no-recoup rule the exception. Synthetic data only.
 
 const I1 = 'QZTST2600001';
 const I2 = 'QZTST2600002';
@@ -21,26 +19,47 @@ const D = (v: string) => new Decimal(v);
 
 const ad = (over: Partial<AdExpense> = {}): AdExpense => ({
   id: 'ad1',
-  bearerSublabelId: null,
   isrc: I1,
   month: '2026-07',
-  amountCents: 10000,
-  recoveryPercent: '100',
-  scope: 'any',
-  artistId: null,
-  externalRef: null,
-  source: 'manual',
-  migration: false,
+  amount: '100',
+  labelId: 'L-own',
   comment: '',
   createdAt: '2026-11-03T00:00:00.000Z',
   active: true,
   deactivatedReason: null,
-  labelId: 'L-own',
   ...over,
 });
 
-/** A hand-built context: artists a, b (persons), mc (MC pseudonym), brand (a label owner), sub (a label owner's pseudonym). */
-function world(opts: { split?: [string, string][] | null; mc?: string[]; buyouts?: [string, string | null][] } = {}) {
+/** A live rule: `to` inclusive (YYYY-MM) or open. */
+const term = (artistId: string, percent: string, from = '2020-01', to: string | null = null, over: Partial<RecoupTerm> = {}): RecoupTerm => {
+  const next = (m: string) => {
+    const [y, mo] = m.split('-').map(Number) as [number, number];
+    return mo === 12 ? `${y + 1}-01-01` : `${y}-${String(mo + 1).padStart(2, '0')}-01`;
+  };
+  return {
+    id: `t-${artistId}-${from}`,
+    artistId,
+    isrc: I1,
+    recoveryPercent: percent,
+    from,
+    to,
+    validFrom: `${from}-01`,
+    validTo: to ? next(to) : null,
+    bearerSublabelId: null,
+    comment: '',
+    createdAt: '',
+    createdBy: 'tester',
+    closedAt: null,
+    closedBy: null,
+    cancelledAt: null,
+    cancelledBy: null,
+    cancelReason: null,
+    ...over,
+  };
+};
+
+/** A hand-built context: artists a, b (persons), mc (MC pseudonym), brand (a label owner), sub (a label owner's pseudonym), lone (no owner). */
+function world(opts: { split?: [string, string][] | null; mc?: string[]; buyouts?: [string, string | null][]; terms?: RecoupTerm[] } = {}) {
   const artists = new Map(
     [
       ['a', 'Artist A', 'oa'],
@@ -48,7 +67,8 @@ function world(opts: { split?: [string, string][] | null; mc?: string[]; buyouts
       ['mc', 'MC Test', 'omc'],
       ['brand', 'Brand', 'olabel'],
       ['sub', 'Sub Label', 'osub'],
-    ].map(([id, pseudonym, ownerId]) => [id as string, { id: id as string, pseudonym: pseudonym as string, ownerId: ownerId as string }]),
+      ['lone', 'Lone', null],
+    ].map(([id, pseudonym, ownerId]) => [id as string, { id: id as string, pseudonym: pseudonym as string, ownerId: ownerId as string | null }]),
   );
   const split: SplitAtDate | undefined =
     opts.split === null
@@ -61,45 +81,89 @@ function world(opts: { split?: [string, string][] | null; mc?: string[]; buyouts
             artistId,
             percent: D(p),
             documentId: null,
-            // the MC mark of the row (D-233): the row `mc` by default, or the rows named in `opts.mc`
             isMc: (opts.mc ?? ['mc']).includes(artistId),
           })),
         };
-  // D-232: the sublabel rule model removed (a sublabel label of record with a rule)
   const label: LabelOfRecord = { id: 'L-own', name: '0to8' };
   const ctx: AdContext = {
     splitAt: () => split,
     labelOf: () => label,
     labelName: (id) => (id === 'L-own' ? '0to8' : undefined),
-    artistIndex: artists,
+    artistIndex: artists as AdContext['artistIndex'],
     labelOwners: new Set(['olabel', 'osub']),
     labelStringOf: () => 'Test Label',
     bookOf: () => 'L-own',
-    // [seller, points bought | null = whole] acting at every date (C3 of the buyouts SPEC)
     buyoutsAt: () => (opts.buyouts ?? []).map(([artistId, p], i) => ({ itemId: `i${i}`, dealId: 'd1', artistId, boughtPoints: p === null ? null : D(p) })),
+    ...(opts.terms ? { termAt: recoupTermIndex(opts.terms) } : {}),
   };
   return ctx;
 }
 
-describe('ads: allocation of one expense (pure)', () => {
-  it('splits by the artists\' percents (30/20 -> 60/40), recovers 100 %: nothing is ours', () => {
+const partsOf = (r: ReturnType<typeof allocateAd>) => r.parts.map((p) => [p.artistId, p.amount.toFixed(), p.recovered.toFixed()]);
+
+describe('ads: allocation of one expense (pure, D-340)', () => {
+  it('by default every part is charged in full (30/20 -> 60/40), nothing is unrecovered', () => {
     const r = allocateAd(ad(), world());
     expect(r.status).toBe('allocated');
-    expect(r.parts.map((p) => [p.artistId, p.amount.toFixed(), p.recovered.toFixed()])).toEqual([
+    expect(partsOf(r)).toEqual([
       ['a', '60', '60'],
       ['b', '40', '40'],
     ]);
+    expect(r.parts.map((p) => [p.termId, p.percent.toFixed(), p.bought.toFixed(), p.unrecovered.toFixed(), p.noOwner])).toEqual([
+      [null, '100', '0', '0', false],
+      [null, '100', '0', '0', false],
+    ]);
     expect(r.unrecovered.toFixed()).toBe('0');
-    expect(r.borneBy).toMatchObject({ kind: 'ours' });
   });
 
-  it('MC and label rows bear nothing: their share goes to the artists', () => {
-    const r = allocateAd(ad(), world({ split: [['a', '30'], ['mc', '20'], ['brand', '50']] }));
-    expect(r.parts.map((p) => [p.artistId, p.amount.toFixed()])).toEqual([['a', '100']]);
+  it("the owner's example: 200 $, A 25 / B 25 / label 50, A no-recoup 0 % -> A 0, B 100, unrecovered 100", () => {
+    const r = allocateAd(ad({ amount: '200' }), world({ split: [['a', '25'], ['b', '25']], terms: [term('a', '0')] }));
+    expect(partsOf(r)).toEqual([
+      ['a', '100', '0'],
+      ['b', '100', '100'],
+    ]);
+    expect([r.parts[0]?.termId, r.parts[0]?.percent.toFixed(), r.parts[0]?.unrecovered.toFixed()]).toEqual(['t-a-2020-01', '0', '100']);
+    expect(r.unrecovered.toFixed()).toBe('100');
+    // the part of A is not moved to B (§1 p. 7); A has no position
+    expect(adPositionsByOwner([r]).get('oa')).toBeUndefined();
+    expect(adPositionsByOwner([r]).get('ob')?.map((p) => p.amount.toFixed())).toEqual(['100']);
   });
 
-  it('D-233: the mark of the row decides, never the name: an MC-named row without the mark bears, a marked row does not', () => {
-    // «MC Test» without the mark bears its share; «Artist B» marked MC on this split bears nothing
+  it('a rule of 50 % and of 100 %', () => {
+    expect(partsOf(allocateAd(ad(), world({ terms: [term('a', '50')] })))).toEqual([
+      ['a', '60', '30'],
+      ['b', '40', '40'],
+    ]);
+    const full = allocateAd(ad(), world({ terms: [term('a', '100')] }));
+    expect(partsOf(full)).toEqual(partsOf(allocateAd(ad(), world())));
+    expect(full.parts[0]?.termId).toBe('t-a-2020-01');
+  });
+
+  it('a rule and a part bought: two pieces of the unrecovered part (bought 20, by the rule 20)', () => {
+    // a 30 / b 20: a part 60; 10 of 30 bought -> 20 never charged; of the 40 left a rule of 50 % recovers 20
+    const r = allocateAd(ad(), world({ buyouts: [['a', '10']], terms: [term('a', '50')] }));
+    const a = r.parts[0];
+    expect([a?.amount, a?.bought, a?.recovered, a?.unrecovered].map((x) => x?.toFixed())).toEqual(['60', '20', '20', '40']);
+    expect(r.unrecovered.toFixed()).toBe('40');
+    // a seller bought whole: the whole part is bought, the rule changes nothing
+    const whole = allocateAd(ad(), world({ buyouts: [['a', null]], terms: [term('a', '0')] }));
+    expect([whole.parts[0]?.bought.toFixed(), whole.parts[0]?.recovered.toFixed()]).toEqual(['60', '0']);
+  });
+
+  it('MC rows, label rows, rows with share 0 bear nothing (outside); a rule on them does nothing', () => {
+    const r = allocateAd(
+      ad(),
+      world({ split: [['a', '30'], ['mc', '20'], ['brand', '50'], ['b', '0']], terms: [term('mc', '0'), term('brand', '0'), term('b', '0')] }),
+    );
+    expect(partsOf(r)).toEqual([['a', '100', '100']]);
+    expect(r.outside.map((o) => [o.artistId, o.share.toFixed(), o.source])).toEqual([
+      ['mc', '20', 'mc'],
+      ['brand', '50', 'label_row'],
+      ['b', '0', 'zero_share'],
+    ]);
+  });
+
+  it('D-233: the mark of the row decides, never the name', () => {
     const r = allocateAd(ad(), world({ split: [['a', '30'], ['b', '20'], ['mc', '50']], mc: ['b'] }));
     expect(r.parts.map((p) => [p.artistId, p.amount.toFixed()])).toEqual([
       ['a', '37.5'],
@@ -107,97 +171,96 @@ describe('ads: allocation of one expense (pure)', () => {
     ]);
   });
 
-  it('recovery 50 %: artists owe half; on our own label the rest is ours', () => {
-    const r = allocateAd(ad({ recoveryPercent: '50' }), world());
-    expect(r.parts.map((p) => p.recovered.toFixed())).toEqual(['30', '20']);
-    expect(r.borneBy).toEqual({ kind: 'ours', amount: D('50') });
+  it('a rule of a pseudonym outside the split (or only a participant) changes nothing', () => {
+    const base = partsOf(allocateAd(ad(), world()));
+    expect(partsOf(allocateAd(ad(), world({ terms: [term('x', '0')] })))).toEqual(base);
+    // a rule of another ISRC changes nothing either
+    expect(partsOf(allocateAd(ad(), world({ terms: [term('a', '0', '2020-01', null, { isrc: I2 })] })))).toEqual(base);
   });
 
-  // D-232: the sublabel rule model removed (a sublabel with a rule bore the unrecovered part as a debt on its pseudonym)
+  it('the bounds of a rule: from its first month, to its last month inclusive; closed, cancelled', () => {
+    const july = (terms: RecoupTerm[]) => allocateAd(ad(), world({ terms })).parts[0]?.recovered.toFixed();
+    expect(july([term('a', '0', '2026-08')])).toBe('60'); // starts after July
+    expect(july([term('a', '0', '2026-07')])).toBe('0'); // starts in July
+    expect(july([term('a', '0', '2026-01', '2026-07')])).toBe('0'); // ends in July, inclusive
+    expect(july([term('a', '0', '2026-01', '2026-06')])).toBe('60'); // closed before July
+    expect(july([term('a', '0', '2020-01', null, { cancelledAt: '2026-12-01T00:00:00Z', cancelledBy: 'x' })])).toBe('60');
+    // replaced from August: July 0 %, August 50 %
+    const terms = [term('a', '0', '2026-01', '2026-07'), term('a', '50', '2026-08')];
+    expect(allocateAd(ad({ month: '2026-08' }), world({ terms })).parts[0]?.recovered.toFixed()).toBe('30');
+    expect(july(terms)).toBe('0');
+  });
 
-  it('C3 of the buyouts: a seller bought whole is not charged; its part (by the signed split) is unrecovered, borne by the label', () => {
-    // signed a 30 / b 20: parts 60 / 40; a bought whole → a recovers 0, b 40, the label bears 60
-    const r = allocateAd(ad(), world({ buyouts: [['a', null]] }));
-    expect(r.parts.map((p) => [p.artistId, p.amount.toFixed(), p.recovered.toFixed()])).toEqual([
-      ['a', '60', '0'],
-      ['b', '40', '40'],
+  it('a pseudonym without an owner: the charge counts on the pseudonym (noOwner), no book position until it has one', () => {
+    const r = allocateAd(ad(), world({ split: [['a', '30'], ['lone', '20']] }));
+    expect(r.parts.map((p) => [p.artistId, p.recovered.toFixed(), p.noOwner])).toEqual([
+      ['a', '60', false],
+      ['lone', '40', true],
     ]);
-    expect(r.unrecovered.toFixed()).toBe('60');
-    expect(r.borneBy).toEqual({ kind: 'ours', amount: D('60') });
-    expect(adPositionsByOwner([r]).get('oa')).toBeUndefined();
+    expect([...adPositionsByOwner([r]).keys()]).toEqual(['oa']);
   });
 
-  it('C3 of the buyouts: a part bought: only part × bought / signed is left out (a 10 of 30 bought: 60 − 20 = 40 charged; recovery 50 % → 20)', () => {
-    const r = allocateAd(ad({ recoveryPercent: '50' }), world({ buyouts: [['a', '10']] }));
-    expect(r.parts.map((p) => [p.artistId, p.amount.toFixed(), p.recovered.toFixed()])).toEqual([
-      ['a', '60', '20'],
-      ['b', '40', '20'],
-    ]);
-    expect(r.unrecovered.toFixed()).toBe('60');
-    // a non-terminating fraction: 7 of 30 → 60 × 7 / 30 = 14 exactly; 10 of 30 of a 100.00 part of one artist → q(100/3)
-    const one = allocateAd(ad(), world({ split: [['a', '30']], buyouts: [['a', '10']] }));
-    expect(one.parts.map((p) => p.recovered.toFixed())).toEqual(['66.666666666667']);
-    expect(one.unrecovered.add(one.parts[0]?.recovered ?? D('0')).toFixed()).toBe('100');
-    // a seller not in the split, or a buyer of nothing, changes nothing
-    expect(allocateAd(ad(), world({ buyouts: [['x', null]] })).parts.map((p) => p.recovered.toFixed())).toEqual(['60', '40']);
-  });
-
-  it('no split: the whole expense is ours, status no_split', () => {
+  it('no split: the whole expense is unrecovered, status no_split; only MC: no_artist', () => {
     const r = allocateAd(ad(), world({ split: null }));
-    expect(r.status).toBe('no_split');
-    expect(r.parts).toEqual([]);
-    expect(r.borneBy).toEqual({ kind: 'ours', amount: D('100') });
+    expect([r.status, r.parts, r.unrecovered.toFixed()]).toEqual(['no_split', [], '100']);
+    const mc = allocateAd(ad(), world({ split: [['mc', '50']] }));
+    expect([mc.status, mc.unrecovered.toFixed()]).toEqual(['no_artist', '100']);
   });
 
-  it('only MC and labels in the split: no artist, the expense is unrecovered', () => {
-    const r = allocateAd(ad(), world({ split: [['mc', '50']] }));
-    expect(r.status).toBe('no_artist');
-    expect(r.unrecovered.toFixed()).toBe('100');
-  });
-
-  it('an allocated expense goes whole to its pseudonym without a split; scope isrc becomes the ISRC list', () => {
-    const r = allocateAd(ad({ artistId: 'b', scope: 'isrc', recoveryPercent: '75' }), world({ split: null }));
-    expect(r.status).toBe('pre_allocated');
-    expect(r.parts.map((p) => [p.artistId, p.recovered.toFixed()])).toEqual([['b', '75']]);
-    expect(adPositionsByOwner([r]).get('ob')?.[0]?.scope).toEqual({ kind: 'isrcs', isrcs: [I1] });
-  });
-
-  it('exact: 100.00 over three equal artists sums back to the amount (residue to one part)', () => {
+  it('exact: 12 decimals of an amount; three equal artists and a rule of 33.33 % sum back to the amount', () => {
     const r = allocateAd(
-      ad({ recoveryPercent: '33.33' }),
-      world({ split: [['a', '10'], ['b', '10'], ['sub', '0'], ['x', '10']] }),
+      ad({ amount: '100.000000000001' }),
+      world({ split: [['a', '10'], ['b', '10'], ['sub', '0'], ['x', '10']], terms: [term('a', '33.33'), term('b', '33.33'), term('x', '33.33')] }),
     );
-    const parts = r.parts.reduce((s, p) => s.add(p.amount), D('0'));
-    expect(parts.toFixed()).toBe('100');
+    expect(r.parts.reduce((s, p) => s.add(p.amount), D('0')).toFixed()).toBe('100.000000000001');
     const recovered = r.parts.reduce((s, p) => s.add(p.recovered), D('0'));
-    expect(recovered.add(r.unrecovered).toFixed()).toBe('100');
+    expect(recovered.add(r.unrecovered).toFixed()).toBe('100.000000000001');
+    for (const p of r.parts) expect(p.recovered.add(p.unrecovered).eq(p.amount)).toBe(true);
+  });
+
+  it('equality with the old allocateAd (SPEC §2.1): an expense with an ISRC and no rules = the old record at 100 % without a pseudonym', () => {
+    const worlds: Parameters<typeof world>[0][] = [
+      {},
+      { split: null },
+      { split: [['mc', '50']] },
+      { split: [['a', '30'], ['mc', '20'], ['brand', '50'], ['b', '0']] },
+      { split: [['a', '33.333333'], ['b', '33.333333'], ['lone', '33.333334']] },
+      { buyouts: [['a', null]] },
+      { buyouts: [['a', '10']] },
+      { split: [['a', '7'], ['b', '13'], ['lone', '1']], buyouts: [['b', '3'], ['b', '4']] },
+      { split: [['a', '30'], ['b', '20'], ['mc', '50']], mc: ['b'] },
+    ];
+    for (const amount of ['100', '0.01', '1234.567890123456', '33.33']) {
+      for (const w of worlds) {
+        const ctx = world(w);
+        const now = allocateAd(ad({ amount }), ctx);
+        const cents = Math.round(Number(amount) * 100);
+        // the old record stored cents: compare on amounts it could hold
+        if (!new Decimal(cents).div(100).eq(amount)) continue;
+        const old = legacyAllocateAd(
+          { id: 'ad1', isrc: I1, month: '2026-07', amountCents: cents, recoveryPercent: '100', scope: 'any', artistId: null, labelId: 'L-own', bearerSublabelId: null },
+          ctx,
+        );
+        const pick = (r: { parts: { artistId: string; ownerId: string | null; weight: Decimal; amount: Decimal; recovered: Decimal }[]; unrecovered: Decimal; status: string }) =>
+          JSON.stringify([r.status, r.unrecovered.toFixed(), r.parts.map((p) => [p.artistId, p.ownerId, p.weight.toFixed(), p.amount.toFixed(), p.recovered.toFixed()])]);
+        expect(pick(now), JSON.stringify(w)).toBe(pick(old));
+        expect(now.parts.every((p) => p.termId === null && p.percent.eq(100))).toBe(true);
+        const positions = (m: ReturnType<typeof adPositionsByOwner>) =>
+          JSON.stringify([...m].map(([o, l]) => [o, l.map((p) => [p.id, p.artistId, p.amount.toFixed(), p.scope, p.labelId, p.isrc, p.adMonth])]));
+        expect(positions(adPositionsByOwner([now]))).toBe(positions(adPositionsByOwner([old as unknown as Parameters<typeof adPositionsByOwner>[0][number]])));
+      }
+    }
   });
 
   it('the payer is the record label (D-169); adsOutsideBook compares it with the income book', () => {
     const ctx = { ...world(), labelName: (id: string) => ({ 'L-own': '0to8', 'L-echo': 'Echo8' })[id], bookOf: () => 'L-echo' };
-    const r = allocateAd(ad({ recoveryPercent: '0', labelId: 'L-own' }), ctx);
+    const r = allocateAd(ad({ labelId: 'L-own' }), ctx);
     expect([r.ourLabelId, r.ourLabelName, r.incomeBookLabelId, r.incomeBookLabelName]).toEqual(['L-own', '0to8', 'L-echo', 'Echo8']);
-    // D-232: the sublabel rule model removed (the line decided the sublabel rule: the sublabel bore the unrecovered part on its pseudonym)
     expect(adsOutsideBook([r]).map((x) => [x.adId, x.isrc, x.month, x.amount.toFixed(), x.payerLabelName, x.bookLabelName])).toEqual([
       ['ad1', I1, '2026-07', '100', '0to8', 'Echo8'],
     ]);
-    // the same book, no income book or no payer: not outside
     expect(adsOutsideBook([allocateAd(ad(), world())])).toEqual([]);
     expect(adsOutsideBook([allocateAd(ad(), { ...world(), bookOf: () => undefined })])).toEqual([]);
-    expect(adsOutsideBook([allocateAd(ad({ labelId: null }), ctx)])).toEqual([]);
-  });
-
-  it('summary per month and label: total, returned, sublabels, us, without split', () => {
-    const rows = adSummary([
-      allocateAd(ad({ id: 'x1', recoveryPercent: '50' }), world()),
-      allocateAd(ad({ id: 'x2' }), world({ split: null })),
-    ]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ month: '2026-07', label: '0to8', count: 2 });
-    expect(rows[0]?.amount.toFixed()).toBe('200');
-    expect(rows[0]?.recoveredFromArtists.toFixed()).toBe('50');
-    expect(rows[0]?.borneByUs.toFixed()).toBe('150');
-    expect(rows[0]?.noSplit.toFixed()).toBe('100');
   });
 });
 
@@ -214,46 +277,48 @@ async function stackWorld(f: TestFacade) {
     writeBelieve('2026-07', [
       { isrc: I1, upc: UPC, net: '100' },
       { isrc: I2, upc: UPC, net: '20' },
-    ]), f.testLabels['0to8'],
+    ]),
+    f.testLabels['0to8'],
   );
   return { a, a1 };
 }
 
+/** Classifies and writes a batch of rule actions through the module (the facade's preview / apply come with D-342). */
+async function terms(f: TestFacade, actions: RecoupTermAction[]) {
+  const m = f.modules.ads;
+  return f.db.transaction(async () => m.writeTerms(await m.classifyTerms(actions), 'tester'));
+}
+
 describe('ads: the owner balance (stack)', () => {
-  it('D-155 example: income 100, split 50/50, ad 40 at 100 % -> the artist gets 10; 0 % -> 50; back in time', async () => {
+  it('D-155 example: income 100, split 50/50, ad 40 -> the artist gets 10; a rule of 0 % -> 50, back in time; cancelled -> 10', async () => {
     const f = await newFacade();
-    const { a } = await stackWorld(f);
+    const { a, a1 } = await stackWorld(f);
     expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('60');
-    const { created } = await f.createAds([{ isrc: I1, month: '2026-07', amount: '40', labelId: f.testLabels['0to8'] }]);
+    await f.createAds([{ isrc: I1, month: '2026-07', amount: '40', labelId: f.testLabels['0to8'] }]);
     const b = await f.ownerBalance(a.owner.id);
-    expect(b.total.payable.toFixed()).toBe('20');
-    expect(b.total.adsCharged.toFixed()).toBe('40');
-    expect(b.total.recouped.toFixed()).toBe('0'); // not recouped: taken off at once (D-157)
+    expect([b.total.payable, b.total.adsCharged, b.total.recouped].map((x) => x.toFixed())).toEqual(['20', '40', '0']);
     expect(b.ads.map((x) => [x.isrc, x.amount.toFixed(), x.role])).toEqual([[I1, '40', 'artist']]);
-    const id = created[0]?.id as string;
-    await f.updateAd(id, { recoveryPercent: '0' });
+    const { created } = await terms(f, [{ action: 'set', artistId: a1.id, isrc: I1, recoveryPercent: '0', from: '2026-01' }]);
     expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('60');
+    await terms(f, [{ action: 'cancel', id: created[0] as string, reason: 'wrong' }]);
+    expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('20');
     // D-157: charged at once and in full, above the income too: payable goes negative (shown as 0)
-    await f.updateAd(id, { recoveryPercent: '100' });
     await f.createAds([{ isrc: I1, month: '2026-12', amount: '100', labelId: f.testLabels['0to8'] }]);
     const more = await f.ownerBalance(a.owner.id);
-    expect(more.total.adsCharged.toFixed()).toBe('140');
-    expect(more.total.payable.toFixed()).toBe('-80');
-    expect(more.total.payableShown.toFixed()).toBe('0');
-    expect(more.total.payableNegative).toBe(true);
-    expect(more.ads.map((x) => [x.month, x.amount.toFixed()])).toEqual([
-      ['2026-12', '100'],
-      ['2026-07', '40'],
+    expect([more.total.adsCharged.toFixed(), more.total.payable.toFixed(), more.total.payableShown.toFixed(), more.total.payableNegative]).toEqual([
+      '140',
+      '-80',
+      '0',
+      true,
     ]);
   });
 
   it('the whole amount is charged whatever the income of the ISRC; deactivation removes it', async () => {
     const f = await newFacade();
     const { a } = await stackWorld(f);
-    const { created } = await f.createAds([{ isrc: I2, month: '2026-07', amount: '30', scope: 'isrc', labelId: f.testLabels['0to8'] }]);
+    const { created } = await f.createAds([{ isrc: I2, month: '2026-07', amount: '30', labelId: f.testLabels['0to8'] }]);
     const b = await f.ownerBalance(a.owner.id);
-    expect(b.total.adsCharged.toFixed()).toBe('30'); // I2 gives the artist 10 only, the 30 is charged anyway
-    expect(b.total.payable.toFixed()).toBe('30');
+    expect([b.total.adsCharged.toFixed(), b.total.payable.toFixed()]).toEqual(['30', '30']);
     await f.deactivateAd(created[0]?.id as string, 'entered twice');
     expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('60');
     expect((await f.listAds()).count).toBe(0);
@@ -262,69 +327,31 @@ describe('ads: the owner balance (stack)', () => {
     await expect(f.getAd('nope')).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  // D-232: the sublabel rule model removed (a sublabel rule bore the unrecovered part, shown in the list and summary)
-  it('a repeated external ref is skipped', async () => {
+  it('a repeated record is a new record (no guard: a repeat is deactivated); 12 decimals are kept', async () => {
     const f = await newFacade();
     await stackWorld(f);
-    const rec = { isrc: I2, month: '2026-07', amount: '10', recoveryPercent: '30', externalRef: 'post-1', labelId: f.testLabels['0to8'] };
-    const first = await f.createAds([rec]);
+    const rec = { isrc: I2, month: '2026-07', amount: '10.123456789012', labelId: f.testLabels['0to8'] };
+    await f.createAds([rec]);
     const again = await f.createAds([rec]);
-    expect(first.created).toHaveLength(1);
-    expect(again).toEqual({ created: [], skipped: ['post-1'] });
-    expect((await f.adsSummary()).totals.count).toBe(1);
+    expect(again.created.map((x) => x.amount)).toEqual(['10.123456789012']);
+    expect((await f.listAds()).count).toBe(2);
   });
 
-  it('refuses a bad record: no ISRC and no pseudonym, amount 0, percent above 100, an unknown pseudonym', async () => {
+  it('refuses a bad record: no ISRC, amount 0 or above 12 decimals, no label, an unknown label', async () => {
     const f = await newFacade();
-    await expect(f.createAds([{ month: '2026-07', amount: '1', labelId: f.testLabels['0to8'] }])).rejects.toMatchObject({ statusCode: 400 });
-    await expect(f.createAds([{ isrc: I1, month: '2026-07', amount: '0', labelId: f.testLabels['0to8'] }])).rejects.toMatchObject({ statusCode: 400 });
-    await expect(
-      f.createAds([{ isrc: I1, month: '2026-07', amount: '5', recoveryPercent: '101', labelId: f.testLabels['0to8'] }]),
-    ).rejects.toMatchObject({ statusCode: 400 });
-    await expect(f.createAds([{ isrc: I1, month: '2026-07', amount: '5', artistId: 'nope', labelId: f.testLabels['0to8'] }])).rejects.toMatchObject({
-      statusCode: 404,
-    });
-  });
-
-  it('a record without a label is refused (label_required)', async () => {
-    const f = await newFacade();
-    await stackWorld(f);
-    await expect(f.createAds([{ isrc: I1, month: '2026-07', amount: '5' }])).rejects.toMatchObject({
-      statusCode: 400,
+    const L = f.testLabels['0to8'];
+    await expect(f.createAds([{ isrc: '', month: '2026-07', amount: '1', labelId: L }])).rejects.toMatchObject({ statusCode: 400, code: 'isrc_required' });
+    await expect(f.createAds([{ isrc: I1, month: '2026-07', amount: '0', labelId: L }])).rejects.toMatchObject({ statusCode: 400, code: 'amount_invalid' });
+    await expect(f.createAds([{ isrc: I1, month: '2026-07', amount: '1.0000000000001', labelId: L }])).rejects.toMatchObject({ statusCode: 400 });
+    await expect(f.createAds([{ isrc: I1, month: '2026-07', amount: '5', labelId: '' }])).rejects.toMatchObject({
       code: 'label_required',
       message: expect.stringMatching(/^Item 1: /),
     });
-    await expect(
-      f.createAds([{ isrc: I1, month: '2026-07', amount: '5', labelId: f.testLabels['0to8'] }, { isrc: I2, month: '2026-07', amount: '5' }]),
-    ).rejects.toMatchObject({ code: 'label_required', message: expect.stringMatching(/^Item 2: /) });
-    // D-232: the sublabel rule model removed (a record under a sublabel label was label_not_own)
     await expect(f.createAds([{ isrc: I1, month: '2026-07', amount: '5', labelId: 'no-such-label' }])).rejects.toMatchObject({ statusCode: 404 });
     expect((await f.listAds()).count).toBe(0);
   });
 
-  it('a migrated record may come without a label', async () => {
-    const f = await newFacade();
-    const { a, a1 } = await stackWorld(f);
-    const { created } = await f.createAds([{ isrc: I1, month: '2026-07', amount: '40', migration: true }]);
-    expect(created.map((x) => [x.labelId, x.migration])).toEqual([[null, true]]);
-    // without an ISRC even a migrated record needs its payer
-    await expect(f.createAds([{ isrc: null, artistId: a1.id, month: '2026-07', amount: '1', migration: true }])).rejects.toMatchObject({ code: 'label_required' });
-    // it charges the book '?' and is listed by the signal until it is labelled
-    const b = await f.ownerBalance(a.owner.id);
-    expect(Object.fromEntries(Object.entries(b.byLabel).map(([k, x]) => [k, x.adsCharged.toFixed()]))).toEqual({ '0to8': '0', '?': '40' });
-    const s = await f.signals();
-    expect(s.adsWithoutLabel.map((x) => [x.adId, x.isrc, x.month, x.amount.toFixed()])).toEqual([[created[0]?.id, I1, '2026-07', '40']]);
-    expect(s.counts.adsWithoutLabel).toBe(1);
-    expect((await f.signals({}, f.testLabels['0to8'])).adsWithoutLabel).toEqual([]);
-    // its percent may change before it is labelled; the module sets only a missing label
-    await f.updateAd(created[0]?.id as string, { recoveryPercent: '50' });
-    expect(await f.modules.ads.assignLabel(created[0]?.id as string, f.testLabels['0to8'])).toBe(true);
-    expect(await f.modules.ads.assignLabel(created[0]?.id as string, f.testLabels.Echo8)).toBe(false);
-    expect((await f.getAd(created[0]?.id as string)).labelId).toBe(f.testLabels['0to8']);
-    expect((await f.signals()).adsWithoutLabel).toEqual([]);
-  });
-
-  it('the label is changed by PATCH', async () => {
+  it('the payer and the comment are changed by PATCH, nothing else', async () => {
     const f = await newFacade();
     const { a } = await stackWorld(f);
     const zero = f.testLabels['0to8'];
@@ -334,37 +361,13 @@ describe('ads: the owner balance (stack)', () => {
     const books = async () =>
       Object.fromEntries(Object.entries((await f.ownerBalance(a.owner.id)).byLabel).map(([k, x]) => [k, [x.adsCharged.toFixed(), x.payable.toFixed()]]));
     expect(await books()).toEqual({ '0to8': ['40', '20'] });
-    const moved = await f.updateAd(id, { labelId: echo });
-    expect([moved.labelId, moved.recoveryPercent, moved.scope]).toEqual([echo, '100', 'any']);
-    // the charge moves to the payer's book; the income stays in the book of its file
+    const moved = await f.updateAd(id, { labelId: echo, comment: 'agency' });
+    expect([moved.labelId, moved.comment, moved.amount]).toEqual([echo, 'agency', '40']);
     expect(await books()).toEqual({ '0to8': ['0', '60'], Echo8: ['40', '-40'] });
     expect((await f.getAd(id)).allocation).toMatchObject({ ourLabelId: echo, ourLabelName: 'Echo8', incomeBookLabelId: zero, incomeBookLabelName: '0to8' });
     expect((await f.signals()).adOutsideBook.map((x) => [x.adId, x.payerLabelName, x.bookLabelName])).toEqual([[id, 'Echo8', '0to8']]);
-    // D-232: the sublabel rule model removed (a PATCH to a sublabel label was label_not_own)
     await expect(f.updateAd(id, { labelId: 'no-such-label' })).rejects.toMatchObject({ statusCode: 404 });
     await expect(f.updateAd(id, {})).rejects.toMatchObject({ statusCode: 400 });
-    expect((await f.getAd(id)).labelId).toBe(echo);
-  });
-
-  it('the summary goes by the payer', async () => {
-    const f = await newFacade();
-    await stackWorld(f);
-    const zero = f.testLabels['0to8'];
-    const echo = f.testLabels.Echo8;
-    // both on ISRCs of the 0to8 file: the payer decides the row, not the line of the ISRC
-    await f.createAds([
-      { isrc: I1, month: '2026-07', amount: '40', labelId: echo },
-      { isrc: I2, month: '2026-07', amount: '10', labelId: zero },
-    ]);
-    const rows = (await f.adsSummary()).rows.map((r) => [r.month, r.label, r.count, r.amount.toFixed()]);
-    expect(rows).toEqual([
-      ['2026-07', '0to8', 1, '10'],
-      ['2026-07', 'Echo8', 1, '40'],
-    ]);
-    expect((await f.adsSummary({ labelId: echo })).rows.map((r) => [r.label, r.amount.toFixed()])).toEqual([['Echo8', '40']]);
-    expect((await f.adsSummary({ labelId: zero })).totals.amount.toFixed()).toBe('10');
-    expect((await f.listAds({ labelId: echo })).items.map((x) => [x.isrc, x.allocation?.ourLabelName])).toEqual([[I1, 'Echo8']]);
-    expect((await f.listAds({ labelId: zero })).items.map((x) => x.isrc)).toEqual([I2]);
   });
 
   it('the owner charged under a label is visible under it', async () => {
@@ -372,7 +375,6 @@ describe('ads: the owner balance (stack)', () => {
     await stackWorld(f);
     const zero = f.testLabels['0to8'];
     const echo = f.testLabels.Echo8;
-    // owner B has a row on I3 only, which reports in the Echo8 account; 0to8 pays an ad on I3
     const I3 = 'QZTST2600003';
     const b = await confirmedOwner(f, 'Owner B', ['B1']);
     const b1 = b.artists[0] as { id: string };
@@ -382,11 +384,97 @@ describe('ads: the owner balance (stack)', () => {
     expect((await f.ownerList({ label: zero })).map((o) => o.id)).not.toContain(b.owner.id);
     await f.createAds([{ isrc: I3, month: '2026-07', amount: '8', labelId: zero }]);
     expect((await f.ownerList({ label: zero })).map((o) => o.id)).toContain(b.owner.id);
-    expect((await f.artistList({ label: zero })).map((x) => x.pseudonym)).toContain('B1');
     const under = await f.ownerBalance(b.owner.id, {}, zero);
     expect([under.total.earned.toFixed(), under.total.adsCharged.toFixed(), under.total.payable.toFixed()]).toEqual(['0', '8', '-8']);
-    // the signal under each label: 0to8 pays it, Echo8 holds the income
     for (const id of [zero, echo]) expect((await f.signals({}, id)).adOutsideBook.map((x) => [x.isrc, x.payerLabelName, x.bookLabelName])).toEqual([[I3, '0to8', 'Echo8']]);
   });
 });
 
+describe('ads: the no-recoup rules of the module (stack, D-340)', () => {
+  const A = 'artist-a';
+  const B = 'artist-b';
+  const set = (artistId: string, percent: string, from: string, to?: string): RecoupTermAction => ({
+    action: 'set',
+    artistId,
+    isrc: I1,
+    recoveryPercent: percent,
+    from,
+    ...(to ? { to } : {}),
+  });
+
+  it('months: «to» is inclusive (valid_to = the next month); a period ending before it starts is empty_period', async () => {
+    const f = await newFacade();
+    const m = f.modules.ads;
+    await terms(f, [set(A, '25', '2026-03', '2026-06')]);
+    const [t] = await m.listTerms({ artistId: A });
+    expect([t?.from, t?.to, t?.validFrom, t?.validTo, t?.recoveryPercent]).toEqual(['2026-03', '2026-06', '2026-03-01', '2026-07-01', '25']);
+    expect((await m.listTerms({ at: '2026-06' })).length).toBe(1);
+    expect((await m.listTerms({ at: '2026-07' })).length).toBe(0);
+    const [bad] = await m.classifyTerms([set(A, '25', '2026-06', '2026-05')]);
+    expect([bad?.class, bad?.error?.code]).toEqual(['error', 'empty_period']);
+    const [pct] = await m.classifyTerms([set(A, '101', '2026-06')]);
+    expect([pct?.class, pct?.error?.code]).toEqual(['error', 'percent_invalid']);
+  });
+
+  it('a later rule replaces the open one from its month; unchanged; any other overlap refused (in the batch too)', async () => {
+    const f = await newFacade();
+    const m = f.modules.ads;
+    const first = await terms(f, [set(A, '0', '2026-01')]);
+    // the same period, percent and bearer: unchanged, nothing written
+    expect((await m.classifyTerms([set(A, '0', '2026-01')])).map((r) => r.class)).toEqual(['unchanged']);
+    // a later start closes the open one at its month
+    const plan = await m.classifyTerms([set(A, '50', '2026-05')]);
+    expect(plan.map((r) => [r.class, r.termId, r.newValidTo])).toEqual([['replaces', first.created[0], '2026-05-01']]);
+    await f.db.transaction(async () => m.writeTerms(plan, 'tester'));
+    expect((await m.listTerms({ artistId: A })).map((t) => [t.from, t.to, t.recoveryPercent])).toEqual([
+      ['2026-01', '2026-04', '0'],
+      ['2026-05', null, '50'],
+    ]);
+    // the same start, or an earlier one, overlaps
+    expect((await m.classifyTerms([set(A, '10', '2026-05')])).map((r) => r.class)).toEqual(['overlap']);
+    expect((await m.classifyTerms([set(A, '10', '2026-03', '2026-03')])).map((r) => r.class)).toEqual(['overlap']);
+    await expect(terms(f, [set(A, '10', '2026-03', '2026-03')])).rejects.toMatchObject({ statusCode: 409, code: 'recoup_term_overlap' });
+    // in the batch: two rules of a new pair overlapping each other; another pseudonym is apart
+    expect((await m.classifyTerms([set(B, '0', '2026-01', '2026-06'), set(B, '0', '2026-03')])).map((r) => r.class)).toEqual(['new', 'overlap']);
+    // a rule of the batch is never replaced or repeated in the same batch (the write would leave two open rules)
+    expect((await m.classifyTerms([set(B, '0', '2026-01'), set(B, '20', '2026-04')])).map((r) => r.class)).toEqual(['new', 'overlap']);
+    expect((await m.classifyTerms([set(B, '0', '2026-01'), set(B, '0', '2026-01')])).map((r) => [r.class, r.termId])).toEqual([
+      ['new', null],
+      ['overlap', null],
+    ]);
+    await expect(terms(f, [set(B, '0', '2026-01'), set(B, '20', '2026-04')])).rejects.toMatchObject({ code: 'recoup_term_overlap' });
+    expect(await m.listTerms({ artistId: B })).toEqual([]);
+  });
+
+  it('close with a last month, never later than a bound it has; cancel never reopens what it closed', async () => {
+    const f = await newFacade();
+    const m = f.modules.ads;
+    const { created } = await terms(f, [set(A, '0', '2026-01')]);
+    const id = created[0] as string;
+    expect((await m.classifyTerms([{ action: 'close', id, lastMonth: '2025-12' }]))[0]?.error?.code).toBe('empty_period');
+    await terms(f, [{ action: 'close', id, lastMonth: '2026-06' }]);
+    expect((await m.getTerm(id)).to).toBe('2026-06');
+    expect((await m.classifyTerms([{ action: 'close', id, lastMonth: '2026-08' }]))[0]?.error?.code).toBe('term_already_closed');
+    await terms(f, [{ action: 'close', id, lastMonth: '2026-03' }]);
+    expect((await m.getTerm(id)).to).toBe('2026-03');
+    // a replacement then the cancel of the new rule: the old one stays closed
+    const later = await terms(f, [set(A, '50', '2026-04')]);
+    await terms(f, [{ action: 'cancel', id: later.created[0] as string, reason: 'by mistake' }]);
+    expect((await m.listTerms({ artistId: A })).map((t) => [t.from, t.to])).toEqual([['2026-01', '2026-03']]);
+    expect((await m.listTerms({ artistId: A, includeCancelled: true })).length).toBe(2);
+    expect((await m.classifyTerms([{ action: 'cancel', id: later.created[0] as string, reason: 'x' }]))[0]?.error?.code).toBe('term_cancelled');
+    expect((await m.classifyTerms([{ action: 'cancel', id, reason: ' ' }]))[0]?.error?.code).toBe('reason_required');
+    expect((await m.classifyTerms([{ action: 'close', id: 'nope', lastMonth: '2026-01' }]))[0]?.error?.code).toBe('not_found');
+    // the comment is the only edit
+    expect((await m.updateTermComment(id, ' from the contract ')).comment).toBe('from the contract');
+  });
+
+  it('migration 0048 refuses a non-empty ads.expenses', async () => {
+    const f = await newFacade();
+    await f.createAds([{ isrc: I1, month: '2026-07', amount: '1', labelId: f.testLabels['0to8'] }]);
+    const sql = readFileSync(join(import.meta.dirname, '..', 'migrations', 'postgres', '0048_ads_fact_and_recoup_terms.sql'), 'utf8');
+    const guard = sql.slice(sql.indexOf('DO $$'), sql.indexOf('END $$;') + 'END $$;'.length);
+    const { db } = await testStack();
+    await expect(db.query(guard)).rejects.toThrow(/ads\.expenses is not empty/);
+  });
+});

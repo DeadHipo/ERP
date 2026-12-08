@@ -297,7 +297,7 @@ export function ReportTab(props: { sublabelId: string }) {
             {r.ads.length > 0 ? (
               <section className="flex flex-col gap-2" data-testid="sublabel-report-ads">
                 <h2 className="text-sm font-medium">{t.adsTitle}</h2>
-                <SimpleTable headers={[t.cols.month, t.cols.isrc, t.adsAmount, t.adsPercent, t.adsUnrecovered]}>
+                <SimpleTable headers={[t.cols.month, t.cols.isrc, t.adsAmount, t.adsUnrecovered]}>
                   {r.ads.map((a) => (
                     <tr key={a.adId} data-testid={`report-ad-${a.adId}`}>
                       <Td>
@@ -307,7 +307,6 @@ export function ReportTab(props: { sublabelId: string }) {
                       </Td>
                       <Td>{a.isrc ?? ''}</Td>
                       <Td col="amount"><Money value={a.amount} /></Td>
-                      <Td>{a.recoveryPercent}%</Td>
                       <Td col="unrecovered"><Money value={a.unrecovered} /></Td>
                     </tr>
                   ))}

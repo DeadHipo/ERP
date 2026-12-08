@@ -5,7 +5,7 @@ import type { LabelsService } from '../modules/labels';
 import type { SplitsService } from '../modules/splits';
 import type { ActiveFile, SourcesService } from '../modules/sources';
 import type { PublishingSource } from './publishing-source';
-import type { AdExpense, AdsService } from '../modules/ads';
+import type { AdExpense, AdsService, RecoupTerm } from '../modules/ads';
 import type { Db } from '../shared/pg-db';
 import { timed, timedStep, timedSync } from '../shared/timing';
 import {
@@ -30,7 +30,7 @@ import {
 } from './layers';
 import { cItems, type CItem } from './queue';
 import { pubInPeriod, unitInPeriod, type PeriodFilter } from './period';
-import { adPositionsByOwner, allocateAd, type AdPosition, type AdResult } from './ads';
+import { adPositionsByOwner, allocateAd, recoupTermIndex, type AdPosition, type AdResult } from './ads';
 
 export type { CReason, Category };
 
@@ -135,6 +135,11 @@ export interface Modules {
    * transfer passes items as data here (`modules.buyoutItems`, `facade/modules.ts`).
    */
   buyouts: { activeItems(): Promise<readonly BuyoutRegistryItem[]> };
+  /**
+   * The no-recoup rules of advertising (D-340): the live terms, read in the one snapshot with the expenses and handed
+   * to `allocateAd` as the pure `termAt`. The previews pass draft terms here (as `modules.buyoutItems`).
+   */
+  adTerms: { activeTerms(): Promise<readonly RecoupTerm[]> };
 }
 
 /**
@@ -161,6 +166,7 @@ export async function calculate(
     pubData,
     resolveOwner,
     adExpenses,
+    adTerms,
     buyoutsAt,
   } = await timed('pg snapshot: reference data', () =>
     m.db.snapshot(async () => {
@@ -190,6 +196,8 @@ export async function calculate(
       const docs = await timed('owners.documentInfo', () => m.owners.documentInfo(docIds));
       const resolveOwner = await m.owners.ownerResolver();
       const adExpenses: AdExpense[] = await timed('ads.list', () => m.ads.list({ active: true }));
+      // the no-recoup rules (D-340) only matter when there is an expense
+      const adTerms = adExpenses.length > 0 ? await timed('adTerms.activeTerms', () => m.adTerms.activeTerms()) : [];
       // the buyout registry (section C): which items act is decided by their deal's document, read here
       const buyoutItems = await timed('buyouts.activeItems', () => m.buyouts.activeItems());
       const buyoutDocIds = [...new Set(buyoutItems.flatMap((i) => (i.documentId ? [i.documentId] : [])))];
@@ -198,6 +206,7 @@ export async function calculate(
       return {
         buyoutsAt,
         adExpenses,
+        adTerms,
         artistIndex,
         confirmedOwners,
         confirmedContracts,
@@ -347,8 +356,10 @@ export async function calculate(
       }
       return best?.id;
     };
+    const termAt = recoupTermIndex(adTerms);
     return adExpenses.map((ad) =>
       allocateAd(ad, {
+        termAt,
         splitAt: ctx.splitAt,
         labelOf: ctx.labelOf,
         labelName: ctx.labelName,

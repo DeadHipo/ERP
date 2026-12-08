@@ -190,7 +190,7 @@ const AD_FIELDS: readonly AdField[] = [
 ];
 const QUEUE_FIELDS = ['amount', 'isrcCount', 'months'] as const;
 /** New signals of stage 1: must be empty when present; `adOutsideBook` is printed. */
-const NEW_ZERO_SIGNALS = ['filesWithoutLabel', 'statementsWithoutLabel', 'adsWithoutLabel'] as const;
+const NEW_ZERO_SIGNALS = ['filesWithoutLabel', 'statementsWithoutLabel'] as const;
 /** The book of the publishing rows after stage 1 (B17 = 0to8). */
 const PUBLISHING_BOOK = '0to8';
 const EXPECTED_FILES = 47;

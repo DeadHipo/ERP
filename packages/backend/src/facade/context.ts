@@ -121,11 +121,13 @@ export function createFacadeContext(
     publishing: PublishingSource;
     audit: AuditService;
     ads: AdsService;
+    /** The no-recoup rules of advertising (D-340): `Modules.adTerms` of `calculate()`. */
+    adTerms: Modules['adTerms'];
   },
 ) {
-  const { db, owners, splits, buyouts, labels, sources, settlements, publishing, audit, ads } = m;
+  const { db, owners, splits, buyouts, labels, sources, settlements, publishing, audit, ads, adTerms } = m;
   const payments = config.paymentService ?? stubPaymentService;
-  const modules: Modules = { db, owners, splits, labels, sources, publishing, ads, buyouts };
+  const modules: Modules = { db, owners, splits, labels, sources, publishing, ads, buyouts, adTerms };
 
   /**
    * Payouts of an owner that block new money going out: no payment proof, a deferred one, or a proof that is not

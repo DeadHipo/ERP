@@ -1,47 +1,65 @@
-import { centsToDecimal, Decimal, ZERO } from '../shared/money';
+import { Decimal, ZERO } from '../shared/money';
 import { monthStart } from '../shared/dates';
-import type { AdExpense, AdScope } from '../modules/ads';
+import type { AdExpense, RecoupTerm } from '../modules/ads';
 import type { Position, Scope } from '../modules/settlements';
 import { distribute, pct, sumOf } from './layers/exact';
 import { boughtOfShare, takeBought, type LayerContext } from './layers';
 
-// Advertising expenses (D-155, D-156) as a pure function over one snapshot: who bears an expense and which debt
-// positions it creates. Nothing is stored; calculate() runs it for every active expense.
+// Advertising expenses (D-155, D-156, D-340) as a pure function over one snapshot: who bears an expense and which debt
+// positions it creates. Nothing is stored; calculate() runs it for every active expense. An expense is a fact (ISRC,
+// month, amount, payer); by default every artist's part is charged in full; a no-recoup rule (pseudonym × ISRC ×
+// period, a percent) is the exception (D-340).
 
-export type AdStatus = 'allocated' | 'pre_allocated' | 'no_split' | 'no_artist';
+export type AdStatus = 'allocated' | 'no_split' | 'no_artist';
 
 export interface AdPart {
   artistId: string;
   ownerId: string | null;
-  /** The weight of the artist: its split percent (100 for an allocated expense). */
+  /** The weight of the artist: its split percent (the signed share). */
   weight: Decimal;
   /** The artist's part of the expense. */
   amount: Decimal;
-  /** part × recovery percent: the debt position on the artist. */
+  /** What the artist recovers: pct(part − bought, percent); the debt position on the artist. */
   recovered: Decimal;
+  /** The no-recoup rule in force for the artist on the ISRC at the month; null = the default (100 %). */
+  termId: string | null;
+  /** The recovery percent applied: the rule's, else 100. */
+  percent: Decimal;
+  /** The part of the part bought by the label (D-330, `takeBought`): never charged. */
+  bought: Decimal;
+  /** part − recovered (by subtraction): `bought` for the buyout, the rest by the rule. */
+  unrecovered: Decimal;
+  /** The pseudonym has no owner: the charge counts on the pseudonym; the book shows it once it has one (§8-3). */
+  noOwner: boolean;
+}
+
+/** A row of the split in force that bears no advertising (information for the screens: why it has no part). */
+export interface AdOutsideRow {
+  artistId: string;
+  ownerId: string | null;
+  share: Decimal;
+  source: 'mc' | 'label_row' | 'zero_share';
 }
 
 export interface AdResult {
   adId: string;
-  isrc: string | null;
+  isrc: string;
   month: string;
   amount: Decimal;
-  recoveryPercent: Decimal;
-  scope: AdScope;
   status: AdStatus;
-  /** The payer (D-169, R9): the record's own label, the book the expense charges; null = the record has no label ('?'). */
-  ourLabelId: string | null;
+  /** The payer (D-169, R9): the record's own label, the book the expense charges. */
+  ourLabelId: string;
   ourLabelName: string | null;
   /**
    * The book of the ISRC's income at the month of the expense (the label of the files of its units, D-169); null when
-   * the ISRC has no unit (or no ISRC) or its units sit in files without a label. Information only: decides no money.
+   * the ISRC has no unit or its units sit in files without a label. Information only: decides no money.
    */
   incomeBookLabelId: string | null;
   incomeBookLabelName: string | null;
-  /** Who bears the unrecovered part for a sublabel's report, set by hand (D-231); the money never reads it. */
-  bearerSublabelId: string | null;
   parts: AdPart[];
-  /** amount − Σ recovered: the label's in the money (D-232: no sublabel rule bears it). */
+  /** The rows of the split in force that bear nothing (MC, label rows, share 0). */
+  outside: AdOutsideRow[];
+  /** amount − Σ recovered: the label's in the money (D-232; who bears it in the reports: `ad-bearer.ts`, D-341). */
   unrecovered: Decimal;
   borneBy: { kind: 'ours'; amount: Decimal };
 }
@@ -62,51 +80,70 @@ export interface AdContext {
   bookOf: (isrc: string, month: string) => string | null | undefined;
   /** The acting buyout items of an ISRC at a date (the same as the layers', section C3 of the buyouts SPEC). */
   buyoutsAt: LayerContext['buyoutsAt'];
+  /**
+   * The live no-recoup rule of a pseudonym on an ISRC at a date (first day of the month; D-340); absent = no rules (the
+   * tests build the context as a literal).
+   */
+  termAt?: (artistId: string, isrc: string, date: string) => RecoupTerm | undefined;
+}
+
+const HUNDRED = new Decimal(100);
+
+/** The rule index the calculation hands to `allocateAd`: at most one live rule per pseudonym, ISRC and month (R1). */
+export function recoupTermIndex(terms: readonly RecoupTerm[]): NonNullable<AdContext['termAt']> {
+  const byPair = new Map<string, RecoupTerm[]>();
+  for (const t of terms) {
+    if (t.cancelledAt) continue;
+    const k = `${t.artistId}|${t.isrc}`;
+    const list = byPair.get(k);
+    if (list) list.push(t);
+    else byPair.set(k, [t]);
+  }
+  return (artistId, isrc, date) =>
+    byPair.get(`${artistId}|${isrc}`)?.find((t) => t.validFrom <= date && (t.validTo === null || date < t.validTo));
 }
 
 /**
- * One expense: the split of its month, the parts of the artists, the recovered and unrecovered parts. The parts follow
- * the signed split (no MC rows, no label rows); a seller with an acting buyout at the month of the expense (C3 of the
- * buyouts SPEC) is not charged for what is bought: of its part, `takeBought(part, signed share, bought)` (all of it for
- * the whole share, `q(part × bought / signed)` for a part) is left out of the recovered amount, so it falls to the
- * unrecovered part the label bears. A pre-allocated expense (the pseudonym set by hand) has no signed share: as before.
+ * One expense: the split of its month, the parts of the artists, the recovered and unrecovered parts (D-340, SPEC §2.1).
+ * The parts follow the signed split (no MC rows, no label rows, no share 0); of a part, what an acting buyout bought
+ * (C3, `takeBought`) is never charged; of the rest the artist recovers `pct(charged, percent)`, the percent of its
+ * no-recoup rule in force at the month or 100. Σ recovered + unrecovered = amount exactly.
  */
 export function allocateAd(ad: AdExpense, ctx: AdContext): AdResult {
-  const amount = centsToDecimal(ad.amountCents);
-  const percent = new Decimal(ad.recoveryPercent);
+  const amount = new Decimal(ad.amount);
   const date = monthStart(ad.month);
   // the payer is the record's label (D-169, R9), whatever the line says
   const ourLabelId = ad.labelId;
-  const incomeBookLabelId = ad.isrc ? (ctx.bookOf(ad.isrc, ad.month) ?? null) : null;
+  const incomeBookLabelId = ctx.bookOf(ad.isrc, ad.month) ?? null;
   const canon = (id: string) => ctx.artistIndex.get(id);
 
   let status: AdStatus;
   let weights: { artistId: string; weight: Decimal }[] = [];
+  const outside: AdOutsideRow[] = [];
   /** seller → [signed share, bought] of the split of the month (only sellers with an acting item). */
   const bought = new Map<string, [Decimal, Decimal]>();
-  if (ad.artistId) {
-    status = 'pre_allocated';
-    weights = [{ artistId: canon(ad.artistId)?.id ?? ad.artistId, weight: new Decimal(100) }];
-  } else {
-    const sp = ctx.splitAt(ad.isrc as string, date);
-    if (!sp) status = 'no_split';
-    else {
-      weights = sp.shares
-        .filter((sh) => !sh.percent.isZero())
-        // an MC row of the split in force never bears advertising (D-155 by the mark of the row, D-233; never by the name)
-        .filter((sh) => sh.isMc !== true)
-        .map((sh) => ({ a: canon(sh.artistId), id: sh.artistId, weight: sh.percent }))
-        .filter((x) => !(x.a && x.a.ownerId && ctx.labelOwners.has(x.a.ownerId)))
-        .map((x) => ({ artistId: x.a?.id ?? x.id, weight: x.weight }));
-      status = weights.length > 0 ? 'allocated' : 'no_artist';
-      const items = ctx.buyoutsAt(ad.isrc as string, date);
-      for (const seller of new Set(items.map((i) => canon(i.artistId)?.id ?? i.artistId))) {
-        const signed = sumOf(sp.shares.filter((sh) => (canon(sh.artistId)?.id ?? sh.artistId) === seller).map((sh) => sh.percent));
-        const b = boughtOfShare(signed, items.filter((i) => (canon(i.artistId)?.id ?? i.artistId) === seller));
-        if (!b.isZero()) bought.set(seller, [signed, b]);
-      }
+  const sp = ctx.splitAt(ad.isrc, date);
+  if (!sp) status = 'no_split';
+  else {
+    for (const sh of sp.shares) {
+      const a = canon(sh.artistId);
+      const id = a?.id ?? sh.artistId;
+      const ownerId = a?.ownerId ?? null;
+      // an MC row of the split in force never bears advertising (D-155 by the mark of the row, D-233; never by the name)
+      if (sh.percent.isZero()) outside.push({ artistId: id, ownerId, share: sh.percent, source: 'zero_share' });
+      else if (sh.isMc === true) outside.push({ artistId: id, ownerId, share: sh.percent, source: 'mc' });
+      else if (a && a.ownerId && ctx.labelOwners.has(a.ownerId)) outside.push({ artistId: id, ownerId, share: sh.percent, source: 'label_row' });
+      else weights.push({ artistId: id, weight: sh.percent });
+    }
+    status = weights.length > 0 ? 'allocated' : 'no_artist';
+    const items = ctx.buyoutsAt(ad.isrc, date);
+    for (const seller of new Set(items.map((i) => canon(i.artistId)?.id ?? i.artistId))) {
+      const signed = sumOf(sp.shares.filter((sh) => (canon(sh.artistId)?.id ?? sh.artistId) === seller).map((sh) => sh.percent));
+      const b = boughtOfShare(signed, items.filter((i) => (canon(i.artistId)?.id ?? i.artistId) === seller));
+      if (!b.isZero()) bought.set(seller, [signed, b]);
     }
   }
+  if (status !== 'allocated') weights = [];
   const amounts = distribute(
     amount,
     weights.map((w) => ({ key: w.artistId, weight: w.weight })),
@@ -114,52 +151,57 @@ export function allocateAd(ad: AdExpense, ctx: AdContext): AdResult {
   const parts: AdPart[] = weights.map((w, i) => {
     const part = amounts[i] as Decimal;
     const sold = bought.get(w.artistId);
-    const charged = sold ? part.sub(takeBought(part, sold[0], sold[1])) : part;
+    const boughtPart = sold ? takeBought(part, sold[0], sold[1]) : ZERO;
+    const charged = part.sub(boughtPart);
+    const term = ctx.termAt?.(w.artistId, ad.isrc, date);
+    const percent = term ? new Decimal(term.recoveryPercent) : HUNDRED;
+    const recovered = pct(charged, percent);
+    const ownerId = canon(w.artistId)?.ownerId ?? null;
     return {
       artistId: w.artistId,
-      ownerId: canon(w.artistId)?.ownerId ?? null,
+      ownerId,
       weight: w.weight,
       amount: part,
-      recovered: pct(charged, percent),
+      recovered,
+      termId: term?.id ?? null,
+      percent,
+      bought: boughtPart,
+      unrecovered: part.sub(recovered),
+      noOwner: ownerId === null,
     };
   });
   // the rest by subtraction: Σ recovered + unrecovered = amount exactly
   const unrecovered = amount.sub(sumOf(parts.map((p) => p.recovered)));
-  // the unrecovered part is the label's (D-232: no sublabel rule; who bears it for a sublabel's report is set by hand, D-231)
+  // the unrecovered part is the label's in the money (D-232); who bears it in the reports is `ad-bearer.ts` (D-341)
   const borneBy: AdResult['borneBy'] = { kind: 'ours', amount: unrecovered };
   return {
     adId: ad.id,
     isrc: ad.isrc,
     month: ad.month,
     amount,
-    recoveryPercent: percent,
-    scope: ad.scope,
     status,
     ourLabelId,
-    ourLabelName: ourLabelId ? (ctx.labelName(ourLabelId) ?? null) : null,
+    ourLabelName: ctx.labelName(ourLabelId) ?? null,
     incomeBookLabelId,
     incomeBookLabelName: incomeBookLabelId ? (ctx.labelName(incomeBookLabelId) ?? null) : null,
     parts,
-    bearerSublabelId: ad.bearerSublabelId,
+    outside,
     unrecovered,
     borneBy,
   };
 }
 
-/** The recoup scope of an artist's expense position: like an advance (D-155). */
-export function scopeOf(r: Pick<AdResult, 'scope' | 'isrc'>): Scope {
-  if (r.scope === 'publishing') return { kind: 'publishing' };
-  if (r.scope === 'isrc' && r.isrc) return { kind: 'isrcs', isrcs: [r.isrc] };
+/** The recoup scope of an artist's expense position: the whole balance (the scope of a record is gone, D-340; D-157: it decided nothing). */
+export function scopeOf(): Scope {
   return { kind: 'any' };
 }
 
 /**
- * An amount an expense charges to an owner, with what it is for. The balance takes it off payable at once (D-157); the
- * scope is kept on the record but no longer decides anything about money.
+ * An amount an expense charges to an owner, with what it is for. The balance takes it off payable at once (D-157).
  */
 export interface AdPosition extends Position {
   adId: string;
-  isrc: string | null;
+  isrc: string;
   adMonth: string;
   role: 'artist';
 }
@@ -181,7 +223,7 @@ export function adPositionsByOwner(results: AdResult[]): Map<string, AdPosition[
         artistId: p.artistId,
         month: null,
         amount: p.recovered,
-        scope: scopeOf(r),
+        scope: scopeOf(),
         labelId: r.ourLabelId,
         adId: r.adId,
         isrc: r.isrc,
@@ -209,60 +251,14 @@ export interface AdOutsideBook {
  */
 export function adsOutsideBook(results: readonly AdResult[]): AdOutsideBook[] {
   return results
-    .filter((r) => r.isrc !== null && r.ourLabelId !== null && r.incomeBookLabelId !== null && r.ourLabelId !== r.incomeBookLabelId)
+    .filter((r) => r.incomeBookLabelId !== null && r.ourLabelId !== r.incomeBookLabelId)
     .map((r) => ({
       adId: r.adId,
-      isrc: r.isrc as string,
+      isrc: r.isrc,
       month: r.month,
       amount: r.amount,
       payerLabelName: r.ourLabelName ?? '?',
       bookLabelName: r.incomeBookLabelName ?? '?',
     }))
     .sort((a, b) => b.month.localeCompare(a.month) || a.adId.localeCompare(b.adId));
-}
-
-export interface AdSummaryRow {
-  month: string;
-  /** The payer by name (D-169; '?' for a record without a label). */
-  label: string;
-  count: number;
-  amount: Decimal;
-  recoveredFromArtists: Decimal;
-  borneBySublabels: Decimal;
-  borneByUs: Decimal;
-  noSplit: Decimal;
-}
-
-/** Per month and payer: the whole expense, what artists return, what we bear; `borneBySublabels` = the part a sublabel bears by hand (D-231), information only. */
-export function adSummary(results: AdResult[], from?: string, to?: string): AdSummaryRow[] {
-  const rows = new Map<string, AdSummaryRow>();
-  for (const r of results) {
-    if ((from && r.month < from) || (to && r.month > to)) continue;
-    const label = r.ourLabelName ?? '?';
-    const k = `${r.month}|${label}`;
-    let row = rows.get(k);
-    if (!row)
-      rows.set(
-        k,
-        (row = {
-          month: r.month,
-          label,
-          count: 0,
-          amount: ZERO,
-          recoveredFromArtists: ZERO,
-          borneBySublabels: ZERO,
-          borneByUs: ZERO,
-          noSplit: ZERO,
-        }),
-      );
-    row.count += 1;
-    row.amount = row.amount.add(r.amount);
-    row.recoveredFromArtists = row.recoveredFromArtists.add(sumOf(r.parts.map((p) => p.recovered)));
-    if (r.bearerSublabelId) row.borneBySublabels = row.borneBySublabels.add(r.unrecovered);
-    else row.borneByUs = row.borneByUs.add(r.unrecovered);
-    if (r.status === 'no_split') row.noSplit = row.noSplit.add(r.amount);
-  }
-  return [...rows.values()].sort((a, b) =>
-    a.month !== b.month ? (a.month < b.month ? 1 : -1) : a.label.localeCompare(b.label),
-  );
 }

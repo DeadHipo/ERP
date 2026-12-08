@@ -15,11 +15,8 @@ export function adsRouter(facade: Facade) {
     res.json(
       await facade.listAds({
         ...(q.isrc ? { isrc: q.isrc } : {}),
-        ...(q.artistId ? { artistId: q.artistId } : {}),
-        ...(q.ownerId ? { ownerId: q.ownerId } : {}),
         ...(q.from ? { from: q.from } : {}),
         ...(q.to ? { to: q.to } : {}),
-        ...(q.status ? { status: q.status } : {}),
         ...(q.includeInactive === 'true' ? { includeInactive: true } : {}),
         ...(limit !== undefined ? { limit } : {}),
         ...(q.offset !== undefined ? { offset: q.offset } : {}),

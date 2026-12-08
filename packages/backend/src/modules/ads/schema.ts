@@ -1,32 +1,47 @@
-import { bigint, boolean, date, numeric, pgSchema, text } from 'drizzle-orm/pg-core';
+import { bigint, date, numeric, pgSchema, text } from 'drizzle-orm/pg-core';
 import { isoTimestamp } from '../../shared/pg-db';
 
-// Advertising expenses (D-155, D-156): one immutable record per arrival of data; only the recovery percent, the
-// scope and the deactivation change. The DDL is migrations/postgres/0012_ads.sql and 0014_label_books.sql (schema `ads`);
-// change both.
+// Advertising (D-155, D-156, D-340). An expense is only a fact: ISRC, month, amount (pico-USD), the payer label and a
+// comment; only the payer, the comment and the deactivation change. A recoup term (no-recoup rule) says how much of
+// its part of an ISRC's expenses a pseudonym recovers in a period. The DDL is migrations/postgres/0012_ads.sql, 0014,
+// 0016 and 0048_ads_fact_and_recoup_terms.sql (schema `ads`); change both.
 
 const s = pgSchema('ads');
 
 export const expenses = s.table('expenses', {
   orgId: text('org_id').notNull(),
   id: text('id').primaryKey(),
-  isrc: text('isrc'),
+  isrc: text('isrc').notNull(),
   /** First day of the month of the expense. */
   month: date('month', { mode: 'string' }).notNull(),
-  amountCents: bigint('amount_cents', { mode: 'number' }).notNull(),
-  recoveryPercent: numeric('recovery_percent').notNull(),
-  scope: text('scope', { enum: ['any', 'publishing', 'isrc'] }).notNull(),
-  /** An expense already allocated to one pseudonym (Main history); otherwise the ISRC's split decides. */
-  artistId: text('artist_id'),
-  externalRef: text('external_ref'),
-  source: text('source').notNull(),
-  migration: boolean('migration').notNull(),
+  /** The amount in pico-USD (12 decimals, like the report amounts). */
+  amountPico: bigint('amount_pico', { mode: 'bigint' }).notNull(),
   comment: text('comment').notNull(),
   createdAt: isoTimestamp('created_at').notNull(),
   deactivatedAt: isoTimestamp('deactivated_at'),
   deactivatedReason: text('deactivated_reason'),
-  /** The own label of a record without an ISRC (D-168); with an ISRC the line of the ISRC decides, this is the fallback. */
-  labelId: text('label_id'),
-  /** Who bears the unrecovered part (D-231): a sublabel of the register; null = the payer label. */
+  /** The payer (D-169, R9): the own label whose book the expense charges. */
+  labelId: text('label_id').notNull(),
+});
+
+export const recoupTerms = s.table('recoup_terms', {
+  orgId: text('org_id').notNull(),
+  id: text('id').primaryKey(),
+  artistId: text('artist_id').notNull(),
+  isrc: text('isrc').notNull(),
+  recoveryPercent: numeric('recovery_percent').notNull(),
+  /** First day of the first month. */
+  validFrom: date('valid_from', { mode: 'string' }).notNull(),
+  /** First day of the month after the last one (exclusive, D-025); null = open. */
+  validTo: date('valid_to', { mode: 'string' }),
+  /** Who bears the unrecovered part in the reports (a sublabel of the register); null = the default. */
   bearerSublabelId: text('bearer_sublabel_id'),
+  comment: text('comment').notNull(),
+  createdAt: isoTimestamp('created_at').notNull(),
+  createdBy: text('created_by').notNull(),
+  closedAt: isoTimestamp('closed_at'),
+  closedBy: text('closed_by'),
+  cancelledAt: isoTimestamp('cancelled_at'),
+  cancelledBy: text('cancelled_by'),
+  cancelReason: text('cancel_reason'),
 });
