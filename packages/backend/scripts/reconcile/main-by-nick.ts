@@ -91,7 +91,14 @@ try {
     if (m) opByRow.set(Number(m[1]), [...(opByRow.get(Number(m[1])) ?? []), o]);
     // the closing of a buyout (D-335, D-350) is the seller's master money of the closed history: its own bucket
     const closing = o.kind === 'adjustment' && (o.externalRef ?? '').startsWith('buyout-closing:');
-    if (o.artistId) addTo(erpOf(canon(o.artistId)).byKind, closing ? 'buyoutClosing' : inBook(o.labelId) ? o.kind : 'otherBook', D(o.amountCents).div(100));
+    // advertising of Main loaded as deductions (D-351) belongs to the ads column; a credit of the master book is not
+    // publishing; a signed ASCAP adjustment is publishing
+    const ref = o.externalRef ?? '';
+    const kind = closing ? 'buyoutClosing' : !inBook(o.labelId) ? 'otherBook'
+      : o.kind === 'deduction' && ref.startsWith('main-ads:') ? 'adsDeduction'
+      : o.kind === 'credit' && o.area === 'master' ? 'creditMaster'
+      : o.kind === 'adjustment' && ref.startsWith('ascap-') ? 'pubAdjustment' : o.kind;
+    if (o.artistId) addTo(erpOf(canon(o.artistId)).byKind, kind, D(o.amountCents).div(100));
   }
   // the advertising and the position of each pseudonym, from the balance of its owner (one per owner)
   const oIndex = ownerIndex(calc);
@@ -186,15 +193,17 @@ try {
     const erpMaster = byMonth.reduce((s, x) => s.add(x.erpB).add(x.erpC), ZERO);
     const mainRoyalties = sumMap(m.income).sub(sumMap(m.carveNetted));
     const credits = (e?.byKind.get('credit') ?? ZERO).neg(); // a credit is stored with a negative amount
-    const erpPublishing = (e?.pubB ?? ZERO).add(e?.pubC ?? ZERO).add(credits);
+    const erpPublishing = (e?.pubB ?? ZERO).add(e?.pubC ?? ZERO).add(credits).add(e?.byKind.get('pubAdjustment') ?? ZERO);
+    const creditMaster = (e?.byKind.get('creditMaster') ?? ZERO).neg();
+    const adsDeduction = e?.byKind.get('adsDeduction') ?? ZERO;
     const erpOut = ['payout', 'advance', 'deduction', 'buyout'].reduce((s, k) => s.add(e?.byKind.get(k) ?? ZERO), ZERO);
     const notLoaded = m.expenseNotLoaded.reduce((s, x) => s.add(x.amount), ZERO);
     const buyoutClosing = (e?.byKind.get('buyoutClosing') ?? ZERO).neg(); // stored negated: the seller's gain
-    const dRoyalties = erpMaster.add(buyoutClosing).sub(mainRoyalties);
+    const dRoyalties = erpMaster.add(buyoutClosing).add(creditMaster).sub(mainRoyalties);
     const dPublishing = erpPublishing.sub(m.publishing);
     // the expense of Main lowers the balance: ERP out less than Main = the ERP balance is higher by the difference
     const dExpense = m.expenseLoaded.add(notLoaded).sub(erpOut);
-    const dAds = m.ads.sub(e?.ads ?? ZERO);
+    const dAds = m.ads.sub(e?.ads ?? ZERO).sub(adsDeduction);
     const total = dRoyalties.add(dPublishing).add(dExpense).add(dAds);
     return {
       key,
@@ -213,7 +222,7 @@ try {
         masterB: money(byMonth.reduce((s, x) => s.add(x.erpB), ZERO)), masterC: money(byMonth.reduce((s, x) => s.add(x.erpC), ZERO)),
         publishingB: money(e?.pubB ?? ZERO), publishingC: money(e?.pubC ?? ZERO), credits: money(credits), buyoutClosing: money(buyoutClosing),
         payouts: money(e?.byKind.get('payout') ?? ZERO), advances: money(e?.byKind.get('advance') ?? ZERO), deductions: money(e?.byKind.get('deduction') ?? ZERO),
-        buyouts: money(e?.byKind.get('buyout') ?? ZERO), otherBook: money(e?.byKind.get('otherBook') ?? ZERO), ads: money(e?.ads ?? ZERO), position: e?.position ? money(e.position) : null,
+        buyouts: money(e?.byKind.get('buyout') ?? ZERO), otherBook: money(e?.byKind.get('otherBook') ?? ZERO), ads: money((e?.ads ?? ZERO).add(adsDeduction)), creditMaster: money(creditMaster), position: e?.position ? money(e.position) : null,
         waitingReasons: Object.fromEntries([...(e?.waitingReasons ?? [])].map(([k, v]) => [k, money(v)])),
       },
       diff: { royalties: money(dRoyalties), publishing: money(dPublishing), expense: money(dExpense), ads: money(dAds), total: money(total) },
