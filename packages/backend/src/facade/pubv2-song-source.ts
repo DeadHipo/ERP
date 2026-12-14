@@ -7,8 +7,9 @@ import { Decimal } from '../shared/money';
  * - `manual`: a song split in force with rows (D-287): the pseudonyms and their shares as the operator set them;
  * - `owner`: the song has an owner of its own (D-279);
  * - `track`: the rights-holder is a registrar and the song has exactly one ISRC whose master split at the date has
- *   rows that are not MC rows: those pseudonyms share the whole pool in proportion to their master percents (the
- *   label's part of the master split and the MC rows take no part);
+ *   rows that are not MC rows: the pseudonyms of the master split share the line in proportion to their master
+ *   percents (the label's part of the master split takes no part); the part of an MC row goes to nobody and stays the
+ *   label's (D-348; `total` = the percent of the line the rows cover, 100 without an MC row);
  * - `label`: the rights-holder is a registrar and nothing above applies: the song is the label's;
  * - `author`: the songwriter's own link (D-183), or none (the line waits).
  */
@@ -16,7 +17,7 @@ export type SongSource =
   | { kind: 'buyout'; versionId: string }
   | { kind: 'manual'; versionId: string; rows: SourceRow[] }
   | { kind: 'owner' }
-  | { kind: 'track'; isrc: string; splitId: string; rows: SourceRow[] }
+  | { kind: 'track'; isrc: string; splitId: string; rows: SourceRow[]; total: Decimal }
   | { kind: 'label' }
   | { kind: 'author' };
 
@@ -63,13 +64,17 @@ export function songSourceOf(input: {
   }
   if (input.hasOwnOwner) return { kind: 'owner' };
   if (!input.registrar) return { kind: 'author' };
+  const rest: SongSource = { kind: 'label' };
   const [isrc] = input.isrcs;
   const master = isrc !== undefined && input.isrcs.length === 1 ? input.masterAt(isrc) : undefined;
-  if (isrc === undefined || !master) return { kind: 'label' };
-  const artists = joined(master.shares.filter((s) => !s.isMc).map((s) => ({ artistId: s.artistId, share: new Decimal(s.percent) })), input.survivor);
-  const total = artists.reduce((a, r) => a.add(r.share), new Decimal(0));
-  if (artists.length === 0 || total.isZero()) return { kind: 'label' };
-  // the whole pool to the artists of the track: each share is its part of their sum, in percent of the song
-  const rows = artists.map((r) => ({ artistId: r.artistId, share: r.share.mul(100).div(total) })).sort(largestFirst);
-  return { kind: 'track', isrc, splitId: master.splitId, rows };
+  if (isrc === undefined || !master) return rest;
+  const share = (mc: boolean) => joined(master.shares.filter((s) => Boolean(s.isMc) === mc).map((s) => ({ artistId: s.artistId, share: new Decimal(s.percent) })), input.survivor);
+  const artists = share(false);
+  const sum = (rows: SourceRow[]) => rows.reduce((a, r) => a.add(r.share), new Decimal(0));
+  const mcTotal = sum(share(true));
+  const all = sum(artists).add(mcTotal);
+  if (artists.length === 0 || sum(artists).isZero()) return rest;
+  // each share is its part of the sum of every pseudonym of the track, in percent of the line; an MC row's part is nobody's
+  const rows = artists.map((r) => ({ artistId: r.artistId, share: r.share.mul(100).div(all) })).sort(largestFirst);
+  return { kind: 'track', isrc, splitId: master.splitId, rows, total: mcTotal.isZero() ? new Decimal(100) : sum(artists).mul(100).div(all) };
 }

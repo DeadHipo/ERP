@@ -202,8 +202,8 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
         }
         if (source.kind === 'manual' || source.kind === 'track') {
           const { rows } = source;
-          // a track gives the whole pool to its artists; a manual split may leave a part of the song to the label
-          const total = source.kind === 'track' ? new Decimal(100) : rows.reduce((a, r) => a.add(r.share), new Decimal(0));
+          // a track gives the line to its artists but for the part of its MC rows (D-348); a manual split may leave a part of the song to the label
+          const total = source.kind === 'track' ? source.total : rows.reduce((a, r) => a.add(r.share), new Decimal(0));
           const prefix = source.kind === 'track' ? `track:${l.songId}` : `split:${source.versionId}`;
           // The payable of the line is divided by the shares in whole pico, the remainder to the largest share; the
           // part of the song without a row (the shares sum to less than 100) stays the label's through the percent:

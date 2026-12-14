@@ -948,25 +948,25 @@ describe('the source of a song (D-313)', () => {
       .sort((a, b) => `${a[0]}${a[2]}`.localeCompare(`${b[0]}${b[2]}`));
   };
 
-  it('a registrar\'s song without a source is the label\'s; with one ISRC its artists share the whole pool, the MC none', async () => {
+  it('a registrar\'s song without a source is the label\'s; with one ISRC its artists share the pool, the part of the MC is the label\'s', async () => {
     const { f, registrar, owner, guestOwner, main, guest, songA } = await world();
     // no track: nothing to the registrar at its 90 %, the whole line stays with the label
     expect(await songParts(f)).toEqual([['2026-Q2', registrar.id, null, '100', '0', '0', '100']]);
     expect(await songParts(f, 'Song B')).toEqual([['2026-Q2', registrar.id, null, '40', '0', '0', '40']]);
     await f.setPubV2SongIsrcs(songA.songId, [I[0] as string], 'tester');
-    // master split 30 + 10 (+ MC 10): 75 / 25 of the line, each at the percent of its own owner
+    // master split 30 + 10 + MC 10: 60 / 20 of the line at the percent of its own owner, the MC's 20 stays the label's (D-348)
     expect(await songParts(f)).toEqual(
       [
-        ['2026-Q2', owner.id, main.id, '75', '50', '37.5', '37.5'],
-        ['2026-Q2', guestOwner.id, guest.id, '25', '60', '15', '10'],
+        ['2026-Q2', owner.id, main.id, '75', '40', '30', '45'],
+        ['2026-Q2', guestOwner.id, guest.id, '25', '48', '12', '13'],
       ].sort((a, b) => String(a[2]).localeCompare(String(b[2]))),
     );
-    expect((await f.ownerBalance(owner.id)).artists.map((a) => [a.pseudonym, a.position.toString()]).sort()).toEqual([['SYNTH MAIN', '37.5'], ['SYNTH SECOND', '0']]);
+    expect((await f.ownerBalance(owner.id)).artists.map((a) => [a.pseudonym, a.position.toString()]).sort()).toEqual([['SYNTH MAIN', '30'], ['SYNTH SECOND', '0']]);
     // the screens read the same rule (D-314): the list and the card name the source and its rows
     const view = (await f.pubV2Songs()).map((s) => [s.title, s.source.kind, s.source.registrar, s.source.isrc, s.source.rows.map((r) => `${r.pseudonym} ${r.share}`)]);
     expect(view).toEqual(
       expect.arrayContaining([
-        ['Song A', 'track', true, I[0], ['SYNTH MAIN 75', 'SYNTH GUEST 25']],
+        ['Song A', 'track', true, I[0], ['SYNTH MAIN 60', 'SYNTH GUEST 20']],
         ['Song B', 'label', true, null, []],
       ]),
     );
@@ -984,8 +984,8 @@ describe('the source of a song (D-313)', () => {
     await f.modules.pubv2.ingest({ path: await workbookPath('Q32026'), fileName: '0to8_Q32026_Publishing_Statement.xlsx', labelId: label.id });
     expect(await songParts(f)).toEqual(
       [
-        ['2026-Q2', owner.id, main.id, '75', '50', '37.5', '37.5'],
-        ['2026-Q2', guestOwner.id, guest.id, '25', '60', '15', '10'],
+        ['2026-Q2', owner.id, main.id, '75', '40', '30', '45'],
+        ['2026-Q2', guestOwner.id, guest.id, '25', '48', '12', '13'],
         ['2026-Q3', owner.id, second.id, '100', '50', '50', '50'],
       ].sort((a, b) => `${a[0]}${a[2]}`.localeCompare(`${b[0]}${b[2]}`)),
     );
@@ -1032,12 +1032,12 @@ describe('the source of a song (D-313)', () => {
     await f.setPubV2SongSource(songA.songId, { kind: 'manual', validFrom: '2025-01-01', rows: [{ artistId: guest.id, share: '40' }] }, 'tester');
     expect(await songParts(f)).toEqual([['2026-Q2', guestOwner.id, guest.id, '100', '24', '24', '76']]);
     const track = await f.setPubV2SongSource(songA.songId, { kind: 'track', isrc: I[0] as string }, 'tester');
-    expect([track.source.kind, track.source.isrc, track.source.rows.map((r) => `${r.pseudonym} ${r.share}`)]).toEqual(['track', I[0], ['SYNTH MAIN 75', 'SYNTH GUEST 25']]);
+    expect([track.source.kind, track.source.isrc, track.source.rows.map((r) => `${r.pseudonym} ${r.share}`)]).toEqual(['track', I[0], ['SYNTH MAIN 60', 'SYNTH GUEST 20']]);
     expect((await f.pubV2SongSplit(songA.songId)).versions).toEqual([]);
     expect((await songParts(f)).map((p) => p[2]).sort()).toEqual([guest.id, main.id].sort());
     // the card names what each candidate would give as the track
     const card = await f.pubV2SongCandidates(songA.songId);
-    expect(card.candidates.map((c) => [c.isrc, c.trackRows.map((r) => `${r.pseudonym} ${r.share}`)])).toEqual([[I[0], ['SYNTH MAIN 75', 'SYNTH GUEST 25']], [I[1], ['SYNTH SECOND 100']]]);
+    expect(card.candidates.map((c) => [c.isrc, c.trackRows.map((r) => `${r.pseudonym} ${r.share}`)])).toEqual([[I[0], ['SYNTH MAIN 60', 'SYNTH GUEST 20']], [I[1], ['SYNTH SECOND 100']]]);
     // a buyout from a month, then nothing of its own: the label's, the track taken away
     expect((await f.setPubV2SongSource(songA.songId, { kind: 'buyout', validFrom: '2025-03-01' }, 'tester')).source.kind).toBe('buyout');
     const none = await f.setPubV2SongSource(songA.songId, { kind: 'default' }, 'tester');
