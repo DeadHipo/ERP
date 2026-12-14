@@ -89,7 +89,9 @@ try {
     if (o.ownerId) opsOfOwner.set(o.ownerId, [...(opsOfOwner.get(o.ownerId) ?? []), o]);
     const m = /^mvp:main:(?:review:)?(\d+)/.exec(o.comment ?? '');
     if (m) opByRow.set(Number(m[1]), [...(opByRow.get(Number(m[1])) ?? []), o]);
-    if (o.artistId) addTo(erpOf(canon(o.artistId)).byKind, inBook(o.labelId) ? o.kind : 'otherBook', D(o.amountCents).div(100));
+    // the closing of a buyout (D-335, D-350) is the seller's master money of the closed history: its own bucket
+    const closing = o.kind === 'adjustment' && (o.externalRef ?? '').startsWith('buyout-closing:');
+    if (o.artistId) addTo(erpOf(canon(o.artistId)).byKind, closing ? 'buyoutClosing' : inBook(o.labelId) ? o.kind : 'otherBook', D(o.amountCents).div(100));
   }
   // the advertising and the position of each pseudonym, from the balance of its owner (one per owner)
   const oIndex = ownerIndex(calc);
@@ -187,7 +189,8 @@ try {
     const erpPublishing = (e?.pubB ?? ZERO).add(e?.pubC ?? ZERO).add(credits);
     const erpOut = ['payout', 'advance', 'deduction', 'buyout'].reduce((s, k) => s.add(e?.byKind.get(k) ?? ZERO), ZERO);
     const notLoaded = m.expenseNotLoaded.reduce((s, x) => s.add(x.amount), ZERO);
-    const dRoyalties = erpMaster.sub(mainRoyalties);
+    const buyoutClosing = (e?.byKind.get('buyoutClosing') ?? ZERO).neg(); // stored negated: the seller's gain
+    const dRoyalties = erpMaster.add(buyoutClosing).sub(mainRoyalties);
     const dPublishing = erpPublishing.sub(m.publishing);
     // the expense of Main lowers the balance: ERP out less than Main = the ERP balance is higher by the difference
     const dExpense = m.expenseLoaded.add(notLoaded).sub(erpOut);
@@ -208,7 +211,7 @@ try {
       },
       erp: {
         masterB: money(byMonth.reduce((s, x) => s.add(x.erpB), ZERO)), masterC: money(byMonth.reduce((s, x) => s.add(x.erpC), ZERO)),
-        publishingB: money(e?.pubB ?? ZERO), publishingC: money(e?.pubC ?? ZERO), credits: money(credits),
+        publishingB: money(e?.pubB ?? ZERO), publishingC: money(e?.pubC ?? ZERO), credits: money(credits), buyoutClosing: money(buyoutClosing),
         payouts: money(e?.byKind.get('payout') ?? ZERO), advances: money(e?.byKind.get('advance') ?? ZERO), deductions: money(e?.byKind.get('deduction') ?? ZERO),
         buyouts: money(e?.byKind.get('buyout') ?? ZERO), otherBook: money(e?.byKind.get('otherBook') ?? ZERO), ads: money(e?.ads ?? ZERO), position: e?.position ? money(e.position) : null,
         waitingReasons: Object.fromEntries([...(e?.waitingReasons ?? [])].map(([k, v]) => [k, money(v)])),
