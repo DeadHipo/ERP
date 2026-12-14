@@ -87,6 +87,7 @@ export const splitImport = {
     pseudonym_ambiguous: 'несколько псевдонимов с этим именем: укажите artist_id',
     artist_not_found: 'artist_id не найден',
     owner_new: 'новый владелец',
+    owner_similar: 'похожий владелец уже есть: укажите его имя или заведите нового вручную',
     owner_found: 'владелец найден',
     owner_ambiguous: 'несколько владельцев с этим именем',
     owner_mismatch: 'у псевдонима другой владелец',

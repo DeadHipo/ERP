@@ -391,13 +391,18 @@ function classify(
           issues.push(issue('owner_found', { ownerId: id }));
         }
       } else {
-        owner = { kind: 'new', norm, name: ownerRaw };
         const similar = [...(ownersByWords.get(wordsKey(ownerRaw)) ?? [])].map((id) => ({
           id,
           name: ownerName.get(id),
           matchedBy: ['name words'],
         }));
-        issues.push(issue('owner_new', { similar }));
+        // D-363: the import never makes a second owner of a person the registry may already know: an owner of the
+        // same words stops the row (the operator writes the existing name, or creates the new owner by hand)
+        if (similar.length > 0) issues.push(issue('owner_similar', { similar }));
+        else {
+          owner = { kind: 'new', norm, name: ownerRaw };
+          issues.push(issue('owner_new', { similar }));
+        }
       }
     }
     const ownerKey = owner ? (owner.kind === 'found' ? owner.id : `new:${owner.norm}`) : null;

@@ -169,6 +169,35 @@ interface ArtistInfo {
   ownerId: string | null;
 }
 
+/**
+ * D-363: the names that read like `nickname`: the same letters and digits without spaces and marks, or one edit away
+ * for names of six characters or more. What the operator checks before a new pseudonym is made, so that a second
+ * spelling does not become a second pseudonym and owner (D-356). Pure.
+ */
+export function similarNames(nickname: string, names: Iterable<string>): string[] {
+  const squash = (x: string) => normalizeName(x).replace(/[^\p{L}\p{N}]/gu, '');
+  const oneEdit = (a: string, b: string) => {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    let x = a.length - 1;
+    let y = b.length - 1;
+    while (x >= i && y >= i && a[x] === b[y]) {
+      x--;
+      y--;
+    }
+    return x - i + 1 <= 1 && y - i + 1 <= 1;
+  };
+  const key = squash(nickname);
+  if (!key) return [];
+  const out = new Set<string>();
+  for (const name of names) {
+    const k = squash(name);
+    if (k === key || (key.length >= 6 && k.length >= 6 && oneEdit(k, key))) out.add(name);
+  }
+  return [...out].sort();
+}
+
 export class Ctx {
   readonly apply: boolean;
   readonly f: Facade;
@@ -346,6 +375,12 @@ export class Ctx {
   /** Exact normalised pseudonym: one artist, none, or ambiguous (several). */
   findArtists(pseudonym: string): string[] {
     return [...(this.artistsByNorm.get(normalizeName(pseudonym)) ?? [])];
+  }
+  /** D-363: the pseudonyms of the registry that read like a nickname it does not know (`similarNames`). */
+  similarArtists(nickname: string): string[] {
+    const names: string[] = [];
+    for (const [id, a] of this.artistsById) if ((this.canonArtist.get(id) ?? id) === id) names.push(a.pseudonym);
+    return similarNames(nickname, names);
   }
   /** Id of the artist for a JSON reference: the given id if it exists, else the unique pseudonym match. */
   resolveArtist(ref: { artistId?: string | null; pseudonym: string }): {

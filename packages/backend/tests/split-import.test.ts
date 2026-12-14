@@ -204,6 +204,23 @@ describe('split import: the row classes', () => {
     expect(again.totals).toMatchObject({ artistsNew: 0, ownersNew: 0, errors: 0 });
   });
 
+  it('D-363: an owner of the same words stops the row, so the import makes no second owner of a known person', async () => {
+    const f = await newFacade();
+    const o = f.modules.owners;
+    const known = await o.createOwner({ name: 'Known Owner Synth', kind: 'person' });
+    const file = (owner: string) => csv([{ isrc: I1, pseudonym: 'Fresh Synth', percent: '30', from: '2026-01-01', owner }]);
+    // the same words in another order: stopped, with the existing owner named
+    const p = await run(f, file('Synth Owner Known'));
+    const issue = p.rows[0]?.issues.find((i) => i.code === 'owner_similar');
+    expect([issue?.severity, issue?.details]).toEqual(['error', { similar: [{ id: known.id, name: 'Known Owner Synth', matchedBy: ['name words'] }] }]);
+    expect([p.groups[0]?.action, p.totals.ownersNew]).toEqual(['blocked', 0]);
+    await expect(run(f, file('Synth Owner Known'), false)).rejects.toMatchObject({ statusCode: 422, code: 'import_invalid' });
+    expect(await o.listOwners()).toHaveLength(1);
+    // the exact name is the existing owner; a name unlike any other is still a new owner
+    expect(codesOf((await run(f, file('Known Owner Synth'))).rows[0] as { issues: { code: string }[] })).toContain('owner_found');
+    expect(codesOf((await run(f, file('Entirely Other Synth'))).rows[0] as { issues: { code: string }[] })).toContain('owner_new');
+  });
+
   it('an unchanged group still assigns the owner the preview promised (a new owner is created)', async () => {
     const f = await newFacade();
     const o = f.modules.owners;

@@ -65,6 +65,7 @@ export const SPLIT_IMPORT_ISSUES = {
   pseudonym_ambiguous: 'error',
   artist_not_found: 'error',
   owner_new: 'warning',
+  owner_similar: 'error',
   owner_found: 'info',
   owner_ambiguous: 'error',
   owner_mismatch: 'error',

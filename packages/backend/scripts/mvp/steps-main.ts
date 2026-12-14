@@ -117,6 +117,16 @@ interface CarvePair {
 }
 
 const D0 = () => new Decimal(0);
+/**
+ * D-363: the loader makes an owner and a pseudonym for a nickname the registry does not know only when asked
+ * (`MVP_NEW_NICKS=1`, a first load); `MVP_NO_NEW_NICKS=1` (D-295) still forbids it. By default the row is skipped and
+ * listed: a second spelling of a known person must not become a second owner (D-356).
+ */
+const newNicks = () => process.env.MVP_NEW_NICKS === '1' && process.env.MVP_NO_NEW_NICKS !== '1';
+const unknownNickText = (ctx: Ctx, nickname: string) => {
+  const similar = ctx.similarArtists(nickname);
+  return `${nickname}: no such pseudonym, rows skipped${similar.length > 0 ? `; reads like: ${similar.join(', ')}` : ''}`;
+};
 
 export async function stepMain(ctx: Ctx) {
   const { log } = ctx;
@@ -150,6 +160,7 @@ export async function stepMain(ctx: Ctx) {
   const nickOverrides: Record<string, { artistId: string }> = existsSync(overridesPath) ? (JSON.parse(readFileSync(overridesPath, 'utf8')) as Record<string, { artistId: string }>) : {};
   // ---- holders: matched nicknames carry owner and artist; unmatched ones get a person owner with one pseudonym
   const holders = new Map<string, { ownerId: string; artistId: string } | null>();
+  const unknownNick = (nickname: string) => log.event('unknown_nickname', unknownNickText(ctx, nickname), 300);
   const holderOf = async (r: CashRow, create: boolean): Promise<{ ownerId: string; artistId: string } | null> => {
     // D-295: the reconciliation's decision «this nickname is this pseudonym» (`main/nick_overrides.json`) comes first
     const forced = nickOverrides[r.nickname];
@@ -169,9 +180,15 @@ export async function stepMain(ctx: Ctx) {
       return ownerId ? { ownerId, artistId: a.id } : null;
     }
     if (holders.has(r.nickname)) return holders.get(r.nickname) ?? null;
-    // D-295: `MVP_NO_NEW_NICKS=1` never makes an owner and a pseudonym for a nickname the registry does not know:
-    // its rows are skipped and listed (the owner's decision of 2026-11-24)
-    if (!create || process.env.MVP_NO_NEW_NICKS === '1') return null;
+    // D-295, D-363: a nickname the registry does not know never gets an owner and a pseudonym by itself: its rows are
+    // skipped and listed with the pseudonyms that read alike (the owner's decision of 2026-11-24, the default since
+    // D-363); `MVP_NEW_NICKS=1` brings the old creation back for a first load
+    if (!create) return null;
+    if (!newNicks()) {
+      unknownNick(r.nickname);
+      holders.set(r.nickname, null);
+      return null;
+    }
     const h = await ctx.ownerWithPseudonym(r.nickname, 'person', 'mvp:main');
     holders.set(r.nickname, h);
     // counts every holder nickname resolved to its owner (found or created); the creations are `owners_created`
@@ -933,7 +950,13 @@ export async function stepCarves(ctx: Ctx) {
         continue;
       }
       let artistId = pa.id;
-      if (!artistId) artistId = (await ctx.ownerWithPseudonym(w.participant, 'person', 'mvp:carve')).artistId;
+      if (!artistId) {
+        if (!newNicks()) {
+          log.event('unknown_nickname', unknownNickText(ctx, w.participant), 300);
+          continue;
+        }
+        artistId = (await ctx.ownerWithPseudonym(w.participant, 'person', 'mvp:carve')).artistId;
+      }
       else if (!ctx.ownerOfArtist(artistId)) {
         log.event('participant_artist_without_owner', `${w.participant}: artist exists without owner; participation kept on the artist`);
       }
@@ -1044,7 +1067,10 @@ export async function stepCarves(ctx: Ctx) {
     let ownerId: string, artistId: string;
     const known = r.nicknameStatus === 'matched' ? ctx.knownArtist(r.artistId) : undefined;
     if (known?.ownerId) ({ ownerId, artistId } = { ownerId: known.ownerId, artistId: known.id });
-    else ({ ownerId, artistId } = await ctx.ownerWithPseudonym(r.nickname, 'person', 'mvp:main'));
+    else if (!newNicks()) {
+      log.event('unknown_nickname', unknownNickText(ctx, r.nickname), 300);
+      continue;
+    } else ({ ownerId, artistId } = await ctx.ownerWithPseudonym(r.nickname, 'person', 'mvp:main'));
     try {
       const comment = `${marker} ${r.comment}`.trim();
       if (ctx.apply)
