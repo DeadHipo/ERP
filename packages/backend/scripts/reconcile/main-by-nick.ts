@@ -80,13 +80,15 @@ try {
     if (p.category === 'B') e.pubB = e.pubB.add(p.authorAmount);
     else e.pubC = e.pubC.add(p.authorAmount);
   }
-  const opByRow = new Map<number, (typeof ops)[number]>();
+  // D-345: a row of Main may carry several operations (its parts `mvp:main:<row>:<n>`) and a review row is marked
+  // `mvp:main:review:<row>`: every one counts for its row
+  const opByRow = new Map<number, (typeof ops)[number][]>();
   const opsOfOwner = new Map<string, typeof ops>();
   for (const o of ops) {
     if (!o.active) continue;
     if (o.ownerId) opsOfOwner.set(o.ownerId, [...(opsOfOwner.get(o.ownerId) ?? []), o]);
-    const m = /^mvp:main:(\d+)/.exec(o.comment ?? '');
-    if (m) opByRow.set(Number(m[1]), o);
+    const m = /^mvp:main:(?:review:)?(\d+)/.exec(o.comment ?? '');
+    if (m) opByRow.set(Number(m[1]), [...(opByRow.get(Number(m[1])) ?? []), o]);
     if (o.artistId) addTo(erpOf(canon(o.artistId)).byKind, inBook(o.labelId) ? o.kind : 'otherBook', D(o.amountCents).div(100));
   }
   // the advertising and the position of each pseudonym, from the balance of its owner (one per owner)
@@ -135,10 +137,11 @@ try {
     }
     m.rowsExpense = m.rowsExpense.add(amount);
     if (r.category === 'Advertising') continue; // the ads of Main are the column of FINANCE, not these rows
-    const op = opByRow.get(r.rowNo);
-    if (op) {
+    const rowOps = opByRow.get(r.rowNo);
+    const op = rowOps?.[0];
+    if (rowOps && op) {
       m.expenseLoaded = m.expenseLoaded.add(amount);
-      const loaded = D(op.amountCents).div(100);
+      const loaded = rowOps.reduce((t, x) => t.add(D(x.amountCents).div(100)), ZERO);
       if (loaded.sub(amount).abs().gt('0.005')) m.expenseAmountDiffers.push({ rowNo: r.rowNo, main: money(amount), erp: money(loaded) });
       const k = keyOf(r.nickname);
       if (!k.startsWith('nick:') && (op.artistId ? canon(op.artistId) : null) !== k) m.wrongNick.push({ rowNo: r.rowNo, amount: money(amount), erpArtist: op.artistId ?? null });

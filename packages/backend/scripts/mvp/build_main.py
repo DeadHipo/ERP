@@ -185,6 +185,33 @@ def base(r):
         'nicknameStatus': nicknames[r['nick']]['status'], 'ownerId': nicknames[r['nick']]['ownerId'], 'artistId': nicknames[r['nick']]['artistId'],
     }
 
+# The special rows of the stage-4 workbook are named by their content, not by their row number: the rows of Main move
+# between versions (D-345). Key: (nickname, date, amount, type, category) -> the row number of the stage-4 workbook
+# that the rules below were written for.
+SPECIAL = {
+    ('MC Denny', '2026-10-05', '15774.41', 'Expense', 'Royalties'): 12904,
+    ('DNLXXL8', '2026-07-13', '383.67', 'Expense', 'Royalties'): 9126,
+    ('qaraqshy', '2026-08-28', '9500.00', 'Expense', 'Royalties'): 15549,
+    ('HUSSVRX', '2026-10-27', '3682.60', 'Expense', 'Royalties'): 10654,
+    ('MC SILLVEER', '2026-04-02', '400.24', 'Expense', 'Royalties'): 13686,
+    ('MC 7belo', '2026-06-12', '19660.71', 'Expense', 'Other'): 12732,
+    ('MC JHonny', '2026-04-23', '4010.83', 'Expense', 'Other'): 13118,
+    ('UdieNnx', '2025-07-30', '1179.40', 'Expense', 'Other'): 18108,
+    ('DJ Raulipues', '2026-05-01', '41905.62', 'Expense', 'Sample'): 6821,
+    ('h3mnyy', '2026-10-20', '49.43', 'Expense', 'Sample'): 10387,
+    ('ural gaisin', '2026-09-24', '2092.57', 'Expense', 'Sample'): 20494,
+    ('LDRR', '2026-03-13', '100000.00', 'Expense', 'Sample'): 11936,
+    ('MGD', '2025-10-01', '6081.66', 'Expense', 'Sample'): 13839,
+    ('hwungii', '2025-10-01', '6081.66', 'Expense', 'Sample'): 10689,
+    ('MC 7belo', '2026-06-12', '19660.71', 'Income', 'Other'): 12733,
+    ('MC JHonny', '2026-04-23', '4010.83', 'Income', 'Other'): 13119,
+}
+def special_key(r): return (r['nick'], r['date'].isoformat() if hasattr(r['date'], 'isoformat') else str(r['date']), str(q2(amt(r))), r['type'], r['cat'])
+_seen = collections.Counter(special_key(r) for r in typed if special_key(r) in SPECIAL)
+for k, v in SPECIAL.items():
+    if _seen[k] != 1: print('WARNING: special row %d %r found %d times' % (v, k, _seen[k]))
+def sid(r): return SPECIAL.get(special_key(r))
+
 # pre-pass: equal-amount same-date pairs of Income/Other with Expense/Other (credit + cash)
 inc_other = [r for r in typed if r['type'] == 'Income' and r['cat'] == 'Other']
 def find_pair(r, cat_i, side_opposite):
@@ -205,6 +232,8 @@ for r in typed:
             e['load'] = 'not_loaded'; e['why'] = 'amount cell empty or zero: no cash, nothing to load'
         elif r['cat'] == 'Advertising':
             e['load'] = 'not_loaded'; e['why'] = 'Expense/Advertising: ads are M21 (later); known stage-5 difference'
+        elif r['cat'] == 'Publishing' and 'dec-pub' in lc and 'переплата паблишинга' in lc:
+            e['load'] = 'not_loaded'; e['why'] = 'D-345: «переплата паблишинга, перерасчёт B17» of Main 14.12 is Main\'s own recalculation of publishing, not cash; the ERP calculates publishing from the statements itself, a deduction would charge it twice'
         elif r['cat'] == 'Publishing':
             e['load'] = 'payout'; e['why'] = 'the single Expense/Publishing row: a payout on the nickname (plan 4.5)'
         elif r['cat'] == 'Advance':
@@ -219,20 +248,22 @@ for r in typed:
                 e['load'] = 'advance'; e['scope'] = scope; e['scopeSource'] = src
                 e['why'] = 'Expense/Advance entered as a recoupable payout on the earning pseudonym, scope %s' % scope
                 if r['ignore'] == '1': e['why'] += '; IGNORE Reports=1 only keeps it out of the artist report balance (publishing-scope advances)'
+        elif r['cat'] == 'Royalties' and 'dec-pub' in lc and 'долг по паблишингу' in lc:
+            e['load'] = 'not_loaded'; e['why'] = 'D-345: «долг по паблишингу снят с мастера» moves a publishing debt of Main onto the master; in the ERP the pseudonym has no publishing debt (its position is one over both areas), so nothing is moved'
         elif r['cat'] == 'Royalties':
-            if r['rowNo'] == 12904:
+            if sid(r) == 12904:
                 e['load'] = 'payout'; e['parts'] = [
                     {'load': 'payout', 'amount': '10774.41', 'why': 'accrued royalty paid at signing (settlement letter, M33); a payout against the retro participation'},
                     {'load': 'document_only', 'amount': str(q2(a - D('10774.41'))), 'why': 'USD 5,000 settlement fee of MC Denny (non-recoupable one-off; the three 1,666.66 deductions charge it to the artists)'}]
                 e['why'] = 'one row, two meanings: 15,774.41 = 10,774.41 retro royalties + 5,000 fee (comment); split into parts'
-            elif r['rowNo'] == 9126:
+            elif sid(r) == 9126:
                 e['load'] = 'payout'; e['overpayment'] = True; e['why'] = '"переплата": an ordinary cash row that created an overpayment (M27); loaded as a plain migration payout'
-            elif r['rowNo'] == 15549:
+            elif sid(r) == 15549:
                 e['load'] = 'advance'; e['scope'] = 'any'; e['scopeSource'] = 'comment: "Переплата, которую заносим как аванс"'; e['overpayment'] = True
                 e['why'] = 'overpayment the owner enters as a recoupable advance (as its comment says), scope any'
-            elif r['rowNo'] == 10654:
+            elif sid(r) == 10654:
                 e['load'] = 'review'; e['why'] = 'Expense/Royalties row that says "вычет доли с релиза ...: the sum was accrued to the nickname, he has no share on the release" (not cash; a correction of a wrong accrual that belongs to the split fix, loading it would double count)'
-            elif r['rowNo'] == 13686:
+            elif sid(r) == 13686:
                 e['load'] = 'review'; e['why'] = 'comment: "mistakenly accrued by Believe 400.24 for the original release ... (discussed in chat)": unclear whether it is cash paid or a clawback; needs the owner'
             elif 'доля duduzinho' in lc:
                 e['load'] = 'review'; e['why'] = 'FUNK TONTO: comment names a 3% share of another participant (May-August 2026); unclear whether the row paid the nickname or carries the participant share; needs the owner'
@@ -250,7 +281,7 @@ for r in typed:
                 if r['ignore'] == '1': e['why'] += '; IGNORE Reports=1: the price closes the pre-buy-out unpaid balance (M47)'
             elif 'бонус' in lc:
                 e['load'] = 'document_only'; e['why'] = 'one-off bonus, "not deducted from royalties" (comment): document only (plan 4.5; M20)'
-            elif r['rowNo'] in (12732, 13118):
+            elif sid(r) in (12732, 13118):
                 e['load'] = 'payout'; e['pairedRow'] = find_pair(r, 'Other', 'Income')
                 e['requiresCredit'] = e['pairedRow']
                 e['why'] = 'cash paid to the MC participant; the same-day Income/Other row of equal amount is the credit (ledger form of a carve credit). Load together with the carve for the pair, otherwise payable goes negative'
@@ -258,12 +289,12 @@ for r in typed:
                 e['load'] = 'review'; e['pairedRow'] = find_pair(r, 'Other', 'Income')
                 e['why'] = 'no comment; Income/Other 5,000 and Expense/Other 5,000 on the same day net to zero (a credit and a cash-out), before the settlement of 2026-02-27; basis unknown'
             else:
-                e['load'] = 'review'; e['why'] = 'Expense/Other without a comment (not a buy-out, bonus or carve-credit): purpose unknown; ' + ('equal amount on another nickname on the same date (UdieNnx / HXVSAGE): possible transfer' if r['rowNo'] in (18108,) else 'small 2024 row')
+                e['load'] = 'review'; e['why'] = 'Expense/Other without a comment (not a buy-out, bonus or carve-credit): purpose unknown; ' + ('equal amount on another nickname on the same date (UdieNnx / HXVSAGE): possible transfer' if sid(r) in (18108,) else 'small 2024 row')
         elif r['cat'] == 'Sample':
             if 'вычет доли' in lc:
                 e['load'] = 'carve_pair'; e['role'] = 'artist_deduction'; e['carve'] = parse_carve(c)
                 e['why'] = '"вычет доли": a participant share deducted from the artist (ledger form of a carve)'
-                if r['rowNo'] == 6821:
+                if sid(r) == 6821:
                     e['parts'] = [{'load': 'carve_pair', 'amount': '19660.71', 'why': 'MC 7belo share (19660.708) of Analog Horror Funk'},
                                   {'load': 'deduction', 'amount': str(q2(a) - D('19660.71')), 'why': 'payment to the MC\'s representative and his lawyer (22,244.90 per comment), cash paid by the label and charged to the artist; basis document: needs the owner'}]
                     e['why'] += '; comment: 41905.62 = 19660.708 (share) + 22244.9 (payout to a representative + lawyer fee)'
@@ -271,25 +302,25 @@ for r in typed:
             elif 'штраф' in lc:
                 e['load'] = 'deduction'; e['basis'] = 'settlement fee of MC Denny USD 5,000 (settlement letter, M33/N10); 3 x 1,666.66 charged to the three artists'
                 e['why'] = '"штраф за Sleeping City Funk": MC Denny\'s 5,000 fee charged to the artist; reduces the balance, no cash to the nickname'
-            elif r['rowNo'] == 10387:
+            elif sid(r) == 10387:
                 e['load'] = 'carve_pair'; e['role'] = 'artist_deduction'; e['carveLike'] = True; e['carve'] = parse_carve('вычет доли ' + c)
                 e['why'] = 'not worded "вычет доли" but "taken from royalty and passed to the participant of the third held payout (owner 7129f35a)" (Holy War releases): the carve form; outside the 104 rows of the plan'
                 carve_rows.append(e)
-            elif r['rowNo'] == 20494:
+            elif sid(r) == 20494:
                 e['load'] = 'payout'; e['pairedRow'] = find_pair(r, 'Sample', 'Income'); e['requiresCredit'] = e['pairedRow']
                 e['why'] = '"перерасчет по роялти за HOLY WAR": cash paid to the participant; the same-day Income/Sample 2,092.57 is the credit (sum of four Holy War carve rows). Load together with that carve'
-            elif r['rowNo'] == 11936:
+            elif sid(r) == 11936:
                 e['load'] = 'review'
                 e['why'] = 'USD 100,000 on LDRR 2026-03-13, no comment. Not the settlement lump (the settlement counterparty is another owner, signed 2026-02-27) and not a buy-out price (the only LDRR purchase agreement is USD 150,000, 2026-10-17; the USD 100,000 agreement is Lxzt). Possibly cash to the artist; needs the owner'
-            elif a % 100 == 0 and r['rowNo'] not in ():
+            elif a % 100 == 0 and sid(r) not in ():
                 e['load'] = 'payout'
                 e['why'] = 'Expense/Sample without a comment, round cash sum: read as cash to the artist (stage-2 product review: "cash to artists, mostly round sums"); basis document not in the ledger'
-                if r['rowNo'] in (13839, 10689): e['load'] = 'review'
+                if sid(r) in (13839, 10689): e['load'] = 'review'
             else:
                 e['load'] = 'review'
                 e['why'] = 'Expense/Sample without a comment, not a round sum: may be a manual carve / transfer / deduction rather than cash; basis unknown'
-                if r['rowNo'] in (10689, 13839): e['why'] += '; same amount 6,081.66 on two nicknames on the same date (two co-artists): looks like an equal-parts deduction'
-            if e['load'] == 'payout' and r['rowNo'] in (10689, 13839): e['load'] = 'review'
+                if sid(r) in (10689, 13839): e['why'] += '; same amount 6,081.66 on two nicknames on the same date (two co-artists): looks like an equal-parts deduction'
+            if e['load'] == 'payout' and sid(r) in (10689, 13839): e['load'] = 'review'
         else:
             e['load'] = 'review'; e['why'] = 'unexpected category'
     else:   # Income side
@@ -297,13 +328,14 @@ for r in typed:
             e['load'] = 'carve_pair'; e['role'] = 'participant_credit'
             e['why'] = 'Income/Sample: the credit side of a carve (participant receives the share carved from the artists)'
             e['carve'] = {'participants': [r['nick']], 'upcs': UPC_RE.findall(c), 'note': norm_comment(c)}
-        elif r['cat'] == 'Other' and r['rowNo'] in (12733, 13119):
+        elif r['cat'] == 'Other' and sid(r) in (12733, 13119):
             e['load'] = 'carve_pair'; e['role'] = 'participant_credit'; e['pairedRow'] = find_pair(r, 'Other', 'Expense')
             e['why'] = 'Income/Other credit to an MC participant, paid out the same day by an Expense/Other row of equal amount'
         elif r['cat'] == 'Other' and r['nick'] == 'MC Denny':
             e['load'] = 'review'; e['pairedRow'] = find_pair(r, 'Other', 'Expense'); e['why'] = 'see the Expense/Other twin: credit and cash-out of 5,000 on the same day, basis unknown'
         else:
             e['load'] = 'income_comparison'; e['why'] = 'Income row: kept for the stage-5 comparison only'
+            if 'простили долг' in lc: e['why'] += '; D-345: «Простили долг» closes a negative balance of Main; not loaded: the ERP position of the pseudonym is not negative, nothing to forgive'
             if r['ignore'] == '1': e['why'] += '; IGNORE Reports=1 (M47: pre-buy-out debt closed by the price / seller share kept by the label)'
     out.append(e)
 
