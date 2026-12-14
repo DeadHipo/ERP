@@ -142,5 +142,16 @@ describe('the splits module read through a download (facade)', () => {
     await expect(f.modules.splits.createSplit({ isrc: A, validFrom: '1960-01-01', validTo: '1965-01-01', shares: [{ artistId: beta.id, percent: '10' }] })).rejects.toMatchObject({ code: 'splits_from_zero' });
     expect((await f.modules.splits.createSplit({ isrc: 'QZTST2600003', validFrom: '2026-01-01', shares: [{ artistId: beta.id, percent: '10' }] })).isrc).toBe('QZTST2600003');
 
+    // D-352: the versions seen through the download become the module's own rows, in place of the hidden ones
+    expect(await f.modules.splits.adoptSplits([A, 'DEVTEST00001'], false)).toEqual({ deleted: 0, splits: 1, shares: 1, skippedIsrcs: 1 });
+    expect(await f.modules.splits.adoptSplits([A, 'DEVTEST00001'], true)).toEqual({ deleted: 1, splits: 1, shares: 1, skippedIsrcs: 1 });
+    process.env.ZERO_SPLITS_FILE = '';
+    const own = openFacade({ db: stack.db, orgId: stack.orgId, dataDir: dir, payoutThresholdCents: 0, sources: testSources() });
+    const adopted = await own.modules.splits.listSplits({ isrc: A });
+    expect(adopted.map((x) => [x.id, x.validFrom, x.shares.map((y) => [y.artistId, y.percent]), x.ourShare])).toEqual([['zero:v1', '1970-01-01', [[alpha.id, '75']], '25']]);
+    expect((await own.modules.splits.listSplits({ isrc: B })).map((x) => x.shares.map((y) => y.percent))).toEqual([['20']]);
+    // and are changed here like any other split: the refusal «from zero» is gone
+    const changed = await own.modules.splits.changeSplit({ isrc: A, from: '2026-01-01', shares: [{ artistId: beta.id, percent: '10' }], documentId: 'd' });
+    expect(changed.shares.map((y) => [y.artistId, y.percent])).toEqual([[beta.id, '10']]);
   });
 });

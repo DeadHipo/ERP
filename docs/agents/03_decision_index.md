@@ -428,3 +428,4 @@ D-083 (writer merge), D-087 (equal parts), D-096 (company payee). Cross-module o
 - D-349 The copied splits of the past distribution removed from 448 author songs: the author's line is the author's (`fix-partial-song-splits.ts --authors-own`); 22 songs with an operator's or buyout version left. In force
 - D-350 Closings of five buyout deals «to zero at the buyout date» = the royalties really paid before it (LDRR, KXZINVK, DJ JEEAN 011, DJ Ikeraus, Lxzt); `scripts/buyouts/apply-closings.ts`; the sellers' unrecouped advances open. In force
 - D-351 Main advertising before 2025-12 loaded as 649 deductions (190 263.02), sellers' pre-buyout rows left out; generic `scripts/import-operations.ts`. In force
+- D-352 The splits of zero-erp adopted into the splits module (`splits.adoptSplits`, `scripts/zero-sync/adopt-splits.ts`), `ZERO_SPLITS_FILE` removed from the live `.env`: splits are changed in the ERP; supersedes D-303 on the live store. In force

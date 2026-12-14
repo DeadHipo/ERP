@@ -472,6 +472,24 @@ export function createSplitsService(db: Db, org: OrgScope, wrap?: (base: SplitsR
       return repo.transaction(() => repo.deleteEmptySplits(ids));
     },
 
+    /**
+     * Migration only (D-352, `scripts/zero-sync/adopt-splits.ts`): the splits the readers see for these ISRCs (through
+     * the zero-erp wrap of D-303) become the module's own rows, in place of the rows the wrap was hiding. After it the
+     * wrap is switched off and the splits are changed here like any other.
+     */
+    async adoptSplits(isrcs: string[], write: boolean): Promise<{ deleted: number; splits: number; shares: number; skippedIsrcs: number }> {
+      return repo.transaction(async () => {
+        // a download may carry test tracks whose ISRC is not one (the table refuses them): they have no money
+        const valid = isrcs.filter((i) => /^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/.test(i));
+        const seen = await repo.allSplits(valid);
+        const shares = await repo.sharesOf(seen.map((s) => s.id));
+        const out = { splits: seen.length, shares: shares.length, skippedIsrcs: isrcs.length - valid.length };
+        if (!write) return { deleted: 0, ...out };
+        const { deleted } = await repo.replaceSplitsOfIsrcs(valid, seen, shares);
+        return { deleted, ...out };
+      });
+    },
+
     /** Migration loader only (D-137, step `carves`): deletes participations the loader created, by id. */
     async deleteParticipations(ids: string[]): Promise<number> {
       return repo.transaction(() => repo.deleteParticipations(ids));

@@ -25,3 +25,5 @@ knows no pseudonym name, no file and no label; `confirmSplit` refuses a split th
 `packages/shared/src/document-kinds.ts` (checked by the facade, `label_decision` included).
 
 D-303: `createSplitsService(db, org, wrap?)` / `openSplitsModule(db, org, wrap?)` — the facade may wrap the reads of the repository (`SplitsRepository`). Used only by the development switch `ZERO_SPLITS_FILE` (`facade/zero-splits-source.ts`): the splits of the ISRCs of a zero-erp download come from it, the writes on them are refused (`splits_from_zero`); participations are never wrapped.
+
+D-352: `adoptSplits(isrcs, write)` (repository `replaceSplitsOfIsrcs`) is migration only: the versions seen through the zero-erp wrap (D-303) become the module's own rows in place of the hidden ones (`scripts/zero-sync/adopt-splits.ts`). On the live store it ran on 2026-12-14 and the wrap is off: the rows with origin `zero` are ordinary splits.

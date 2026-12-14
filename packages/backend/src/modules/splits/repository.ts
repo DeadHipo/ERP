@@ -125,6 +125,30 @@ export function createSplitsRepository(db: Db, org: OrgScope) {
       await orm().delete(splits).where(orgWhere(org, splits, inArray(splits.id, victims)));
       return victims;
     },
+    /**
+     * Migration only (D-352, `scripts/zero-sync/adopt-splits.ts`): the splits of the given ISRCs are replaced by the
+     * given rows (the versions the readers saw through the zero-erp wrap become the module's own). Every split of
+     * these ISRCs is deleted with its shares; nothing else is touched.
+     */
+    replaceSplitsOfIsrcs: async (isrcs: string[], rows: SplitRow[], shares: ShareRow[]): Promise<{ deleted: number }> => {
+      const chunks = <T>(xs: T[], n: number) => {
+        const out: T[][] = [];
+        for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+        return out;
+      };
+      let deleted = 0;
+      for (const part of chunks(isrcs, 1000)) {
+        const ids = (await orm().select({ id: splits.id }).from(splits).where(orgWhere(org, splits, inArray(splits.isrc, part)))).map((r) => r.id);
+        for (const idPart of chunks(ids, 1000)) {
+          await orm().delete(splitShares).where(orgWhere(org, splitShares, inArray(splitShares.splitId, idPart)));
+          await orm().delete(splits).where(orgWhere(org, splits, inArray(splits.id, idPart)));
+        }
+        deleted += ids.length;
+      }
+      for (const part of chunks(rows, 1000)) await orm().insert(splits).values(orgRows(org, part));
+      for (const part of chunks(shares, 1000)) await orm().insert(splitShares).values(orgRows(org, part));
+      return { deleted };
+    },
     /** Migration loader only (D-137): deletes participations by id (rows the loader created, found by its marker). */
     deleteParticipations: async (ids: string[]): Promise<number> => {
       if (ids.length === 0) return 0;
