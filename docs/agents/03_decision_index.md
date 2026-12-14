@@ -433,3 +433,4 @@ D-083 (writer merge), D-087 (equal parts), D-096 (company payee). Cross-module o
 - D-354 FUNK DO SURPRISE: the 20 % of the acapella handed to Lifestyle Label from the start (`scripts/splits/move-rows.ts`), the money paid to MC ROBA CENA for it returned to his position by a `credit` (gift); live data. In force
 - D-355 The blogger's 15 % on the 33 LDRR tracks from 2026-07 (`rows-from-start.ts` with `from`), the nine clips of SXLLX keep his rows until the clips rule of 2026-11 (`scripts/splits/rows-until.ts`), the missing payout of MC 7belo imported; live data. In force
 - D-356 Two pseudonyms of one MC united into «MC R de Niterói» by the migration-only `scripts/owners/unite-pseudonyms.sql` (operations moved, the empty pseudonym and owner deleted); live data. In force
+- D-357 The blogger of the LDRR tracks keeps the 5 132.11 $ paid before the signing date: one `credit` like the gift of D-354; live data. In force
