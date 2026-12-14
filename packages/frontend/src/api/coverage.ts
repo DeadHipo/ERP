@@ -176,7 +176,7 @@ export const OPERATION_COVERAGE = {
   'GET /queue/:reason': { page: 'P2', route: '/queue/:reason' },
 
   'GET /settlements/operations': { page: 'P20', route: '/operations', note: 'also the operations tab of P10' },
-  'POST /settlements/operations': { page: 'P20', route: '/operations', note: 'action-create-operation (the owner\'s Операции tab): field-op-kind, the fields of the kind (D-173)' },
+  'POST /settlements/operations': { page: 'P20', route: '/operations', note: 'action-create-operation (the owner\'s Операции tab, and the tab «Операции» of a pseudonym with the pseudonym fixed, D-364): field-op-kind, the fields of the kind (D-173); every kind names its pseudonym (D-362)' },
   'POST /settlements/operations/:id/forgive': { page: 'P20', route: '/operations', note: 'D-173: action-forgive-<id> on an active advance → ForgiveDialog (field-forgive-amount, field-forgive-date, field-forgive-document, action-forgive-submit); shared with P10' },
   'POST /settlements/operations/import': { page: 'P29', route: '/operations/import', note: 'D-173: dryRun=1 = action-operation-import-preview (field-operation-import-file on the shared UploadForm), dryRun=0 = action-operation-import-apply (closed while errors > 0); entered from P20 action-import-operations; the template is a Blob of OPERATION_IMPORT_COLUMNS' },
   'GET /settlements/admission': { page: 'P10', route: '/owners/:id', note: 'D-176: the tab «Допуск» (admission-tab): the payee, the holds and the answers of the owner (ownerId=, active=false)' },

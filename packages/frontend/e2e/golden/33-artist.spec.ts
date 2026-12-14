@@ -18,13 +18,13 @@ async function expectTotals(page: Page, totals: Record<string, string>) {
   for (const [name, value] of Object.entries(totals)) await expect(fact(page, name), name).toHaveAttribute('title', value);
 }
 
-test('S24/1 A: earned 50 of net 100, nothing recouped, charged or paid by pseudonym; the owner is a link', async ({ page }) => {
+test('S24/1 A: earned 50 of net 100, nothing recouped or charged, the payout of 30 is the pseudonym’s; the owner is a link', async ({ page }) => {
   const k = sc(24, 1);
   await openArtist(page, k.artists.A ?? '');
   await expect(page.getByTestId('artist-page-title')).toHaveText('A-241');
   await expect(page.getByTestId('artist-owner').getByRole('link')).toHaveAttribute('href', `/owners/${k.owners.A}`);
   await expect(page.getByTestId('artist-headline').getByTestId('money')).toHaveAttribute('title', '50');
-  await expectTotals(page, { earned: '50', waiting: '0', recouped: '0', unrecouped: '0', adsCharged: '0', paid: '0', received: '100', periodEarned: '50' });
+  await expectTotals(page, { earned: '50', waiting: '0', recouped: '0', unrecouped: '0', adsCharged: '0', paid: '30', received: '100', periodEarned: '50' });
   await expect(page.getByTestId('waiting-by-reason')).toContainText('ничего не ждёт');
   await expect(page.getByTestId('by-label-0to8').locator('[data-col="earned"]').getByTestId('money')).toHaveAttribute('title', '50');
   const track = page.getByTestId(`balance-track-${isrc(24, 1, 1)}`);
@@ -33,21 +33,19 @@ test('S24/1 A: earned 50 of net 100, nothing recouped, charged or paid by pseudo
   await expect(track.getByRole('link')).toHaveAttribute('href', `/tracks/${isrc(24, 1, 1)}`);
   await expect(page.getByTestId('positions')).toContainText('нет');
   await expect(page.getByTestId('balance-ads')).toContainText('рекламы нет');
-  // D-289, D-290: no publishing on this pseudonym; the settlement adds up to the position, nothing was paid
+  // D-289, D-290: no publishing on this pseudonym; the settlement adds up to the position
   await expect(page.getByTestId('balance-publishingEarned').getByTestId('money')).toHaveAttribute('title', '0');
   const part = (name: string, col: string) => page.getByTestId(`settlement-${name}`).locator(`[data-col="${col}"]`).getByTestId('money');
   await expect(part('earned', 'master')).toHaveAttribute('title', '50');
-  await expect(part('paid', 'total')).toHaveAttribute('title', '0');
-  // the owner's payout of 30 carries no pseudonym: it is shared to this position, not «paid by the pseudonym»
-  await expect(part('shared', 'total')).toHaveAttribute('title', '-30');
+  // D-362: every payout names its pseudonym: the payout of 30 is «paid by the pseudonym», nothing is shared from the owner
+  await expect(part('paid', 'total')).toHaveAttribute('title', '30');
   await expect(part('position', 'total')).toHaveAttribute('title', '20');
   // D-291: the payout of the pseudonym: the gate lets its position of 20 through; under «Все» the button asks for a label
   await expect(page.getByTestId('artist-payout-gate').locator('[data-allowed]')).toHaveAttribute('data-allowed', 'true');
   await expect(page.getByTestId('artist-payout-amount').getByTestId('money')).toHaveAttribute('title', '20.00');
   await expect(page.getByTestId('action-pay-artist')).toBeDisabled();
   await page.getByRole('tab', { name: 'Выплаты' }).click();
-  await expect(page.getByTestId('payouts-total').getByTestId('money')).toHaveAttribute('title', '0');
-  await expect(page.getByTestId('payouts-empty').first()).toBeVisible();
+  await expect(page.getByTestId('payouts-total').getByTestId('money')).toHaveAttribute('title', '30');
 });
 
 test('S24/1 A: the tabs — the split row with its document, the contract, operations, history; the period narrows the per-period fields', async ({ page }) => {
@@ -79,7 +77,15 @@ test('S24/1 A: the tabs — the split row with its document, the contract, opera
   await expect(page.getByTestId(`document-${k.documents['contract:A']}`)).toContainText('утверждён');
   await expect(page.getByTestId('documents-tab').locator('tr[data-testid^="contract-"]')).toHaveCount(1);
   await page.getByTestId('tab-operations').click();
-  await expect(page.getByTestId('operations-tab')).toContainText('Операций нет');
+  // D-362: the migrated payout of 30 names this pseudonym, so it is listed here; D-364: an operation is recorded from
+  // this tab with the pseudonym fixed (closed under «Все», open under a label)
+  await expect(page.getByTestId('operations-tab').locator('[data-testid^="operation-"][row-id]')).toHaveCount(1);
+  await expect(page.getByTestId('action-create-operation')).toBeDisabled();
+  await openAs(page, `/artists/${k.artists.A}?tab=operations&label=${labelOf('0to8')}`);
+  await page.getByTestId('action-create-operation').click();
+  await expect(page.getByTestId('form-dialog').getByTestId('field-op-artist')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('form-dialog')).toBeHidden();
   await page.getByTestId('tab-history').click();
   await expect(page.getByTestId('history-tab')).toBeVisible();
   // the period: April has no unit of this ISRC, so the per-period fields are 0 and the totals stay

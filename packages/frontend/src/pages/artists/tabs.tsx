@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ArtistBalance, ArtistDetail } from '@erp/shared/api-responses';
 import { ownerQueries } from '../../api/queries/owners';
@@ -8,6 +9,9 @@ import { QueryView } from '../../components/PageState';
 import { StatusChip } from '../../components/StatusChip';
 import { formatCount } from '../../lib/money';
 import { ru } from '../../i18n/ru';
+import { ActionButton } from '../../components/ActionButton';
+import { useWriteLabel } from '../../lib/label';
+import { CreateOperationDialog } from '../operations/CreateOperationDialog';
 import { OperationsGrid } from '../operations/OperationsGrid';
 import { ArtistTracks } from './ArtistTracks';
 import { Money } from '../../components/Money';
@@ -77,14 +81,25 @@ export function ArtistDocumentsTab(props: { detail: ArtistDetail }) {
 }
 
 /** P12 Операции: the operations tied to the pseudonym (`GET /settlements/operations?artistId=`): advances, deductions, credits. */
-export function ArtistOperationsTab(props: { artistId: string; labelId?: string }) {
+export function ArtistOperationsTab(props: { artistId: string; ownerId: string | null; labelId?: string }) {
   const query = useQuery(settlementQueries.operations({ artistId: props.artistId, ...(props.labelId ? { label: props.labelId } : {}) }));
+  // D-364: an operation is recorded on the page of its pseudonym; the owner (the legal side) gives the documents
+  const [open, setOpen] = useState(false);
+  const owner = useQuery({ ...ownerQueries.detail(props.ownerId ?? ''), enabled: open && props.ownerId !== null });
+  const write = useWriteLabel(); // an operation is written under a label (D-168): closed under «Все»
+  const closed = props.ownerId === null ? t.money.pay.noOwner : write.closed ? write.reason : undefined;
   return (
     <div className="flex flex-col gap-3" data-testid="operations-tab">
-      <p className="text-sm text-muted">{t.operations.note}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <ActionButton name="create-operation" op="POST /settlements/operations" isDisabled={closed !== undefined} reason={closed} onPress={() => setOpen(true)}>
+          {ru.money.actions.create}
+        </ActionButton>
+        <p className="text-sm text-muted">{t.operations.note}</p>
+      </div>
       <QueryView query={query} isEmpty={(d) => d.length === 0} emptyMessage={t.operations.empty}>
         {(rows) => <OperationsGrid rows={rows} showOwner={false} />}
       </QueryView>
+      {open && owner.data ? <CreateOperationDialog detail={owner.data} artistId={props.artistId} existing={query.data ?? []} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }

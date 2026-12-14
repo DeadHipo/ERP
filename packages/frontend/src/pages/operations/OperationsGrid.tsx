@@ -59,6 +59,15 @@ function operationColumns(open: (a: OperationAction) => void, showOwner: boolean
   const c = t.cols;
   const cols: (ColDef<Operation> | null)[] = [
     { colId: 'date', headerName: c.date, minWidth: 100, maxWidth: 120, valueGetter: (p) => p.data?.date, cellRenderer: (p: P) => <span data-col="date">{p.data?.date}</span> },
+    // D-364: the pseudonym is the recipient of the record; the owner (the legal side) follows it
+    {
+      colId: 'pseudonym',
+      headerName: c.pseudonym,
+      minWidth: 110,
+      valueGetter: (p) => p.data?.pseudonym,
+      cellRenderer: (p: P) =>
+        p.data?.artistId ? <EntityLink kind="artist" id={p.data.artistId} label={p.data.pseudonym ?? p.data.artistId} /> : null,
+    },
     showOwner
       ? {
           colId: 'owner',
@@ -69,14 +78,6 @@ function operationColumns(open: (a: OperationAction) => void, showOwner: boolean
             p.data?.ownerId ? <EntityLink kind="owner" id={p.data.ownerId} label={p.data.ownerName ?? p.data.ownerId} /> : null,
         }
       : null,
-    {
-      colId: 'pseudonym',
-      headerName: c.pseudonym,
-      minWidth: 110,
-      valueGetter: (p) => p.data?.pseudonym,
-      cellRenderer: (p: P) =>
-        p.data?.artistId ? <EntityLink kind="artist" id={p.data.artistId} label={p.data.pseudonym ?? p.data.artistId} /> : null,
-    },
     {
       colId: 'kind',
       headerName: ru.operations.kind.field,

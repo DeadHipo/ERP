@@ -106,7 +106,7 @@ export function ArtistPage() {
                   content: <ArtistAdsTab detail={d} labelId={labelId} balanceCharged={balance.data?.total.adsCharged} />,
                 },
                 { id: 'documents', label: t.tabs.documents, content: <ArtistDocumentsTab detail={d} /> },
-                { id: 'operations', label: t.tabs.operations, content: <ArtistOperationsTab artistId={d.artist.id} labelId={labelId} /> },
+                { id: 'operations', label: t.tabs.operations, content: <ArtistOperationsTab artistId={d.artist.id} ownerId={d.artist.ownerId} labelId={labelId} /> },
                 { id: 'history', label: t.tabs.history, content: <ArtistHistoryTab artistId={d.artist.id} /> },
               ]}
             />

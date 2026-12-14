@@ -44,7 +44,7 @@ function ArtistPayButton(props: { balance: ArtistBalance }) {
   const s = m.settlement.total;
   const lines = [
     fmt(p.lines.label, { label: m.label?.name ?? b.allLabels }),
-    fmt(p.lines.owner, { owner: m.owner?.name ?? '—' }),
+    fmt(p.lines.owner, { pseudonym: m.pseudonym, owner: m.owner?.name ?? '—' }),
     fmt(p.lines.payable, { amount: formatMoney(centsToText(m.payout.amountCents)), cents: m.payout.amountCents }),
     fmt(p.lines.formula, {
       earned: formatMoney(s.earned),
