@@ -425,3 +425,4 @@ D-083 (writer merge), D-087 (equal parts), D-096 (company payee). Cross-module o
 - D-346 Publishing of buyout sellers (LDRR except 2025-Q2, DJ ZENITE, DJ JEEAN 011, Lxzt; DJ FZ DA ZN from 2026-10) and of MC owners from 2026-07-01 by dated 0 % terms, `scripts/pubv2/apply-terms.ts`; DJ Kai 01 duplicates merged. In force
 - D-347 Six song splits stretched to 100 % (VEM NO PIQUE, Montagem Baile Ferver, PUCH II ×2, CYRAX, Se Paciente Funk author), the other partial splits stay Main's; `scripts/pubv2/fix-partial-song-splits.ts`. In force
 - D-348 On a registrar's song the MC's part of the master split stays the label's (`songSourceOf` track `total`); «every song follows its track» rejected. In force
+- D-349 The copied splits of the past distribution removed from 448 author songs: the author's line is the author's (`fix-partial-song-splits.ts --authors-own`); 22 songs with an operator's or buyout version left. In force

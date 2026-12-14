@@ -32,7 +32,12 @@ const dumpIdx = args.indexOf('--dump');
 const dump = dumpIdx >= 0 ? args[dumpIdx + 1] : undefined;
 const onlyIdx = args.indexOf('--only');
 const only = onlyIdx >= 0 ? new Set(args[onlyIdx + 1]!.split('|').map((t) => normalizeName(t))) : null;
-const operator = 'loader-partial-song-splits';
+/** D-348: every song with a stored split with rows goes to its track (the stored copy is removed); none is stretched. */
+const toTrack = args.includes('--to-track');
+/** D-349: an author's song loses its stored copies of the past distribution: the author's line is the author's (D-186). */
+const authorsOwn = args.includes('--authors-own');
+const clear: { songId: string; title: string; was: string }[] = [];
+const operator = toTrack ? 'loader-songs-to-track' : 'loader-partial-song-splits';
 const CUT = '2026-Q3';
 
 const root = resolve(import.meta.dirname, '..', '..', '..', '..');
@@ -87,8 +92,38 @@ try {
   for (const s of songs) {
     const versions = (versionsOf.get(s.id) ?? []).sort((a, b) => a.validFrom.localeCompare(b.validFrom));
     const partial = versions.filter((v) => v.rows.length > 0 && v.rows.reduce((a, r) => a.add(r.share), new Decimal(0)).lt(100));
-    if (partial.length === 0) continue;
     if (only && !only.has(normalizeName(s.title))) continue;
+    if (authorsOwn) {
+      if (registrarOf.get(s.songwriterId) || versions.length === 0) continue;
+      const last = versions.at(-1)!;
+      const was = versions.map((v) => `${v.validFrom}: ${v.rows.map((r) => `${nameOf(r.artistId)} ${new Decimal(r.share).toFixed()}`).join(', ') || 'label'}`).join(' ; ');
+      if (versions.some((v) => v.source !== 'import')) plan.left.push({ title: s.title, registrar: false, why: `a version set by the operator: ${was}` });
+      else if (versions.some((v) => v.rows.length === 0)) plan.left.push({ title: s.title, registrar: false, why: `a buyout version: ${was}` });
+      else clear.push({ songId: s.id, title: s.title, was });
+      void last;
+      continue;
+    }
+    if (toTrack) {
+      const stored = versions.filter((v) => v.rows.length > 0);
+      if (stored.length === 0) continue;
+      const own = allIsrcs.filter((l) => l.songId === s.id).map((l) => l.isrc);
+      const was = stored.at(-1)!.rows.map((r) => `${nameOf(r.artistId)} ${new Decimal(r.share).toFixed()}`).join(', ');
+      const card = await f.pubV2SongCandidates(s.id);
+      if (own.length === 1) {
+        const rows = card.isrcs[0]?.trackRows ?? [];
+        if (rows.length === 0) plan.left.push({ title: s.title, registrar: Boolean(registrarOf.get(s.songwriterId)), why: `its track ${own[0]} has no master split with artists` });
+        else plan.track.push({ songId: s.id, title: s.title, isrc: own[0]!, rows: rows.map((r) => `${r.pseudonym} ${r.share}`).join(', '), was });
+        continue;
+      }
+      const taken = new Set(allIsrcs.filter((l) => l.songwriterId === s.songwriterId && l.songId !== s.id).map((l) => l.isrc));
+      const pick = card.candidates
+        .filter((c) => c.trackRows.length > 0 && !taken.has(c.isrc) && normalizeName(c.title) === normalizeName(s.title))
+        .sort((a, b) => (a.releaseDate ?? '9999').localeCompare(b.releaseDate ?? '9999'))[0];
+      if (!pick) plan.left.push({ title: s.title, registrar: Boolean(registrarOf.get(s.songwriterId)), why: `no catalog track of exactly this title, free and with a master split (candidates ${card.candidates.length}, own ISRCs ${own.length})` });
+      else plan.track.push({ songId: s.id, title: s.title, isrc: pick.isrc, rows: pick.trackRows.map((r) => `${r.pseudonym} ${r.share}`).join(', '), was });
+      continue;
+    }
+    if (partial.length === 0) continue;
     const show = (rows: { artistId: string; share: string | Decimal }[]) => rows.map((r) => `${nameOf(r.artistId)} ${new Decimal(r.share).toFixed()}`).join(', ');
     if (registrarOf.get(s.songwriterId)) {
       const card = await f.pubV2SongCandidates(s.id);
@@ -124,7 +159,12 @@ try {
   let after = before;
   try {
     await stack.db.transaction(async () => {
-      for (const t of plan.track) await f.setPubV2SongSource(t.songId, { kind: 'track', isrc: t.isrc, note: 'D-347' }, operator);
+      for (const t of plan.track) {
+        // the stored copies go and the song keeps exactly this ISRC: its master split decides (D-313, D-348)
+        await f.setPubV2SongSplit(t.songId, { rows: null }, operator);
+        await f.setPubV2SongIsrcs(t.songId, [t.isrc], operator);
+      }
+      for (const c of clear) await f.setPubV2SongSplit(c.songId, { rows: null }, operator);
       if (plan.stretch.length > 0)
         await f.importPubV2SongSplits(plan.stretch.map((s) => ({ songId: s.songId, versions: s.versions.map((v) => ({ validFrom: v.validFrom, rows: v.rows, note: 'D-347: stretched to 100' })) })), operator);
       after = await table(Boolean(dump));
@@ -148,10 +188,10 @@ try {
   console.log(`pseudonym            before<Q3     after<Q3     beforeQ3     afterQ3`);
   for (const x of diff) console.log(`${x.pseudonym.padEnd(20)} ${x.beforeOld.padStart(11)} ${x.afterOld.padStart(11)} ${x.beforeQ3.padStart(11)} ${x.afterQ3.padStart(11)}`);
   mkdirSync(outDir, { recursive: true });
-  const stamp = apply ? 'applied' : 'dry-run';
-  writeFileSync(join(outDir, `${stamp}.json`), JSON.stringify({ plan, label: { before: before.label.toFixed(2), after: after.label.toFixed(2) }, diff: diff.map(({ d: _d, ...x }) => x) }, null, 1));
+  const stamp = `${apply ? 'applied' : 'dry-run'}${authorsOwn ? '-authors-own' : toTrack ? '-to-track' : ''}`;
+  writeFileSync(join(outDir, `${stamp}.json`), JSON.stringify({ plan, clear, label: { before: before.label.toFixed(2), after: after.label.toFixed(2) }, diff: diff.map(({ d: _d, ...x }) => x) }, null, 1));
   if (dump) writeFileSync(dump, JSON.stringify(after.lines));
-  console.log(`${apply ? 'APPLIED' : 'dry run, rolled back'}: ${plan.track.length} songs to their track, ${plan.stretch.length} stretched, ${plan.left.length} left; ${join(outDir, `${stamp}.json`)}`);
+  console.log(`${apply ? 'APPLIED' : 'dry run, rolled back'}: ${clear.length} author songs cleared, ${plan.track.length} songs to their track, ${plan.stretch.length} stretched, ${plan.left.length} left; ${join(outDir, `${stamp}.json`)}`);
 } catch (e) {
   console.error(e);
   process.exitCode = 1;
