@@ -166,11 +166,14 @@ test('D-169 P9 payouts view: the publishing owner S18 W2 is listed under 0to8 (p
   const grid = JSON.stringify({ f: { name: { filterType: 'text', type: 'contains', filter: 'W2-181' } } });
   await openAs(page, `/owners?view=payouts&grid=${encodeURIComponent(grid)}&label=${labelOf('0to8')}`);
   await settled(page);
-  const row = page.getByTestId(`owner-${ownerId}`);
+  // D-365: «Выплаты» lists pseudonyms; the publishing of W2 names no pseudonym, so it is not a candidate: it is listed
+  // as «деньги без псевдонима» (not paid until named, D-362)
+  const row = page.getByTestId(`payout-unnamed-${ownerId}`);
   await expect(row).toBeVisible();
-  await expect(row.locator('[data-col="payable"]').getByTestId('money')).toHaveAttribute('title', '90');
+  await expect(row.locator('[data-col="unnamed"]').getByTestId('money')).toHaveAttribute('title', '90');
+  await expect(page.getByTestId(`owner-${ownerId}`)).toHaveCount(0);
   await openAs(page, `/owners?view=payouts&grid=${encodeURIComponent(grid)}&label=${labelOf('Echo8')}`);
   await settled(page);
   await expect(page.getByTestId('owners-page')).toBeVisible();
-  await expect(page.getByTestId(`owner-${ownerId}`)).toHaveCount(0);
+  await expect(page.getByTestId(`payout-unnamed-${ownerId}`)).toHaveCount(0);
 });

@@ -161,7 +161,7 @@ const D = {
   releasedReason: 'Why the hold was released',
   reportTitle: 'The title in the report',
   role: 'holder: the rights-holder; songwriter: an author',
-  rowKind: 'pseudonym: one nick; owner: the publishing of the owner; total: the owner in the book, with payable and the gate',
+  rowKind: 'pseudonym: one nick, with its position and the gate of its payout (D-365); owner: the publishing of the owner without a pseudonym; total: the owner (the legal side) in the book',
   shareOfPayout: 'The part of this payout',
   source: 'Where the record came from',
   splitId: 'Id of the split',
@@ -1745,6 +1745,15 @@ export const artistBalanceSchema = z.object({
   payout: payoutGateSchema.describe('D-291: can the pseudonym be paid now, how much (its position floored to cents) and why not: the checks of its owner (contract, hold, payout without a proof, payee, answer) and the threshold on this amount'),
   blockingPayouts: z.array(z.string()).describe('D-291: the payouts of the owner without a payment proof: they block every pseudonym of the owner'),
   holds: z.array(holdSchema).describe('D-292: the active holds the pseudonym is under: its own and those on every pseudonym of its owner (artistId null), of the book of the view'),
+  admission: z
+    .object({
+      active: z.boolean().describe('The organization uses the admission (a payee row exists, D-176)'),
+      thresholdCents: z.number().int().nullable().describe('The threshold of the owner\'s contract under the label; null = the default'),
+      hadPayout: z.boolean().describe('The owner had a payout in the book: without one the first payout needs an answer'),
+    })
+    .nullable()
+    .optional()
+    .describe('D-365: what the gate of the pseudonym read from its owner (the legal side); null without an owner'),
   positions: balanceSchema.shape.positions,
   ads: balanceSchema.shape.ads,
   pendingOperations: balanceSchema.shape.pendingOperations,
@@ -2081,6 +2090,23 @@ export const payableItemSchema = z.object({
   blockingPayouts: z.number().int().describe('Payouts without an approved proof or deferred: they block a new payout'),
   pendingOperations: z.number().int().describe('Active operations that do not count yet'),
   lastPayoutDate: date.nullable().describe('Date of the newest active payout (any kind of proof)'),
+  unnamedPosition: money.describe('D-365: the owner\'s own position (publishing and records without a pseudonym) in the view: no payout takes it until the operator names its pseudonym (D-362)'),
+  artists: z
+    .array(
+      z.object({
+        artistId: z.string().describe(D.artistId),
+        pseudonym: z.string().describe(D.pseudonym),
+        earned: money.describe(D.earned),
+        waiting: money.describe(D.waiting),
+        recouped: money.describe(D.recouped),
+        unrecouped: money.describe(D.unrecouped),
+        position: money.describe('The position of the pseudonym (D-181): what the label owes it over the books of the view'),
+        positionNegative: z.boolean().describe('position < 0 (computed by the backend)'),
+        payout: payoutGateSchema.describe('The gate of the payout of this pseudonym (D-291): the owner\'s checks on its own position, its hold and its answers'),
+        lastPayoutDate: date.nullable().describe('Date of the newest active payout of this pseudonym'),
+      }),
+    )
+    .describe('D-365: the pseudonyms of the owner with money in the view; a payout is always the payout of one of them, the owner is the legal side'),
 });
 export const payablesSchema = z.object({ calculatedAt: timestamp, items: z.array(payableItemSchema), ...pageFields });
 export type PayableItem = z.infer<typeof payableItemSchema>;
@@ -3246,7 +3272,7 @@ export const payrollRowSchema = z.object({
       blockedByOtherLabel: z.boolean().describe(D.blockedByOtherLabel),
     })
     .nullable()
-    .describe('total row only: the payout gate of the area'),
+    .describe('The payout gate of the area: on a pseudonym row the gate of the payout of that pseudonym (what is paid, D-365); on the total row the owner as a whole (the legal side, for reading); null on the owner row'),
   belowThreshold: z.boolean().describe(D.belowThreshold),
 });
 export type PayrollRow = z.infer<typeof payrollRowSchema>;

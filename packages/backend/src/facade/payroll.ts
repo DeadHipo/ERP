@@ -39,7 +39,7 @@ export interface PayrollRow extends Money {
   pseudonym: string | null;
   contract: Contract | null;
   byDecision: boolean;
-  /** A pseudonym row: its position (D-181); the owner row: the owner's own position; the total row: the formula of the area. */
+  /** A pseudonym row: its position (D-181) and the gate of its own payout (D-365); the owner row: the owner's own position; the total row: the formula of the area. */
   payable: Decimal | null;
   /** A pseudonym or owner row: max(0, position); the total row: Σ of them = what the owner is paid (D-181). */
   payableShown: Decimal | null;
@@ -82,13 +82,14 @@ export function payrollSheet(p: Payroll, sheet: PayrollSheet): { header: string[
     case 'payroll':
       return {
         header: [
-          'rowKind', 'labelName', 'ownerId', 'ownerName', 'artistId', 'pseudonym',
+          // D-365: the pseudonym is who is paid and comes first; the owner is the legal side
+          'rowKind', 'labelName', 'artistId', 'pseudonym', 'ownerId', 'ownerName',
           'contractNumber', 'contractDocumentId', 'contractTitle', 'contractKind', 'contractLabelId', 'contractApprovedAt', 'contractApprovedBy',
           'byDecision', ...MONEY, 'payable', 'payableShown',
           'gateAllowed', 'gateReason', 'gateAmountCents', 'blockedByOtherLabel', 'belowThreshold',
         ],
         rows: p.rows.map((r) => [
-          r.rowKind, r.labelName, r.ownerId, r.ownerName, r.artistId, r.pseudonym,
+          r.rowKind, r.labelName, r.artistId, r.pseudonym, r.ownerId, r.ownerName,
           r.contract?.number ?? null, r.contract?.documentId ?? null, r.contract?.title ?? null, r.contract?.documentKind ?? null,
           r.contract?.labelId ?? null, r.contract?.approvedAt ?? null, r.contract?.approvedBy ?? null,
           r.byDecision, ...MONEY.map((k) => r[k]), r.payable, r.payableShown,
@@ -206,18 +207,30 @@ export function payrollApi(ctx: FacadeContext) {
         // the pseudonym rows (master): its earned, recoupedFromMaster (by the artist of the income, FIX-10), the
         // unrecouped and forgiven of the positions it holds, its advertising
         const pseudonymRows: PayrollRow[] = [];
-        if (area !== 'publishing')
+        const adm = admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId, operations: ops.filter((x) => x.ownerId === o.id), canon: (x) => calc.artistIndex.get(x)?.id ?? x });
+        const otherLabel = (reason: string | null) => reason === 'payout_blocked' && b.blockingPayouts.every((id) => opById.get(id)?.labelId !== labelId);
           for (const a of b.artists) {
             const m = zeroMoney();
-            m.earned = a.earned;
-            m.recouped = a.recoupedFromMaster;
-            m.unrecouped = a.unrecouped;
-            m.forgiven = a.forgiven;
-            m.adsCharged = sum(b.ads.filter((x) => x.artistId === a.artistId).map((x) => x.amount));
+            // the money columns of a pseudonym are its master (in the area «publishing» they stay 0: the publishing
+            // money is in the owner row); its position and its gate are of the area
+            if (area !== 'publishing') {
+              m.earned = a.earned;
+              m.recouped = a.recoupedFromMaster;
+              m.unrecouped = a.unrecouped;
+              m.forgiven = a.forgiven;
+              m.adsCharged = sum(b.ads.filter((x) => x.artistId === a.artistId).map((x) => x.amount));
+            }
             // the position of the pseudonym in the area (D-181): its `payable`; what it adds to the owner's payout = max(0, position)
             const position = area === 'all' ? a.position : sum(Object.values(a.byLabel).map((x) => x.positionByArea[area]));
             if (MONEY.every((k) => m[k].isZero()) && position.isZero()) continue;
-            pseudonymRows.push({ rowKind: 'pseudonym', ...base, artistId: a.artistId, pseudonym: a.pseudonym, ...m, payable: position, payableShown: Decimal.max(position, 0), gate: null, belowThreshold: false });
+            // D-365: a payout is the payout of a pseudonym: its row carries the gate of its own payout (D-291)
+            const g = gateOf(b, area, adm, a.artistId);
+            const other = otherLabel(g.reason);
+            pseudonymRows.push({
+              rowKind: 'pseudonym', ...base, artistId: a.artistId, pseudonym: a.pseudonym, ...m, payable: position, payableShown: Decimal.max(position, 0),
+              gate: { allowed: g.allowed, reason: g.reason, amountCents: other ? null : g.amountCents, blockedByOtherLabel: other },
+              belowThreshold: g.reason === 'below_threshold',
+            });
           }
         // the owner row: the rest of the total (publishing earned and publishingRecouped, the operations), so that the
         // rows of the owner add up to its total exactly
@@ -227,9 +240,8 @@ export function payrollApi(ctx: FacadeContext) {
         for (const [reason, amount] of Object.entries(b.period.waitingBreakdown) as [CReason, Decimal][])
           if (!amount.isZero()) waiting.push({ ownerId: o.id, ownerName: o.name, reason, amount, paidAlready: t.paid });
         if (MONEY.every((k) => total[k].isZero()) && payable.isZero()) continue;
-        const gate = gateOf(b, area, admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId, operations: ops.filter((x) => x.ownerId === o.id), canon: (a) => calc.artistIndex.get(a)?.id ?? a }));
-        const blockedByOtherLabel =
-          gate.reason === 'payout_blocked' && b.blockingPayouts.every((id) => opById.get(id)?.labelId !== labelId);
+        const gate = gateOf(b, area, adm);
+        const blockedByOtherLabel = otherLabel(gate.reason);
         rows.push(...pseudonymRows);
         rows.push({ rowKind: 'owner', ...base, artistId: null, pseudonym: null, ...ownerMoney, payable: ownerPosition, payableShown: Decimal.max(ownerPosition, 0), gate: null, belowThreshold: false });
         rows.push({

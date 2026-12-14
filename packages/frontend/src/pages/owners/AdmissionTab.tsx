@@ -276,7 +276,7 @@ export function HoldDialog(props: { ownerId: string; artistId?: string; labelId:
 }
 
 /** D-362: an answer «pay» names its pseudonym (one of the owner's); it opens the first payout of that pseudonym only. */
-function AnswerDialog(props: { ownerId: string; artists: { id: string; pseudonym: string }[]; labelId: string; due: string; onClose: () => void }) {
+export function AnswerDialog(props: { ownerId: string; artists: { id: string; pseudonym: string }[]; labelId: string; due: string; onClose: () => void }) {
   const [artistId, setArtistId] = useState(props.artists.length === 1 ? (props.artists[0]?.id ?? '') : '');
   const [due, setDue] = useState(props.due);
   const [decision, setDecision] = useState<PayoutAnswer['decision']>('pay');

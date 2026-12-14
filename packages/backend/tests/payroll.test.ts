@@ -123,7 +123,11 @@ describe('the payroll of a label (D-173)', () => {
     const pub = await f.payroll(zero, { area: 'publishing' });
     const all = await f.payroll(zero, { area: 'all' });
     const master = await f.payroll(zero, {});
-    expect(pub.rows.some((r) => r.rowKind === 'pseudonym')).toBe(false);
+    // D-365: in the area «publishing» a pseudonym row carries only its position and its gate (the money is the owner row's)
+    const pubNicks = pub.rows.filter((r) => r.rowKind === 'pseudonym');
+    expect(pubNicks.every((r) => r.earned.isZero() && r.paid.isZero() && r.gate !== null)).toBe(true);
+    const sumOf = (rows: Payroll['rows']) => rows.reduce((x, r) => x.add(r.payable ?? 0), new Decimal(0));
+    expect(sumOf(pub.rows.filter((r) => r.ownerId === a && r.rowKind !== 'total')).toFixed()).toBe('35');
     const totalOf = (p: Payroll) => p.rows.find((r) => r.ownerId === a && r.rowKind === 'total');
     // publishing: 40 earned, write-off 5: payable 35
     expect([totalOf(pub)?.earned.toFixed(), totalOf(pub)?.writtenOff.toFixed(), totalOf(pub)?.payable?.toFixed()]).toEqual(['40', '5', '35']);

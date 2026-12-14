@@ -274,16 +274,6 @@ function groupColumns(reason: CReason, open: (a: Active) => void): ColDef<QueueG
       cellRenderer: (p: { data?: QueueGroup }) => (p.data ? <EntityCell g={p.data} /> : null),
     },
     {
-      colId: 'owner',
-      headerName: c.owner,
-      minWidth: 160,
-      wrapText: true,
-      autoHeight: true,
-      valueGetter: (p) => p.data?.ownerName,
-      cellRenderer: (p: { data?: QueueGroup }) =>
-        p.data?.ownerId ? <EntityLink kind="owner" id={p.data.ownerId} label={p.data.ownerName ?? p.data.ownerId} /> : null,
-    },
-    {
       colId: 'pseudonym',
       headerName: c.pseudonym,
       minWidth: 120,
@@ -292,6 +282,16 @@ function groupColumns(reason: CReason, open: (a: Active) => void): ColDef<QueueG
       valueGetter: (p) => p.data?.pseudonym,
       cellRenderer: (p: { data?: QueueGroup }) =>
         p.data?.artistId ? <EntityLink kind="artist" id={p.data.artistId} label={p.data.pseudonym ?? p.data.artistId} /> : null,
+    },
+    {
+      colId: 'owner',
+      headerName: c.owner,
+      minWidth: 160,
+      wrapText: true,
+      autoHeight: true,
+      valueGetter: (p) => p.data?.ownerName,
+      cellRenderer: (p: { data?: QueueGroup }) =>
+        p.data?.ownerId ? <EntityLink kind="owner" id={p.data.ownerId} label={p.data.ownerName ?? p.data.ownerId} /> : null,
     },
     {
       colId: 'document',

@@ -362,7 +362,10 @@ export function createFacadeContext(
     const holds = holdsOfOwner.filter(
       (h) => (h.artistId === null || canon(h.artistId) === entry.id) && (view === undefined || h.labelId === null || h.labelId === view.labelId),
     );
-    return { artist, owner, ...money, payout, blockingPayouts: ownerGate.blockingPayouts, holds };
+    // D-365: what the gate of the pseudonym read from the owner (the legal side): the admission is on, the threshold of
+    // the contract, whether the owner had a payout in the book; the payee and the answers are rows of `GET /settlements/admission`
+    const admissionRead = admission ? { active: admission.active, thresholdCents: admission.thresholdCents, hadPayout: admission.hadPayout } : null;
+    return { artist, owner, ...money, payout, blockingPayouts: ownerGate.blockingPayouts, holds, admission: admissionRead };
   }
 
   /** What a viewer reaches (D-171): the ISRC rule and the visibility of its labels, read lazily once per call. */

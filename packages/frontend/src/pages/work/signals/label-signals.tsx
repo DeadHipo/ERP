@@ -28,19 +28,19 @@ export const LABEL_SIGNALS = {
         columns={[
           textCol('date', c.date, (r) => r.date),
           {
+            colId: 'pseudonym',
+            headerName: c.pseudonym,
+            valueGetter: (p) => p.data?.pseudonym ?? '',
+            cellRenderer: (p: { data?: R }) =>
+              p.data?.artistId ? <EntityLink kind="artist" id={p.data.artistId} label={p.data.pseudonym ?? p.data.artistId} /> : <span>—</span>,
+          },
+          {
             colId: 'owner',
             headerName: c.owner,
             minWidth: 160,
             valueGetter: (p) => p.data?.ownerName ?? '',
             cellRenderer: (p: { data?: R }) =>
               p.data?.ownerId ? <EntityLink kind="owner" id={p.data.ownerId} label={p.data.ownerName ?? p.data.ownerId} /> : <span>—</span>,
-          },
-          {
-            colId: 'pseudonym',
-            headerName: c.pseudonym,
-            valueGetter: (p) => p.data?.pseudonym ?? '',
-            cellRenderer: (p: { data?: R }) =>
-              p.data?.artistId ? <EntityLink kind="artist" id={p.data.artistId} label={p.data.pseudonym ?? p.data.artistId} /> : <span>—</span>,
           },
           {
             colId: 'meaning',
@@ -279,8 +279,8 @@ export const LABEL_SIGNALS = {
         rowKey={(r) => r.operationId}
         columns={[
           textCol('date', c.date, (r) => r.date),
-          ownerCol<R>(),
           pseudonymOfCol<R>(),
+          ownerCol<R>(),
           {
             colId: 'kind',
             headerName: ru.operations.kind.field,
@@ -308,8 +308,8 @@ export const LABEL_SIGNALS = {
         rows={data.forgivenessReduced}
         rowKey={(r) => r.operationId}
         columns={[
-          ownerCol<R>(),
           pseudonymOfCol<R>(),
+          ownerCol<R>(),
           labelCol<R>('label', c.label, (r) => r.labelId),
           moneyCol('recorded', ru.operations.signals.recorded, (r) => r.recorded),
           moneyCol('effective', ru.operations.signals.effective, (r) => r.effective),

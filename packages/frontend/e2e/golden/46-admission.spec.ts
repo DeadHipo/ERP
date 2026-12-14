@@ -69,14 +69,25 @@ test('S56 the first payee turns the admission on: the first payout needs an answ
   await expect(page.getByTestId('admission-tab')).toHaveAttribute('data-active', 'true');
   await expect(page.locator('[data-testid^="payee-"][data-channel]')).toHaveAttribute('data-channel', 'tipalti');
   await expect(gate(page)).toHaveAttribute('data-reason', 'needs_answer');
-  // the answer dialog pre-fills the amount of the gate (12.5)
-  await page.getByTestId('action-create-answer').click();
+  // D-365: the answer is given to the pseudonym, on its own page; the payee and the threshold are shown there as the
+  // owner's (read-only, with a link to the owner's tab). The dialog pre-fills the amount of the gate (12.5)
+  await openAs(page, `/artists/${artistId}?tab=balance&label=${labelOf('0to8')}`);
+  await settled(page);
+  const section = page.getByTestId('artist-admission');
+  await expect(section.getByTestId('artist-payee')).toHaveAttribute('data-channel', 'tipalti');
+  await expect(section.getByTestId('artist-threshold')).toHaveAttribute('data-cents', '');
+  await expect(section.getByTestId('artist-admission-owner-link')).toHaveAttribute('href', new RegExp(`/owners/${ownerId}\\?tab=admission`));
+  await expect(page.getByTestId('artist-payout-gate').locator('[data-allowed]')).toHaveAttribute('data-reason', 'needs_answer');
+  await section.getByTestId('action-create-answer').click();
   await expect(page.getByTestId('field-answer-due')).toHaveValue('12.50');
   await page.getByTestId('field-answer-why').fill('first payout checked');
   await page.getByTestId('field-answer-by').fill('e2e');
   await page.getByTestId('action-answer-submit').click();
   await toastOk(page, 'Ответ записан');
   await settled(page);
+  await expect(page.getByTestId('artist-payout-gate').locator('[data-allowed]')).toHaveAttribute('data-allowed', 'true');
+  await expect(section.locator('[data-testid^="answer-"][data-due="1250"]')).toHaveAttribute('data-active', 'true');
+  await openAdmission(page);
   await expect(gate(page)).toHaveAttribute('data-reason', '');
   await expect(page.locator('[data-testid^="answer-"][data-due="1250"]')).toHaveAttribute('data-active', 'true');
 });

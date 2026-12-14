@@ -72,6 +72,11 @@ describe('the admission (D-176): the gate', () => {
     // the payables and the payroll answer the same gate
     expect((await f.ownerPayables({ label: zero })).items.find((i) => i.ownerId === a)?.payout.reason).toBeNull();
     expect((await f.ownerPayables({})).items.find((i) => i.ownerId === b)?.payout.reason).toBe('nothing_to_pay');
+    // D-365: the pseudonym row of the payables and of the payroll carries the gate of its own payout
+    const nick = (await f.ownerPayables({ label: zero })).items.find((i) => i.ownerId === a)?.artists.find((x) => x.artistId === aa);
+    expect([nick?.position.toFixed(), nick?.payout]).toEqual(['50', { allowed: true, reason: null, amountCents: 5000 }]);
+    const nickRow = (await f.payroll(zero, { area: 'master' })).rows.find((r) => r.artistId === aa);
+    expect(nickRow?.gate).toEqual({ allowed: true, reason: null, amountCents: 5000, blockedByOtherLabel: false });
     const row = (await f.payroll(zero, { area: 'master' })).rows.find((r) => r.ownerId === a && r.rowKind === 'total');
     expect(row?.gate).toMatchObject({ allowed: true, reason: null });
     // the payout goes; the second payout needs no answer any more (the owner had one)

@@ -47,8 +47,12 @@ test('S24/1 G28: paid 30, payable 20; gate allowed (2000 cents); P4 lists the ow
   await page.getByTestId('confirm-dialog-cancel').click();
   await openOwners(page, 'A-241', 'payouts');
   await expect(page.getByTestId('payouts-header')).toHaveText('Кандидаты на выплату');
-  await expect(cell(page, ownerId, 'payableShown')).toHaveAttribute('title', '20');
-  await expect(page.getByTestId(`owner-${ownerId}`).getByTestId('gate-allowed')).toBeVisible();
+  // D-365: «Выплаты» is a list of pseudonyms: the row of A with its position, its gate and its owner as the legal side
+  const candidate = page.getByTestId(`payout-artist-${sc(24, 1).artists.A}`);
+  await expect(candidate.locator('[data-col="position"]').getByTestId('money')).toHaveAttribute('title', '20');
+  await expect(candidate.getByTestId('gate-allowed')).toBeVisible();
+  await expect(candidate.locator('[data-col="owner"]')).toContainText('Owner A-241');
+  await expect(page.getByTestId(`owner-${ownerId}`)).toHaveCount(0);
 });
 
 test('S24/2 G28: payable -20 is shown as 0 with the warning; gate nothing_to_pay; not a payout candidate', async ({ page, request }) => {
@@ -65,8 +69,8 @@ test('S24/2 G28: payable -20 is shown as 0 with the warning; gate nothing_to_pay
   await expect(cell(page, ownerId, 'payable')).toHaveAttribute('title', '-20');
   await openOwners(page, 'A-242', 'payouts');
   await expect(page.getByTestId('payouts-header')).toBeVisible();
-  await expect(page.getByTestId('data-grid')).toBeVisible();
-  await expect(page.getByTestId(`owner-${ownerId}`)).toHaveCount(0);
+  await expect(page.getByTestId('owners-page')).toHaveAttribute('data-view', 'payouts');
+  await expect(page.getByTestId(`payout-artist-${sc(24, 2).artists.A}`)).toHaveCount(0);
 });
 
 test('S24/3 G39: a retroactive top participation R 15 turns payable 0 into -7.5 (shown 0, warning)', async ({ page, request }) => {

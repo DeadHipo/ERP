@@ -53,7 +53,7 @@ export const cuts = {
   computeAll: 'Посчитать все',
   visibleOnly: 'Только видимые строки',
   allMoney: 'Один расчёт по всей книге',
-  cols2: { positions: 'Позиции на срезе', open: 'Не в нуле' },
+  cols2: { positions: 'Псевдонимы и их позиции на срезе', open: 'Не в нуле', owner: 'Владелец (юр. сторона)' },
   notFound: 'Срез не найден',
   /** D-208: the balance of P10 at a cut. */
   picker: {

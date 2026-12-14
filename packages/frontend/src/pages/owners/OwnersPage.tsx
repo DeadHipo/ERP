@@ -20,6 +20,7 @@ import { CreateOwnerDialog } from './components/CreateOwnerDialog';
 import { AsOfField, asOfQuery, useAsOf } from './components/AsOfField';
 import { PayrollExportButton } from './components/PayrollExport';
 import { PeriodBar } from './components/PeriodBar';
+import { PayoutCandidates } from './PayoutCandidates';
 
 const t = ru.money.owners;
 /** `MAX_IDS_PER_REQUEST` of the API: the most owner ids one `GET /owners/payables?ids=` takes. */
@@ -37,8 +38,8 @@ type MoneyCol = 'payableShown' | 'payable' | 'earned' | 'waiting' | 'recouped' |
  * confirmed, how much is payable, and who is blocked and why? The owners list comes in two phases (D-163): the rows from
  * `GET /owners` (no money) and the money of the rows on the screen from `GET /owners/payables?ids=` (one calculation
  * of the units of their reach); «Посчитать все» or the payouts view is one `GET /owners/payables` of every owner, as
- * before: the payouts view filters the loaded rows to `payout.allowed` or `payout_blocked` and orders them by
- * `payout.amountCents` (the API's integer), so it needs every owner's money.
+ * before. The payouts view (D-365, `PayoutCandidates.tsx`) is a list of pseudonyms, never of owners: the pseudonyms of
+ * that answer whose own gate is `allowed` or `payout_blocked`, ordered by `payout.amountCents` (the API's integer).
  */
 export function OwnersPage() {
   const [params] = useSearchParams();
@@ -94,13 +95,8 @@ export function OwnersPage() {
   const columns = useMemo(() => payableColumns(full), [full]);
   const fullRows = useMemo(() => {
     const items = payables.data?.items ?? [];
-    return payouts
-      ? items
-          .filter((i) => i.payout.allowed || i.payout.reason === 'payout_blocked')
-          .sort((a, b) => (a.payout.amountCents === b.payout.amountCents ? 0 : a.payout.amountCents > b.payout.amountCents ? -1 : 1))
-          .map(rowOfItem)
-      : items.map(rowOfItem);
-  }, [payables.data, payouts]);
+    return items.map(rowOfItem);
+  }, [payables.data]);
   const pagedRows = useMemo(
     () =>
       (list.data ?? []).map(
@@ -164,8 +160,8 @@ export function OwnersPage() {
         </h2>
       ) : null}
       {full ? (
-        <QueryView query={payables} money isEmpty={() => fullRows.length === 0} emptyMessage={payouts ? t.payoutsEmpty : t.empty}>
-          {() => grid(fullRows)}
+        <QueryView query={payables} money isEmpty={() => !payouts && fullRows.length === 0} emptyMessage={t.empty}>
+          {(d) => (payouts ? <PayoutCandidates items={d.items} /> : grid(fullRows))}
         </QueryView>
       ) : (
         <QueryView query={list} isEmpty={(d) => d.length === 0} emptyMessage={t.empty}>

@@ -251,17 +251,9 @@ function Totals(props: { data: CutState }) {
 
 type P = { data?: OwnerRow };
 
-/** The columns of P35: the owner, its positions (each with «Перенести» when not at zero), the count not at zero. */
+/** The columns of P35 (D-365): the positions by pseudonym first (each with «Перенести» when not at zero), the count not at zero, the owner (the legal side) last. */
 function cutColumns(full: boolean, onTransfer: (item: Item) => void): ColDef<OwnerRow>[] {
   return [
-    {
-      colId: 'owner',
-      headerName: t.cols.owner,
-      minWidth: 200,
-      valueGetter: (p) => p.data?.ownerName,
-      cellRenderer: (p: P) =>
-        p.data ? <EntityLink kind="owner" id={p.data.ownerId} label={p.data.ownerName} /> : null,
-    },
     {
       colId: 'positions',
       headerName: t.cols2.positions,
@@ -316,6 +308,14 @@ function cutColumns(full: boolean, onTransfer: (item: Item) => void): ColDef<Own
       valueGetter: (p) => p.data?.open,
       cellRenderer: (p: P) =>
         p.data?.open === undefined ? null : <span data-col="open">{p.data.open}</span>,
+    },
+    {
+      colId: 'owner',
+      headerName: t.cols2.owner,
+      minWidth: 200,
+      valueGetter: (p) => p.data?.ownerName,
+      cellRenderer: (p: P) =>
+        p.data ? <EntityLink kind="owner" id={p.data.ownerId} label={p.data.ownerName} /> : null,
     },
   ];
 }

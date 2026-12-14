@@ -97,3 +97,26 @@ The architecture documents and `context_data/` are not edited (README §6); this
   hook `signal-row-unfunded-<isrc>|<month>|<ruleId>`; it is now `...|<ruleId>|<salesMonth>` (the last segment).
 - **`14_verification.md` §3.2 and §4.2 are run 2 (before D-137 / D-138).** The figures the screens show today are in
   `14` §11 (re-measured from the API at the end of the frontend goal, D-154); the change per owner is named there.
+- **The `CLAUDE.md` notes still describe the owner-wide payout (stale since D-362…D-365).** Read them with these
+  corrections (the files themselves were left for the owner to edit):
+  - root `CLAUDE.md`, «The position per pseudonym (D-181)», «A payout of one pseudonym (D-291)», «A hold names a
+    pseudonym (D-292)», «A plain payout…»: there is no owner's button. `createPayout` requires `artistId`
+    (`400 artist_required`) and pays the position of that pseudonym only; its default `area` is `all`. Every operation
+    of any kind, every hold and every answer «pay» names a pseudonym (`settlements.operations / holds /
+    payout_answers.artist_id NOT NULL`, migration 0049); the owner is derived from it. `allocation` and «a payout
+    without either is shared to the positive positions» describe only rows written before D-362 (none on the live
+    store). Money on `ownerPosition` (publishing without a pseudonym) is shown and never paid until named.
+  - `src/facade/CLAUDE.md`, «The position per pseudonym» and «The admission»: `gateOf(b, area, adm)` without a
+    pseudonym is only a summary of the legal side (the owner's page, the total row of the payroll); what pays is
+    `gateOf(…, artistId)`. An answer «pay» is read per pseudonym (`answersOfArtist`); the payee, the threshold,
+    `hadPayout` and the blocking unproved payout stay on the owner. `ownerPayables` items carry `artists[]` and
+    `unnamedPosition`; the payroll's pseudonym rows carry their gate (D-365).
+  - `src/modules/settlements/CLAUDE.md`: `recordPayout`, `createHold`, `createAnswer` require `artistId`; `needArtist`
+    holds for every kind; a return inherits the pseudonym of its payout; `payout_answers.artist_id` exists.
+  - `tests/CLAUDE.md`: `position.test.ts` no longer has the case «a payout recorded without an allocation»; the
+    helpers `payOwner(f, ownerId, opts)` (pays the owner's only pseudonym) and `publishingTo(f, ownerId, artistId)`
+    (names the pseudonym of the owner's publishing) are in `helpers/fixtures.ts`; `records-name-pseudonym.test.ts`
+    tests migration 0049; `similar-names.test.ts` the loader's hint (D-363).
+  - `packages/frontend/CLAUDE.md`, P9 / P10 / P12: «Выплаты» is `PayoutCandidates.tsx` (rows `payout-artist-<id>`,
+    `payout-unnamed-<ownerId>`); an operation is created on P12 too; the answers «pay» are written in the section
+    `artist-admission` of P12.

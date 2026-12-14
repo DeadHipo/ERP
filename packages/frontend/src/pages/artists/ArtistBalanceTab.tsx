@@ -9,7 +9,8 @@ import { ActionButton } from '../../components/ActionButton';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useWriteLabel } from '../../lib/label';
 import { GateChip } from '../owners/OwnersPage';
-import { HoldDialog, ReasonDialog } from '../owners/AdmissionTab';
+import { AnswerDialog, HoldDialog, ReasonDialog } from '../owners/AdmissionTab';
+import { QueryView } from '../../components/PageState';
 import { useTracks } from '../../api/queries/tracks';
 import { EntityLink } from '../../components/EntityLink';
 import { TrackName } from '../../components/TrackName';
@@ -88,6 +89,90 @@ function ArtistPayButton(props: { balance: ArtistBalance }) {
         confirmLabel={p.action}
         onConfirm={() => run.mutate(undefined, { onSettled: () => setOpen(false) })}
       />
+    </Section>
+  );
+}
+
+/**
+ * D-365: the admission on the page of the pseudonym. The answers «pay» are its own (D-362: an answer names a pseudonym)
+ * and are written here; the payee and the contract threshold are the owner's (the legal side): shown read-only with a
+ * link to the owner's tab. One `GET /settlements/admission?ownerId=` (not a money call).
+ */
+function ArtistAdmission(props: { balance: ArtistBalance }) {
+  const m = props.balance;
+  const a = ru.operations.admission;
+  const o = a.ofArtist;
+  const ownerId = m.ownerId;
+  const list = useQuery({ ...settlementQueries.admission({ ownerId: ownerId ?? '', active: 'false' }), enabled: ownerId !== null });
+  const [answering, setAnswering] = useState(false);
+  const [closing, setClosing] = useState<string | null>(null);
+  const adm = m.admission;
+  return (
+    <Section
+      title={o.title}
+      testId="artist-admission"
+      toolbar={
+        <ActionButton name="create-answer" op="POST /settlements/answers" variant="secondary" isDisabled={ownerId === null} reason={t.pay.noOwner} onPress={() => setAnswering(true)}>
+          {a.answers.add}
+        </ActionButton>
+      }
+    >
+      <p className="mb-2 text-xs text-muted">{o.note}</p>
+      {ownerId === null ? (
+        <span className="text-sm text-muted" data-testid="artist-admission-no-owner">{o.noOwner}</span>
+      ) : (
+        <QueryView query={list}>
+          {(data) => {
+            const payee = data.payees.find((p) => p.active) ?? null;
+            const answers = data.answers.filter((x) => x.artistId === m.artistId);
+            return (
+              <div className="flex flex-col gap-2 text-sm">
+                {adm && !adm.active ? <span className="text-muted" data-testid="artist-admission-inactive">{o.inactive}</span> : null}
+                <div data-testid="artist-payee" data-channel={payee?.channel ?? ''}>
+                  {o.payee}: {payee ? `${a.channels[payee.channel]} · ${payee.payeeRef ?? a.payee.byHistory} · ${a.payeeStatus[payee.status]}` : a.payee.none}
+                </div>
+                <div data-testid="artist-threshold" data-cents={adm?.thresholdCents ?? ''}>
+                  {o.threshold}: {adm?.thresholdCents === null || adm?.thresholdCents === undefined ? a.threshold.default : centsToText(adm.thresholdCents)}
+                </div>
+                <Link className="text-accent hover:underline" data-testid="artist-admission-owner-link" to={`/owners/${ownerId}?tab=admission${m.label ? `&label=${m.label.id}` : ''}`}>
+                  {o.ownerLink}
+                  {m.owner ? `: ${m.owner.name}` : ''}
+                </Link>
+                {answers.length === 0 ? (
+                  <span className="text-muted" data-testid="answers-none">{a.answers.none}</span>
+                ) : (
+                  <SimpleTable head={[a.answers.cols.due, a.answers.cols.decision, a.answers.cols.why, a.answers.cols.about, a.answers.cols.by, '']}>
+                    {answers.map((x) => (
+                      <tr key={x.id} data-testid={`answer-${x.id}`} data-active={String(x.active)} data-due={x.dueCents}>
+                        <Td col="due">
+                          <Money value={centsToText(x.dueCents)} />
+                        </Td>
+                        <Td col="decision">{a.decisions[x.decision]}</Td>
+                        <Td col="why">{x.why}</Td>
+                        <Td col="about">{x.about || '—'}</Td>
+                        <Td col="by">{x.answeredBy}</Td>
+                        <Td>
+                          {x.active ? (
+                            <ActionButton name={`deactivate-answer-${x.id}`} op="POST /settlements/answers/:id/deactivate" compact variant="secondary" onPress={() => setClosing(x.id)}>
+                              {a.answers.deactivate}
+                            </ActionButton>
+                          ) : (
+                            <span className="text-xs text-muted">{x.deactivatedReason}</span>
+                          )}
+                        </Td>
+                      </tr>
+                    ))}
+                  </SimpleTable>
+                )}
+              </div>
+            );
+          }}
+        </QueryView>
+      )}
+      {answering && ownerId ? (
+        <AnswerDialog ownerId={ownerId} artists={[{ id: m.artistId, pseudonym: m.pseudonym }]} labelId={m.label?.id ?? ''} due={centsToText(m.payout.amountCents)} onClose={() => setAnswering(false)} />
+      ) : null}
+      {closing ? <ReasonDialog what="answer" id={closing} onClose={() => setClosing(null)} /> : null}
     </Section>
   );
 }
@@ -208,6 +293,7 @@ export function ArtistBalanceTab(props: { balance: ArtistBalance }) {
       </Section>
       <ArtistPayButton balance={m} />
       <ArtistHolds balance={m} />
+      <ArtistAdmission balance={m} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title={b.waitingByReason} testId="waiting-by-reason">
           {waiting.length === 0 ? (

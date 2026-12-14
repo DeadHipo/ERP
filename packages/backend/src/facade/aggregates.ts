@@ -230,6 +230,7 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
         asOf,
       );
       const index = ownerIndex(calc);
+      const canon = (id: string) => calc.artistIndex.get(id)?.id ?? id;
       const opsOf = groupBy(
         cutOperations(ops, asOf).filter((o) => o.ownerId),
         (o) => o.ownerId as string,
@@ -237,6 +238,8 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
       const items = list.map((o) => {
         const b = ownerBalance(calc, o.id, opsOf.get(o.id) ?? [], period, index.get(o.id) ?? { units: [], publishing: [] }, view);
         const payouts = (opsOf.get(o.id) ?? []).filter((x) => x.active && x.kind === 'payout' && (!view || x.labelId === view.labelId));
+        const adm = admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId: view?.labelId, operations: opsOf.get(o.id) ?? [], canon });
+        const lastOf = (xs: typeof payouts) => xs.reduce<string | null>((m, x) => (m === null || x.date > m ? x.date : m), null);
         return {
           ownerId: o.id,
           name: o.name,
@@ -257,10 +260,25 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
           payable: b.total.payable,
           payableShown: b.total.payableShown,
           payableNegative: b.total.payableNegative,
-          payout: gateOf(b, area, admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId: view?.labelId, operations: opsOf.get(o.id) ?? [], canon: (a) => calc.artistIndex.get(a)?.id ?? a })),
+          payout: gateOf(b, area, adm),
           blockingPayouts: b.blockingPayouts.length,
           pendingOperations: b.pendingOperations.length,
-          lastPayoutDate: payouts.reduce<string | null>((m, x) => (m === null || x.date > m ? x.date : m), null),
+          lastPayoutDate: lastOf(payouts),
+          // D-365: the money on the owner's own position (publishing without a pseudonym): shown, never paid until named
+          unnamedPosition: b.total.ownerPosition,
+          // D-365: what is paid is a pseudonym: its position, the gate of its own payout and its last payout
+          artists: b.artists.map((a) => ({
+            artistId: a.artistId,
+            pseudonym: a.pseudonym,
+            earned: a.earned,
+            waiting: a.waiting,
+            recouped: a.recouped,
+            unrecouped: a.unrecouped,
+            position: a.position,
+            positionNegative: a.positionNegative,
+            payout: gateOf(b, area, adm, a.artistId),
+            lastPayoutDate: lastOf(payouts.filter((x) => x.artistId !== null && canon(x.artistId) === a.artistId)),
+          })),
         };
       });
       return { calculatedAt: new Date().toISOString(), items };

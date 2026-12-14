@@ -77,11 +77,11 @@ test('S22/1 before: earned 15, recouped 10, remaining 0, payable 5; Pay → the 
   // D-362: a payout names its pseudonym
   const nameless = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8') });
   expect([nameless.status, nameless.code]).toEqual([400, 'artist_required']);
-  // P4: the owner is a candidate blocked by one payout
+  // P4: the pseudonym is a candidate blocked by one payout of its owner
   const grid = JSON.stringify({ f: { name: { filterType: 'text', type: 'contains', filter: 'P-221' } } });
   await openAs(page, `/owners?view=payouts&grid=${encodeURIComponent(grid)}`);
   await settled(page);
-  const row = page.getByTestId(`owner-${ownerId}`);
+  const row = page.getByTestId(`payout-artist-${sc(22, 1).artists.P}`); // D-365: the row is the pseudonym
   await expect(row.getByTestId('gate-payout_blocked')).toBeVisible();
   await expect(row.locator('[data-col="blocking"]')).toHaveText('1');
 });
