@@ -427,3 +427,4 @@ D-083 (writer merge), D-087 (equal parts), D-096 (company payee). Cross-module o
 - D-348 On a registrar's song the MC's part of the master split stays the label's (`songSourceOf` track `total`); «every song follows its track» rejected. In force
 - D-349 The copied splits of the past distribution removed from 448 author songs: the author's line is the author's (`fix-partial-song-splits.ts --authors-own`); 22 songs with an operator's or buyout version left. In force
 - D-350 Closings of five buyout deals «to zero at the buyout date» = the royalties really paid before it (LDRR, KXZINVK, DJ JEEAN 011, DJ Ikeraus, Lxzt); `scripts/buyouts/apply-closings.ts`; the sellers' unrecouped advances open. In force
+- D-351 Main advertising before 2025-12 loaded as 649 deductions (190 263.02), sellers' pre-buyout rows left out; generic `scripts/import-operations.ts`. In force
