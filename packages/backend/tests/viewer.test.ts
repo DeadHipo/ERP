@@ -40,8 +40,8 @@ async function world() {
     { isrc: I(2), month: '2026-03', amount: '4', labelId: B },
   ]);
   const [adA, adB] = created.map((x) => (x as { id: string }).id) as [string, string];
-  const payA = await f.createPayout(c.owners.get('PA') as string, { labelId: A });
-  const payB = await f.createPayout(c.owners.get('PB') as string, { labelId: B });
+  const payA = await f.createPayout(c.owners.get('PA') as string, { labelId: A, area: 'master', artistId: c.id('PA') });
+  const payB = await f.createPayout(c.owners.get('PB') as string, { labelId: B, area: 'master', artistId: c.id('PB') });
   return { c, f, A, B, docA, docB, docAny, adA, adB, payA, payB, partB, vA: labelsViewer([A]) };
 }
 

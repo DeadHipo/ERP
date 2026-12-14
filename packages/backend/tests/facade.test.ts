@@ -7,6 +7,7 @@ import {
   writeB17,
   writeBelieve,
   type TestFacade,
+  payOwner,
 } from './helpers/fixtures';
 
 const I1 = 'QZTST2600001';
@@ -168,15 +169,15 @@ describe('facade: owner balance, period filter, payouts (07, 09)', () => {
     const f = await newFacade();
     const { ownerB } = await world(f);
     await loadJuly(f);
-    await expect(f.createPayout(ownerB.id, { labelId: f.testLabels['0to8'] })).rejects.toThrow(/approved contract/);
+    await expect(payOwner(f, ownerB.id, { labelId: f.testLabels['0to8'] })).rejects.toThrow(/approved contract/);
   });
 
   it('payout: one amount per owner, rounded down to cents, with snapshot; blocks until the payment proof exists', async () => {
     const f = await newFacade();
     const { a, a1 } = await world(f);
     await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I1, upc: UPC, net: '100.123456789012' }]), f.testLabels['0to8']);
-    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] });
-    expect(p.amountCents).toBe(5006); // 50% of 100.123456789012 = 50.061728394506 -> 50.06
+    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'], area: 'master', artistId: a1.id });
+    expect(p.amountCents).toBe(3003); // D-362: the payout of A1, 30% of 100.123456789012 = 30.037037036703 -> 30.03
     expect(p.direction).toBe('out');
     const snap = (await f.modules.settlements.getSnapshot(p.id)) as {
       files: { believe: { sha256: string }[] };
@@ -188,27 +189,27 @@ describe('facade: owner balance, period filter, payouts (07, 09)', () => {
     expect(snap.payableExact).toBe('50.061728394506');
     // no proof yet: not counted, and new payouts are blocked
     expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('50.061728394506');
-    await expect(f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] })).rejects.toThrow(/blocked/);
+    await expect(f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'], area: 'master', artistId: a1.id })).rejects.toThrow(/blocked/);
     await f.attachPaymentProof(p.id, { fileRef: 'dummy://proof.pdf' });
-    expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('0.001728394506');
-    await expect(f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] })).rejects.toThrow(/Nothing to pay/);
+    expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('20.031728394506');
+    await expect(f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'], area: 'master', artistId: a1.id })).rejects.toThrow(/Nothing to pay/);
   });
 
   it('a deferred payment blocks payouts; a return is a separate operation linked by operation id', async () => {
     const f = await newFacade();
-    const { a } = await world(f);
+    const { a, a1 } = await world(f);
     await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I1, upc: UPC, net: '100' }]), f.testLabels['0to8']);
-    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] });
+    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'], area: 'master', artistId: a1.id });
     await f.attachPaymentProof(p.id, { fileRef: 'dummy://proof.pdf' });
     await f.modules.settlements.setDeferred(p.id, true);
     // D-176: «nothing to pay» comes before the blocked payout, so a new month gives something to pay first
     await f.ingestBelieve(writeBelieve('2026-08', [{ isrc: I1, upc: UPC, net: '100' }]), f.testLabels['0to8']);
-    await expect(f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] })).rejects.toThrow(/blocked/);
+    await expect(f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'], area: 'master', artistId: a1.id })).rejects.toThrow(/blocked/);
     await f.modules.settlements.setDeferred(p.id, false);
-    expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('50');
-    const p2 = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] });
+    expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('70');
+    const p2 = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'], area: 'master', artistId: a1.id });
     await f.attachPaymentProof(p2.id, { fileRef: 'dummy://proof-2.pdf' });
-    expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('0');
+    expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('40');
     const ret = await f.returnPayout(p.id, {
       fileRef: 'dummy://bounce.pdf',
       date: '2030-01-05',
@@ -216,15 +217,15 @@ describe('facade: owner balance, period filter, payouts (07, 09)', () => {
     });
     expect(ret.operationRef).toBe(p.id);
     expect(ret.direction).toBe('in');
-    expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('50');
+    expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('70');
   });
 
   it('payout threshold is not part of the calculation, it only disables the button', async () => {
     const f = await newFacade(10000);
-    const { a } = await world(f);
+    const { a, a1 } = await world(f);
     await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I1, upc: UPC, net: '100' }]), f.testLabels['0to8']);
     expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('50');
-    await expect(f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] })).rejects.toThrow(/threshold/);
+    await expect(f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'], area: 'master', artistId: a1.id })).rejects.toThrow(/threshold/);
   });
 
   it('advance with scope: recouped only in scope after its date; deduction needs a document; negative balance shown as 0', async () => {
@@ -287,7 +288,7 @@ describe('facade: owner balance, period filter, payouts (07, 09)', () => {
     const f = await newFacade();
     const { a, a1, a2 } = await world(f);
     await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I1, upc: UPC, net: '100' }]), f.testLabels['0to8']);
-    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] });
+    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'], area: 'master', artistId: a1.id });
     await f.attachPaymentProof(p.id, { fileRef: 'dummy://proof.pdf' });
     // retroactive change confirmed by a new appendix: artist shares go down
     const doc = await approvedDoc(f, 'appendix', a.owner.id);
@@ -302,8 +303,9 @@ describe('facade: owner balance, period filter, payouts (07, 09)', () => {
       documentId: doc.id,
     });
     const b = await f.ownerBalance(a.owner.id);
-    expect(b.total.payable.toFixed()).toBe('-30');
-    expect(b.total.payableShown.toFixed()).toBe('0');
+    // D-362: the payout was A1's (30): A1 is at 10 − 30 = −20, A2 at +10; the positions are not netted (D-181)
+    expect(b.total.payable.toFixed()).toBe('-10');
+    expect(b.total.payableShown.toFixed()).toBe('10');
     expect(b.total.payableNegative).toBe(true);
   });
 });

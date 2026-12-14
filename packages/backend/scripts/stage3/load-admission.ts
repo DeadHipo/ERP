@@ -45,8 +45,8 @@ try {
   if (!zero) throw new Error('no own label named 0to8');
   const index = await owners.artistIndex();
   const resolveOwner = await owners.ownerResolver();
-  const byNorm = new Map<string, { ownerId: string | null }[]>();
-  for (const [id, a] of index) if (id === a.id) byNorm.set(normalizeName(a.pseudonym), [...(byNorm.get(normalizeName(a.pseudonym)) ?? []), { ownerId: a.ownerId }]);
+  const byNorm = new Map<string, { id: string; ownerId: string | null }[]>();
+  for (const [id, a] of index) if (id === a.id) byNorm.set(normalizeName(a.pseudonym), [...(byNorm.get(normalizeName(a.pseudonym)) ?? []), { id: a.id, ownerId: a.ownerId }]);
   const ownerOf = (nick: string): string | null => {
     const found = byNorm.get(normalizeName(nick)) ?? [];
     if (found.length !== 1 || !found[0]?.ownerId) {
@@ -55,6 +55,8 @@ try {
     }
     return resolveOwner(found[0].ownerId);
   };
+  /** D-362: a hold and an answer name their pseudonym (the one `ownerOf` found). */
+  const artistOf = (nick: string): string => (byNorm.get(normalizeName(nick)) ?? [])[0]?.id as string;
   const existing = await f.listAdmission({ active: false });
   const sources = new Set([...existing.payees, ...existing.holds, ...existing.answers].map((r) => r.source).filter((x): x is string => !!x));
   let created = 0;
@@ -74,7 +76,7 @@ try {
     if (!ownerId) continue;
     const kind = HOLD_KINDS[h.kind] ?? 'question';
     const reason = [h.status === 'нужно решение' ? '[нужно решение]' : '', h.reason, h.comment ?? ''].filter(Boolean).join(' ');
-    todo.push({ source, what: `hold ${h.nick} ${kind}`, run: () => f.createHold({ ownerId, labelId: zero.id, kind, blocks: true, reason: reason.slice(0, 4000), releaseWhen: h.release ?? null, reviewOn: h.review_on ?? null, since: h.since, source: `${source} (${h.source ?? ''})`.slice(0, 200) }) });
+    todo.push({ source, what: `hold ${h.nick} ${kind}`, run: () => f.createHold({ ownerId, artistId: artistOf(h.nick), labelId: zero.id, kind, blocks: true, reason: reason.slice(0, 4000), releaseWhen: h.release ?? null, reviewOn: h.review_on ?? null, since: h.since, source: `${source} (${h.source ?? ''})`.slice(0, 200) }) });
   }
   for (const d of read<Dispute>('history_exceptions.json')) {
     const source = `history_exceptions.json:${d.id}`;
@@ -85,14 +87,14 @@ try {
     const ownerId = ownerOf(d.nick);
     if (!ownerId) continue;
     const reason = [`${d.kind}: ${d.question ?? ''}`, ...(d.evidence ?? []), d.effect ? `эффект: ${d.effect}` : ''].filter(Boolean).join(' | ');
-    todo.push({ source, what: `dispute ${d.nick} ${d.impact} ${money(d.amount)}`, run: () => f.createHold({ ownerId, labelId: zero.id, kind: 'dispute', blocks: d.impact === 'block_row', reason: reason.slice(0, 4000), amount: money(d.amount), period: d.period ?? null, since: d.opened ?? '2026-10-19', source }) });
+    todo.push({ source, what: `dispute ${d.nick} ${d.impact} ${money(d.amount)}`, run: () => f.createHold({ ownerId, artistId: artistOf(d.nick), labelId: zero.id, kind: 'dispute', blocks: d.impact === 'block_row', reason: reason.slice(0, 4000), amount: money(d.amount), period: d.period ?? null, since: d.opened ?? '2026-10-19', source }) });
   }
   for (const a of read<Answer>('payout_answers.json')) {
     const source = `payout_answers.json:${a.party_id}`;
     const ownerId = ownerOf(a.nick);
     if (!ownerId) continue;
     const decision = a.decision === 'pay_task' ? 'pay_task' : 'pay';
-    todo.push({ source, what: `answer ${a.nick} ${decision} ${money(a.due)}`, run: () => f.createAnswer({ ownerId, labelId: zero.id, due: money(a.due), decision, why: a.why, about: (a.about ?? []).join('; '), answeredBy: a.by, source }) });
+    todo.push({ source, what: `answer ${a.nick} ${decision} ${money(a.due)}`, run: () => f.createAnswer({ ownerId, artistId: artistOf(a.nick), labelId: zero.id, due: money(a.due), decision, why: a.why, about: (a.about ?? []).join('; '), answeredBy: a.by, source }) });
   }
 
   for (const t of todo) {

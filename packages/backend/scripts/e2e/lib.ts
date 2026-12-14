@@ -484,7 +484,7 @@ export class Sc {
     const op = await this.f.createOperation({
       direction: 'out',
       amount,
-      ownerId: this.owner(letter),
+      artistId: this.id(letter),
       date,
       comment: 'migration',
       migration: true,

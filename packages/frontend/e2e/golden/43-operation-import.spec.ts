@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { apiPost, labelOf, openAs, toastOk } from '../helpers';
 
 // S53 (19 §4, D-173 §1.5): the operation import P29 under 0to8 with a synthetic cash file. The preview classifies the rows
-// (a payout without external_id, a return, an unknown owner: errors → the apply is closed); the corrected file creates
+// (a payout without external_id, a return, an unknown owner, a row without a pseudonym (D-362): errors → the apply is
+// closed); the corrected file creates
 // two migrated payouts; the same file again is «уже есть» row by row (nothing to apply). The owner is created here (its
 // own data, no income): nothing seeded changes.
 
@@ -10,11 +11,12 @@ test.describe.configure({ mode: 'serial' });
 
 const HEADER = 'owner,pseudonym,date,amount,kind,channel,confirmation,document,external_id,scope,comment';
 let ownerId = '';
+let artistId = '';
 
 const csv = (lines: string[]) => ({ name: 'cash-s53.csv', mimeType: 'text/csv', buffer: Buffer.from(`${[HEADER, ...lines].join('\n')}\n`) });
 const good = () => [
-  `${ownerId},,2026-04-01,10.00,payout,bank,,,CASH-531-1,,e2e`,
-  `${ownerId},,2026-04-15,2.50,payout,bank,,,CASH-531-2,,e2e`,
+  `,${artistId},2026-04-01,10.00,payout,bank,,,CASH-531-1,,e2e`,
+  `${ownerId},${artistId},2026-04-15,2.50,payout,bank,,,CASH-531-2,,e2e`,
 ];
 const totals = (page: Page, col: string) => page.getByTestId('operation-import-totals').locator(`[data-col="${col}"] dd`);
 
@@ -31,6 +33,10 @@ test('S53 under «Все» the import is closed; P20 leads to P29', async ({ pag
   const owner = await apiPost(request, '/owners', { name: 'Owner S53 e2e', kind: 'person', force: true });
   expect(owner.status).toBe(201);
   ownerId = (owner.body as { id: string }).id;
+  // D-362: a row of the import names its pseudonym
+  const artist = await apiPost(request, '/artists', { pseudonym: 'Pseud S53 e2e', ownerId });
+  expect(artist.status).toBe(201);
+  artistId = (artist.body as { id: string }).id;
   await openAs(page, '/operations?label=');
   await page.getByTestId('action-import-operations').click();
   await expect(page).toHaveURL(/\/operations\/import/);
@@ -43,15 +49,22 @@ test('S53 preview of a file with errors: the classes per row, the apply closed w
   await expect(page.getByTestId('operation-import-label')).toHaveAttribute('data-label-id', labelOf('0to8'));
   await preview(
     page,
-    csv([...good().slice(0, 1), `${ownerId},,2026-04-02,3.00,payout,bank,,,,,e2e`, `${ownerId},,2026-04-03,1.00,return,,,,X-1,,e2e`, `Nobody S53 e2e,,2026-04-04,1.00,payout,,,,CASH-531-9,,e2e`]),
+    csv([
+      ...good().slice(0, 1),
+      `,${artistId},2026-04-02,3.00,payout,bank,,,,,e2e`,
+      `,${artistId},2026-04-03,1.00,return,,,,X-1,,e2e`,
+      `Nobody S53 e2e,${artistId},2026-04-04,1.00,payout,,,,CASH-531-9,,e2e`,
+      `${ownerId},,2026-04-05,1.00,payout,,,,CASH-531-10,,e2e`,
+    ]),
   );
-  await expect(totals(page, 'rows')).toHaveAttribute('data-value', '4');
+  await expect(totals(page, 'rows')).toHaveAttribute('data-value', '5');
   await expect(totals(page, 'create')).toHaveAttribute('data-value', '1');
   await expect(page.getByTestId('import-row-2')).toHaveAttribute('data-action', 'create');
   await expect(page.getByTestId('import-row-3')).toHaveAttribute('data-action', 'error');
   await expect(page.getByTestId('import-row-3').getByTestId('issue-external_ref_required')).toHaveAttribute('data-severity', 'error');
   await expect(page.getByTestId('import-row-4').getByTestId('issue-kind_not_importable')).toBeVisible();
   await expect(page.getByTestId('import-row-5').getByTestId('issue-owner_not_found')).toBeVisible();
+  await expect(page.getByTestId('import-row-6').getByTestId('issue-artist_required')).toHaveAttribute('data-severity', 'error');
   await expect(page.getByTestId('action-operation-import-apply')).toBeDisabled();
   await expect(page.getByTestId('import-blocked-reason')).toBeVisible();
 });

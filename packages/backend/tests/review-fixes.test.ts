@@ -10,6 +10,8 @@ import {
   writeBelieve,
   writeB17,
   type TestFacade,
+  payOwner,
+  publishingTo,
 } from './helpers/fixtures';
 
 // Regression tests for findings of the independent module reviews (see 97_принятые_решения.md, D-030+).
@@ -114,7 +116,7 @@ describe('settlements: returns, manual payouts, migration, negative income', () 
 
   it('a payout without payment proof cannot be returned; returns cannot exceed the payout', async () => {
     const { f, a } = await owner100();
-    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] });
+    const p = await payOwner(f, a.owner.id, { labelId: f.testLabels['0to8'] });
     await expect(
       async () => await f.returnPayout(p.id, { fileRef: 'dummy://r', date: '2026-08-01', comment: 'x' }),
     ).rejects.toThrow(/counted payout/);
@@ -150,7 +152,7 @@ describe('settlements: returns, manual payouts, migration, negative income', () 
         await f.createOperation({ labelId: f.testLabels['0to8'],
           direction: 'out',
           amount: '10',
-          ownerId: a.owner.id,
+          artistId: (a.artists[0] as { id: string }).id,
           date: '2026-08-01',
           comment: 'manual',
         }),
@@ -162,13 +164,13 @@ describe('settlements: returns, manual payouts, migration, negative income', () 
     await f.createOperation({ labelId: f.testLabels['0to8'],
       direction: 'out',
       amount: '30',
-      ownerId: a.owner.id,
+      artistId: (a.artists[0] as { id: string }).id,
       date: '2026-06-01',
       comment: 'transfer',
       migration: true,
     });
     expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('70');
-    expect((await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] })).amountCents).toBe(7000);
+    expect((await payOwner(f, a.owner.id, { labelId: f.testLabels['0to8'] })).amountCents).toBe(7000);
   });
 
   it('an advance with an unapproved basis document is not applied', async () => {
@@ -266,7 +268,7 @@ describe('settlements: returns, manual payouts, migration, negative income', () 
       documentId: (await approvedAppendix(f)).id,
     });
     await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I1, upc: UPC, net: '200' }]), f.testLabels['0to8']);
-    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] });
+    const p = await payOwner(f, a.owner.id, { labelId: f.testLabels['0to8'] });
     expect(await Promise.all(calls)).toEqual(['1']);
     expect(p.externalRef).toBe('ext-1');
     const snap = (await f.modules.settlements.getSnapshot(p.id)) as {
@@ -344,6 +346,7 @@ describe('payout snapshot attribution', () => {
       documentId: a.contractDocId,
     });
     await f.ingestB17(await writeB17('Q22026', [{ writer: 'OWNER, A', title: 'S', payable: '400' }]), f.testLabels['0to8']);
+    await publishingTo(f, a.owner.id, artistId); // D-362: the publishing is paid on its pseudonym
     const adv = await f.createOperation({ labelId: f.testLabels['0to8'],
       direction: 'out',
       amount: '150',
@@ -360,7 +363,7 @@ describe('payout snapshot attribution', () => {
     const books = Object.fromEntries(Object.entries(whole.byLabel).map(([k, b]) => [k, [b.earned.toFixed(), b.recouped.toFixed(), b.payable.toFixed()]]));
     expect(books).toEqual({ '0to8': ['300', '150', '150'] });
     // the button pays the whole book with area 'all' (D-173 О6: master by default; the numbers unchanged)
-    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'], area: 'all' });
+    const p = await payOwner(f, a.owner.id, { labelId: f.testLabels['0to8'], area: 'all' });
     expect(p.amountCents).toBe(15000);
     const snap = JSON.parse(JSON.stringify(await f.modules.settlements.getSnapshot(p.id))) as {
       labelId: string;
@@ -368,9 +371,9 @@ describe('payout snapshot attribution', () => {
       payoutByArtist: { label: string; shareOfPayout: string }[];
     };
     expect([snap.labelId, snap.total.payable]).toEqual([f.testLabels['0to8'], '150']);
-    // master 100 − 0 and publishing 200 − 150: the advance reduced the publishing part only (D-181: the owner's own
-    // position holds the publishing; the payout takes 100 from A1 and 50 from it)
-    expect(snap.payoutByArtist.map((x) => [x.label, x.shareOfPayout])).toEqual([['A1', '100'], ['Owner (no pseudonym)', '50']]);
+    // master 100 − 0 and publishing 200 − 150: the advance reduced the publishing part only; the publishing sits on the
+    // pseudonym (D-362), so the whole payout is A1's
+    expect(snap.payoutByArtist.map((x) => [x.label, x.shareOfPayout])).toEqual([['A1', '150']]);
     // after it the 0to8 book is paid in full
     await f.attachPaymentProof(p.id, { fileRef: 'dummy://p' });
     const after = await f.ownerBalance(a.owner.id);

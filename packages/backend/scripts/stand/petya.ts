@@ -102,7 +102,7 @@ try {
   const paid: string[] = [];
   for (let k = 0; k < 3; k++) {
     await load(k);
-    const op = await f.createPayout(petya.ownerId, { labelId: zero, comment: `Выплата за ${MONTHS[k]}` });
+    const op = await f.createPayout(petya.ownerId, { labelId: zero, area: 'master', artistId: petya.artistId, comment: `Выплата за ${MONTHS[k]}` });
     await f.attachPaymentProof(op.id, { fileRef: 'dummy://proof.pdf' });
     paid.push((op.amountCents / 100).toFixed(2));
   }

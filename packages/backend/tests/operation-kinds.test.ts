@@ -136,7 +136,7 @@ describe('operation kinds in the facade and the module (D-173)', () => {
     const adv = await f.createOperation({ ...w.base, kind: 'advance', direction: 'out', artistId: w.artistId, scope: { kind: 'any' }, documentId: w.basis });
     const ded = await f.createOperation({ ...w.base, direction: 'in', artistId: w.artistId, documentId: w.adjust });
     const cre = await f.createOperation({ ...w.base, amount: '-3', kind: 'credit', direction: 'in', artistId: w.artistId });
-    const pay = await f.createOperation({ ...w.base, kind: 'payout', direction: 'out', ownerId: w.owner.id, migration: true });
+    const pay = await f.createOperation({ ...w.base, kind: 'payout', direction: 'out', ownerId: w.owner.id, artistId: w.artistId, migration: true });
     expect([adv, ded, cre, pay].map((o) => [o.kind, o.meaning, o.labelSource, o.area])).toEqual([
       ['advance', 'recoupable_payout', 'operator', 'master'],
       ['deduction', 'deduction', 'operator', 'master'],
@@ -178,7 +178,7 @@ describe('operation kinds in the facade and the module (D-173)', () => {
     expect(await code({ ...w.base, kind: 'return', direction: 'in', amount: '-1', operationRef: 'x' })).toMatchObject({ code: 'use_return_action', status: 400 });
     expect(await code({ ...w.base, amount: '-1', direction: 'in', operationRef: 'x' })).toMatchObject({ code: 'use_return_action' });
     expect(await code({ ...w.base, kind: 'forgiveness', direction: 'in', operationRef: 'x' })).toMatchObject({ code: 'use_forgive_action', status: 400 });
-    expect(await code({ ...w.base, kind: 'payout', direction: 'out', migration: true, labelId: null })).toMatchObject({ code: 'owner_required', status: 400 });
+    expect(await code({ ...w.base, kind: 'payout', direction: 'out', migration: true, labelId: null })).toMatchObject({ code: 'artist_required', status: 400 });
     expect(await code({ ...advance, artistId: null, ownerId: w.owner.id })).toMatchObject({ code: 'artist_required', status: 400 });
     expect(await code({ ...w.base, kind: 'deduction', direction: 'in', ownerId: w.owner.id })).toMatchObject({ code: 'artist_required' });
     expect(await code({ ...advance, scope: null })).toMatchObject({ code: 'scope_required', status: 400 });
@@ -192,19 +192,19 @@ describe('operation kinds in the facade and the module (D-173)', () => {
     const stranger = (await approvedDoc(f, 'advance_basis', (await f.modules.owners.createOwner({ name: 'Stranger Synthetic', kind: 'person' })).id)).id;
     expect(await code({ ...advance, documentId: stranger })).toMatchObject({ code: 'document_owner_mismatch' });
     // the kinds of the payroll (D-173 commit 2): to an owner, with a basis document of their kind, a write-off publishing
-    expect(await code({ ...w.base, kind: 'buyout', direction: 'out' })).toMatchObject({ code: 'owner_required', status: 400 });
-    expect(await code({ ...w.base, kind: 'adjustment', direction: 'in', amount: '-1' })).toMatchObject({ code: 'owner_required' });
-    expect(await code({ ...w.base, kind: 'buyout', direction: 'out', ownerId: w.owner.id, scope: { kind: 'any' } })).toMatchObject({ code: 'scope_forbidden' });
-    expect(await code({ ...w.base, kind: 'writeoff', direction: 'in', ownerId: w.owner.id, area: 'master', documentId: w.adjust })).toMatchObject({ code: 'writeoff_area', status: 400 });
-    expect(await code({ ...w.base, kind: 'buyout', direction: 'out', ownerId: w.owner.id })).toMatchObject({ code: 'document_required', status: 422 });
-    expect(await code({ ...w.base, kind: 'buyout', direction: 'out', ownerId: w.owner.id, documentId: w.adjust })).toMatchObject({ code: 'document_kind', details: { allowed: ['buyout'] } });
-    expect(await code({ ...w.base, kind: 'adjustment', direction: 'in', ownerId: w.owner.id, documentId: w.basis })).toMatchObject({ code: 'document_kind' });
-    expect(await code({ ...w.base, kind: 'writeoff', direction: 'in', ownerId: w.owner.id, documentId: w.adjust })).toMatchObject({
+    expect(await code({ ...w.base, kind: 'buyout', direction: 'out' })).toMatchObject({ code: 'artist_required', status: 400 });
+    expect(await code({ ...w.base, kind: 'adjustment', direction: 'in', amount: '-1' })).toMatchObject({ code: 'artist_required' });
+    expect(await code({ ...w.base, kind: 'buyout', direction: 'out', artistId: w.artistId, scope: { kind: 'any' } })).toMatchObject({ code: 'scope_forbidden' });
+    expect(await code({ ...w.base, kind: 'writeoff', direction: 'in', artistId: w.artistId, area: 'master', documentId: w.adjust })).toMatchObject({ code: 'writeoff_area', status: 400 });
+    expect(await code({ ...w.base, kind: 'buyout', direction: 'out', artistId: w.artistId })).toMatchObject({ code: 'document_required', status: 422 });
+    expect(await code({ ...w.base, kind: 'buyout', direction: 'out', artistId: w.artistId, documentId: w.adjust })).toMatchObject({ code: 'document_kind', details: { allowed: ['buyout'] } });
+    expect(await code({ ...w.base, kind: 'adjustment', direction: 'in', artistId: w.artistId, documentId: w.basis })).toMatchObject({ code: 'document_kind' });
+    expect(await code({ ...w.base, kind: 'writeoff', direction: 'in', artistId: w.artistId, documentId: w.adjust })).toMatchObject({
       code: 'writeoff_exceeds',
       status: 422,
       details: { available: '0' },
     });
-    expect(await code({ ...w.base, kind: 'adjustment', direction: 'in', amount: '-1', ownerId: w.owner.id, documentId: w.adjust })).toBeNull();
+    expect(await code({ ...w.base, kind: 'adjustment', direction: 'in', amount: '-1', artistId: w.artistId, documentId: w.adjust })).toBeNull();
     expect(await code(advance)).toBeNull();
   });
 
@@ -214,18 +214,18 @@ describe('operation kinds in the facade and the module (D-173)', () => {
     const s = f.modules.settlements;
     const buyoutDoc = (await approvedDoc(f, 'buyout', w.owner.id)).id;
     const common = { amountCents: 1000, date: '2026-04-01', comment: 'synthetic', labelId: w.label, labelSource: 'operator' as const };
-    const buyout = await s.createOperation({ ...common, kind: 'buyout', direction: 'out', ownerId: w.owner.id, documentId: buyoutDoc });
+    const buyout = await s.createOperation({ ...common, kind: 'buyout', direction: 'out', ownerId: w.owner.id, artistId: w.artistId, documentId: buyoutDoc });
     expect([buyout.kind, buyout.meaning, buyout.scope]).toEqual(['buyout', 'payout', null]);
-    await expect(s.createOperation({ ...common, kind: 'buyout', direction: 'out', ownerId: w.owner.id })).rejects.toMatchObject({ code: 'document_required' });
-    const writeoff = await s.createOperation({ ...common, kind: 'writeoff', direction: 'in', ownerId: w.owner.id, documentId: w.adjust });
+    await expect(s.createOperation({ ...common, kind: 'buyout', direction: 'out', ownerId: w.owner.id, artistId: w.artistId })).rejects.toMatchObject({ code: 'document_required' });
+    const writeoff = await s.createOperation({ ...common, kind: 'writeoff', direction: 'in', ownerId: w.owner.id, artistId: w.artistId, documentId: w.adjust });
     expect(writeoff.area).toBe('publishing');
     await expect(
-      s.createOperation({ ...common, kind: 'writeoff', direction: 'in', ownerId: w.owner.id, documentId: w.adjust, area: 'master' }),
+      s.createOperation({ ...common, kind: 'writeoff', direction: 'in', ownerId: w.owner.id, artistId: w.artistId, documentId: w.adjust, area: 'master' }),
     ).rejects.toMatchObject({ code: 'writeoff_area' });
     await expect(
-      s.createOperation({ ...common, kind: 'writeoff', direction: 'in', ownerId: w.owner.id, documentId: w.adjust, scope: { kind: 'publishing' } }),
+      s.createOperation({ ...common, kind: 'writeoff', direction: 'in', ownerId: w.owner.id, artistId: w.artistId, documentId: w.adjust, scope: { kind: 'publishing' } }),
     ).rejects.toMatchObject({ code: 'scope_forbidden' });
-    const adjustment = await s.createOperation({ ...common, amountCents: -1755, kind: 'adjustment', direction: 'in', ownerId: w.owner.id, documentId: w.adjust });
+    const adjustment = await s.createOperation({ ...common, amountCents: -1755, kind: 'adjustment', direction: 'in', ownerId: w.owner.id, artistId: w.artistId, documentId: w.adjust });
     expect(adjustment.kind).toBe('adjustment');
     await expect(s.createOperation({ ...common, kind: 'adjustment', direction: 'in', documentId: w.adjust })).rejects.toMatchObject({ code: 'owner_required' });
     // a return refers to a payout, never to a buyout (out without scope before D-173)
@@ -246,7 +246,7 @@ describe('operation kinds in the facade and the module (D-173)', () => {
     await s.setExternalRef(adv.id, 'ext-adv');
     expect((await f.deactivateOperation(adv.id, 'mistake')).active).toBe(false);
     // a payout with an active return: has_returns
-    const pay = await f.createOperation({ amount: '20', date: '2026-02-01', comment: 'migrated', labelId: w.label, kind: 'payout', direction: 'out', ownerId: w.owner.id, migration: true });
+    const pay = await f.createOperation({ amount: '20', date: '2026-02-01', comment: 'migrated', labelId: w.label, kind: 'payout', direction: 'out', ownerId: w.owner.id, artistId: w.artistId, migration: true });
     await f.returnPayout(pay.id, { fileRef: 'dummy://r.pdf', date: '2026-02-02', comment: 'bounced' });
     await expect(f.deactivateOperation(pay.id, 'mistake')).rejects.toMatchObject({ code: 'has_returns' });
     // a buyout takes a payment proof and may be deferred (it never blocks)
@@ -258,7 +258,7 @@ describe('operation kinds in the facade and the module (D-173)', () => {
     const w = await world(f);
     const s = f.modules.settlements;
     const buyoutDoc = (await approvedDoc(f, 'buyout', w.owner.id)).id;
-    const buyout = await s.createOperation({ kind: 'buyout', direction: 'out', amountCents: 100000, ownerId: w.owner.id, documentId: buyoutDoc, date: '2026-04-01', comment: 'buyout', labelId: w.label });
+    const buyout = await s.createOperation({ kind: 'buyout', direction: 'out', amountCents: 100000, ownerId: w.owner.id, artistId: w.artistId, documentId: buyoutDoc, date: '2026-04-01', comment: 'buyout', labelId: w.label });
     expect(buyout.paymentProofId).toBeNull();
     expect(await s.blockingPayouts(w.owner.id)).toEqual([]);
     // the advance gate of createOperation (context.ts blockingPayoutsOf) lets the advance through

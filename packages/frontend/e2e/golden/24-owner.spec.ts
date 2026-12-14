@@ -58,7 +58,7 @@ test('S24/2 G28: payable -20 is shown as 0 with the warning; gate nothing_to_pay
   await expect(page.getByTestId('payable-negative').getByTestId('money')).toHaveAttribute('title', '-20');
   await expect(page.getByTestId('payout-gate').getByTestId('gate-nothing_to_pay')).toBeVisible();
   await expect(page.getByTestId('payout-gate')).toContainText('нечего выплачивать');
-  const again = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8') });
+  const again = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8'), artistId: sc(24, 2).artists.A });
   expect([again.status, again.code]).toEqual([422, 'nothing_to_pay']);
   await openOwners(page, 'A-242');
   await expect(cell(page, ownerId, 'payableShown')).toHaveAttribute('title', '0');

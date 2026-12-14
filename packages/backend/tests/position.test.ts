@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { payoutSnapshotSchema } from '@erp/shared/api-responses';
 import { Case, I } from './helpers/golden-case';
-import { approvedDoc, writeB17 } from './helpers/fixtures';
-import { OWNER_POSITION } from '../src/facade/balance';
+import { approvedDoc, publishingTo, writeB17 } from './helpers/fixtures';
 
 // D-181: the position per pseudonym (the owner's rule «ники не сальдируются»): the owner is paid Σ of the positive
 // positions of its pseudonyms (and of its own position without a pseudonym); a negative one never offsets a positive
 // one. The formula (`payable`) stays the net of every position; `payableShown` is what is paid and what the gate reads.
-// A payout of the button records what it took from which position (`allocation`); a payout without one is shared to
-// the positive positions, the largest first. Hand-computed, synthetic names.
+// A payout names its pseudonym (D-362) and records what it took from its position (`allocation`); the owner-wide
+// payout and the payout without a pseudonym are gone with D-362. Hand-computed, synthetic names.
 
 /** Owner O with pseudonyms P (I(1) 50 %) and N; adjustments under 0to8 (D-205, before: the start of D-174): P +50, N −30; a unit I(1) 100 of 2026-03 → P earns 50. */
 async function world() {
@@ -63,9 +62,10 @@ describe('the position per pseudonym (D-181)', () => {
     expect(total.gate).toMatchObject({ allowed: true, amountCents: 10000 });
   });
 
-  it('the button pays the positive positions and records what it took from which one; the negative one stays', async () => {
+  it('the button pays the position of its pseudonym and records what it took; the negative one stays', async () => {
     const { c, f, owner, zero } = await world();
-    const op = await f.createPayout(owner, { labelId: zero });
+    await expect(f.createPayout(owner, { labelId: zero })).rejects.toMatchObject({ statusCode: 400, code: 'artist_required' });
+    const op = await f.createPayout(owner, { labelId: zero, artistId: c.id('P') });
     expect(op.amountCents).toBe(10000);
     expect(op.allocation).toEqual({ [c.id('P')]: 10000 });
     const snap = payoutSnapshotSchema.parse(JSON.parse(JSON.stringify(await f.operationSnapshot(op.id))));
@@ -90,7 +90,7 @@ describe('the position per pseudonym (D-181)', () => {
     expect(b2.total.payableNegative).toBe(false);
   });
 
-  it('the owner’s own position: publishing and a payout of the area «all» take and give through it; a return goes back to its pseudonym', async () => {
+  it('the owner’s own position: publishing without a pseudonym is shown but not paid (D-362); named on a pseudonym it is paid, and a return goes back to it', async () => {
     const { c, f, owner, zero } = await world();
     // the owner is a writer of a B17 line (the publishing of the owner has no pseudonym)
     await f.modules.owners.addOwnerAlias(owner, 'WRITER, P');
@@ -103,51 +103,26 @@ describe('the position per pseudonym (D-181)', () => {
     expect(b.total.payableShown.toFixed()).toBe('120'); // P 100 + the owner's own 20; N −30 stays out
     expect(b.total.payable.toFixed()).toBe('90');
     await c.verify();
-    const op = await f.createPayout(owner, { labelId: zero, area: 'all' });
+    // a payout pays a pseudonym: the owner's own 20 waits for its pseudonym
+    expect((await f.artistBalance(c.id('P'), {}, zero)).payout).toMatchObject({ allowed: true, amountCents: 10000 });
+    // the operator names the pseudonym of the publishing (the songwriter's link): the 20 move to P
+    await publishingTo(f, owner, c.id('P'));
+    const named = await f.ownerBalance(owner);
+    expect([named.total.ownerPosition.toFixed(), named.artists.find((a) => a.pseudonym === 'P')?.position.toFixed()]).toEqual(['0', '120']);
+    const op = await f.createPayout(owner, { labelId: zero, area: 'all', artistId: c.id('P') });
     expect(op.amountCents).toBe(12000);
-    expect(op.allocation).toEqual({ [c.id('P')]: 10000, [OWNER_POSITION]: 2000 });
+    expect([op.artistId, op.allocation]).toEqual([c.id('P'), { [c.id('P')]: 12000 }]);
     await f.attachPaymentProof(op.id, { fileRef: 'dummy://proof.pdf' });
     const after = await f.ownerBalance(owner);
-    expect(after.total.ownerPosition.toFixed()).toBe('0');
     expect(after.artists.find((a) => a.pseudonym === 'P')?.position.toFixed()).toBe('0');
     expect(after.total.payableShown.toFixed()).toBe('0');
-    // a return of the payout: the money comes back to the positions by the allocation of the payout
+    // a return of the payout: the money comes back to its pseudonym
     const ret = await f.returnPayout(op.id, { date: '2030-01-05', fileRef: 'dummy://return.pdf', comment: 'bank rejected' });
-    expect(ret.kind).toBe('return');
+    expect([ret.kind, ret.artistId]).toEqual(['return', c.id('P')]);
     const back = await f.ownerBalance(owner);
     expect(back.total.returns.toFixed()).toBe('120');
-    expect(back.artists.find((a) => a.pseudonym === 'P')?.position.toFixed()).toBe('100');
-    expect(back.total.ownerPosition.toFixed()).toBe('20');
+    expect(back.artists.find((a) => a.pseudonym === 'P')?.position.toFixed()).toBe('120');
     expect(back.total.payableShown.toFixed()).toBe('120');
-    await c.verify();
-  });
-
-  it('a payout without an allocation and without a pseudonym is shared to the positive positions, the largest first', async () => {
-    const { c, f, owner, zero } = await world();
-    // a payout recorded without the button's allocation (the shape of a payout before D-181), with a proof so that it counts
-    const op = await f.modules.settlements.recordPayout({ ownerId: owner, amountCents: 3000, date: '2026-04-01', comment: 'old button', labelId: zero, snapshot: {} });
-    await f.attachPaymentProof(op.id, { fileRef: 'dummy://proof.pdf' });
-    const b = await f.ownerBalance(owner);
-    expect(b.total.paid.toFixed()).toBe('30');
-    expect(b.total.ownerPosition.toFixed()).toBe('0'); // −30 shared away
-    expect(b.artists.find((a) => a.pseudonym === 'P')?.position.toFixed()).toBe('70'); // 100 − 30
-    expect(b.artists.find((a) => a.pseudonym === 'N')?.position.toFixed()).toBe('-30');
-    expect(b.total.payableShown.toFixed()).toBe('70');
-    await c.verify();
-    // a second pseudonym with a positive position: the larger takes first, the rest goes to the next
-    await c.second('Q', 'P');
-    await c.track(I(3));
-    await c.split(I(3), [['Q', '50']]);
-    await c.load('2026-04', [{ isrc: I(3), net: '40' }]); // Q earns 20
-    const op2 = await f.modules.settlements.recordPayout({ ownerId: owner, amountCents: 8500, date: '2026-05-01', comment: 'old button 2', labelId: zero, snapshot: {} });
-    await f.attachPaymentProof(op2.id, { fileRef: 'dummy://proof-2.pdf' });
-    const b2 = await f.ownerBalance(owner);
-    // P 70, Q 20 before; 85 shared: P takes 70, Q 15 → P 0, Q 5
-    expect(b2.artists.find((a) => a.pseudonym === 'P')?.position.toFixed()).toBe('0');
-    expect(b2.artists.find((a) => a.pseudonym === 'Q')?.position.toFixed()).toBe('5');
-    expect(b2.total.ownerPosition.toFixed()).toBe('0');
-    expect(b2.total.payableShown.toFixed()).toBe('5');
-    expect(b2.total.payable.toFixed()).toBe('-25'); // 70 + 20 − 85 − 30
     await c.verify();
   });
 
@@ -224,7 +199,7 @@ describe('the position per pseudonym (D-181)', () => {
     const second = await f.createHold({ ownerId: owner, artistId: c.id('M'), kind: 'decision', reason: 'wait' });
     expect((await f.ownerBalance(owner, {}, zero)).payout).toMatchObject({ allowed: false, reason: 'hold', amountCents: 14000 });
     await f.releaseHold(second.id, 'go');
-    const op = await f.createPayout(owner, { labelId: zero, area: 'all' });
+    const op = await f.createPayout(owner, { labelId: zero, area: 'all', artistId: c.id('M') });
     expect([op.amountCents, op.allocation]).toEqual([4000, { [c.id('M')]: 4000 }]);
     await f.attachPaymentProof(op.id, { fileRef: 'dummy://proof.pdf' });
     // the release opens P again

@@ -57,12 +57,12 @@ async function world(threshold = 0) {
   const basis = await approvedDoc(f, 'advance_basis', a);
   const adv = await f.createOperation({ labelId: zero, direction: 'out', amount: '30', artistId: c.id('A'), date: '2026-02-01', scope: { kind: 'any' }, documentId: basis.id, comment: 'advance' });
   await f.attachPaymentProof(adv.id, { fileRef: 'dummy://proof.pdf' });
-  const buyout = await f.createOperation({ kind: 'buyout', direction: 'out', amount: '100', ownerId: a, date: '2026-04-01', documentId: (await approvedDoc(f, 'buyout', a)).id, comment: 'buyout', labelId: zero });
+  const buyout = await f.createOperation({ kind: 'buyout', direction: 'out', amount: '100', artistId: c.id('A'), date: '2026-04-01', documentId: (await approvedDoc(f, 'buyout', a)).id, comment: 'buyout', labelId: zero });
   await f.attachPaymentProof(buyout.id, { fileRef: 'dummy://buyout-proof.pdf' });
   const adj = await approvedDoc(f, 'adjustment_basis', a);
-  await f.createOperation({ kind: 'writeoff', direction: 'in', amount: '5', ownerId: a, date: '2026-04-02', documentId: adj.id, comment: 'write-off', labelId: zero });
-  await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-12.34', ownerId: a, date: '2026-04-03', documentId: adj.id, comment: 'adjustment', labelId: zero });
-  await f.createOperation({ direction: 'out', amount: '7', ownerId: ownerB.id, date: '2026-04-04', comment: 'paid outside', migration: true, labelId: zero });
+  await f.createOperation({ kind: 'writeoff', direction: 'in', amount: '5', artistId: c.id('A'), date: '2026-04-02', documentId: adj.id, comment: 'write-off', labelId: zero });
+  await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-12.34', artistId: c.id('A'), date: '2026-04-03', documentId: adj.id, comment: 'adjustment', labelId: zero });
+  await f.createOperation({ direction: 'out', amount: '7', artistId: b.id, date: '2026-04-04', comment: 'paid outside', migration: true, labelId: zero });
   await f.createAds([{ isrc: I(1), month: '2026-03', amount: '4', labelId: zero }]);
   return { c, f, zero, echo, a, b: ownerB.id, buyout: buyout.id, adj: adj.id };
 }
@@ -138,7 +138,7 @@ describe('the payroll of a label (D-173)', () => {
     const before = JSON.stringify({ ...json(await f.payroll(zero, { area: 'all' })), calculatedAt: null, asOf: null });
     await c.load('2026-05', [{ isrc: I(1), net: '100' }]);
     await f.ingestB17(await writeB17('Q22026', [{ writer: 'OWNER, A', title: 'Song', payable: '20' }]), zero);
-    await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-1', ownerId: a, date: '2026-05-10', documentId: adj, comment: 'late', labelId: zero });
+    await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-1', artistId: c.id('A'), date: '2026-05-10', documentId: adj, comment: 'late', labelId: zero });
     const now = await f.payroll(zero, { area: 'all' });
     expect(now.rows.find((r) => r.ownerId === a && r.rowKind === 'total')?.adjustments.toFixed()).toBe('13.34');
     const cut = await f.payroll(zero, { area: 'all', asOf: '2026-04' });
@@ -169,7 +169,7 @@ describe('the payroll of a label (D-173)', () => {
     const { c, f, zero, echo, a } = await world();
     // a payout of A under Echo8 without proof blocks A everywhere; under 0to8 it shows no amount
     await c.load('2026-04', [{ isrc: I(1), net: '100' }], ACC2);
-    const pay = await f.createPayout(a, { labelId: echo, area: 'all' });
+    const pay = await f.createPayout(a, { labelId: echo, area: 'all', artistId: c.id('A') });
     const totalA = (await f.payroll(zero, { area: 'all' })).rows.find((r) => r.ownerId === a && r.rowKind === 'total');
     expect(totalA?.gate).toEqual({ allowed: false, reason: 'payout_blocked', amountCents: null, blockedByOtherLabel: true });
     const underEcho = (await f.payroll(echo, { area: 'all' })).rows.find((r) => r.ownerId === a && r.rowKind === 'total');

@@ -142,9 +142,10 @@ export function AdmissionTab(props: { detail: OwnerDetail; balance: Balance | un
                     {t.answers.none}
                   </span>
                 ) : (
-                  <SimpleTable head={[t.answers.cols.due, t.answers.cols.decision, t.answers.cols.why, t.answers.cols.about, t.answers.cols.by, t.answers.cols.label, '']}>
+                  <SimpleTable head={[t.answers.cols.pseudonym, t.answers.cols.due, t.answers.cols.decision, t.answers.cols.why, t.answers.cols.about, t.answers.cols.by, t.answers.cols.label, '']}>
                     {data.answers.map((a) => (
                       <tr key={a.id} data-testid={`answer-${a.id}`} data-active={String(a.active)} data-due={a.dueCents}>
+                        <Td col="pseudonym">{a.artistId ? <EntityLink kind="artist" id={a.artistId} label={a.pseudonym ?? a.artistId} /> : '—'}</Td>
                         <Td col="due">
                           <Money value={centsToText(a.dueCents)} />
                         </Td>
@@ -185,7 +186,7 @@ export function AdmissionTab(props: { detail: OwnerDetail; balance: Balance | un
         </span>
       </Section>
       {active?.kind === 'payee' ? <PayeeDialog ownerId={ownerId} onClose={() => setActive(null)} /> : null}
-      {active?.kind === 'answer' ? <AnswerDialog ownerId={ownerId} labelId={props.labelId} due={gate ? centsToText(gate.amountCents) : ''} onClose={() => setActive(null)} /> : null}
+      {active?.kind === 'answer' ? <AnswerDialog ownerId={ownerId} artists={props.detail.artists} labelId={props.labelId} due={gate && props.detail.artists.length === 1 ? centsToText(gate.amountCents) : ''} onClose={() => setActive(null)} /> : null}
       {active?.kind === 'threshold' ? <ThresholdDialog detail={props.detail} onClose={() => setActive(null)} /> : null}
       {active?.kind === 'reason' ? <ReasonDialog what={active.what} id={active.id} onClose={() => setActive(null)} /> : null}
     </div>
@@ -274,14 +275,16 @@ export function HoldDialog(props: { ownerId: string; artistId?: string; labelId:
   );
 }
 
-function AnswerDialog(props: { ownerId: string; labelId: string; due: string; onClose: () => void }) {
+/** D-362: an answer «pay» names its pseudonym (one of the owner's); it opens the first payout of that pseudonym only. */
+function AnswerDialog(props: { ownerId: string; artists: { id: string; pseudonym: string }[]; labelId: string; due: string; onClose: () => void }) {
+  const [artistId, setArtistId] = useState(props.artists.length === 1 ? (props.artists[0]?.id ?? '') : '');
   const [due, setDue] = useState(props.due);
   const [decision, setDecision] = useState<PayoutAnswer['decision']>('pay');
   const [why, setWhy] = useState('');
   const [about, setAbout] = useState('');
   const [by, setBy] = useState('');
   const run = useAction(
-    () => api.settlements.createAnswer({ ownerId: props.ownerId, labelId: props.labelId || null, due: due.trim(), decision, why: why.trim(), about: about.trim(), answeredBy: by.trim() }),
+    () => api.settlements.createAnswer({ ownerId: props.ownerId, artistId, labelId: props.labelId || null, due: due.trim(), decision, why: why.trim(), about: about.trim(), answeredBy: by.trim() }),
     { invalidate: 'all', success: () => t.toasts.answer },
   );
   return (
@@ -291,11 +294,12 @@ function AnswerDialog(props: { ownerId: string; labelId: string; due: string; on
       title={d.answerTitle}
       subtitle={d.answerSubtitle}
       footer={
-        <ActionButton name="answer-submit" op="POST /settlements/answers" isPending={run.isPending} isDisabled={due.trim() === '' || why.trim() === '' || by.trim() === ''} onPress={() => run.mutate(undefined, { onSuccess: props.onClose })}>
+        <ActionButton name="answer-submit" op="POST /settlements/answers" isPending={run.isPending} isDisabled={artistId === '' || due.trim() === '' || why.trim() === '' || by.trim() === ''} onPress={() => run.mutate(undefined, { onSuccess: props.onClose })}>
           {d.submit}
         </ActionButton>
       }
     >
+      <SelectField name="answer-artist" label={d.answerArtist} value={artistId} onChange={setArtistId} options={props.artists.map((a) => ({ id: a.id, label: a.pseudonym }))} />
       <TextField name="answer-due" label={d.due} value={due} onChange={setDue} isRequired />
       <SelectField name="answer-decision" label={d.decision} value={decision} onChange={(v) => setDecision(v as PayoutAnswer['decision'])} options={ANSWER_DECISIONS.map((k) => ({ id: k, label: t.decisions[k] }))} />
       <TextField name="answer-why" label={d.why} value={why} onChange={setWhy} isRequired />

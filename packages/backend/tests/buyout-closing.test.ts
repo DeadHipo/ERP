@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Case, I } from './helpers/golden-case';
-import { approvedDoc } from './helpers/fixtures';
+import { approvedDoc, payOwner } from './helpers/fixtures';
 import { BUYOUT_FROM_START } from '../src/modules/buyouts';
 import { BUYOUT_CLOSING } from '@erp/shared/operation-kinds';
 
@@ -30,7 +30,7 @@ async function world(paidAfter: string[]) {
       { isrc: I(2), net: SONG2[k] as string },
     ]);
     if (paidAfter.includes(m)) {
-      const op = await c.f.createPayout(owner, { labelId: zero });
+      const op = await payOwner(c.f, owner, { labelId: zero });
       await c.f.attachPaymentProof(op.id, { fileRef: 'dummy://proof.pdf' });
     }
   }

@@ -356,7 +356,7 @@ export function createFacadeContext(
       blocking: ownerGate.blockingPayouts,
       payableCents: floorToCents(money.total.position),
       thresholdCents: config.payoutThresholdCents,
-      ...(admission ? { admission: heldHere ? { ...admission, held: true } : admission } : {}),
+      ...(admission ? { admission: answersOfArtist(heldHere ? { ...admission, held: true } : admission, entry.id) } : {}),
     });
     // the holds the pseudonym sees: its own and those on every pseudonym of its owner, of the book of the view
     const holds = holdsOfOwner.filter(
@@ -368,6 +368,12 @@ export function createFacadeContext(
   /** What a viewer reaches (D-171): the ISRC rule and the visibility of its labels, read lazily once per call. */
   function scopeOf(viewer: Viewer) {
     return viewerScope({ ...modules, settlements }, viewer);
+  }
+
+  /** D-362: an answer «pay» names a pseudonym; the gate of one pseudonym reads only the answers given to it. */
+  function answersOfArtist(adm: Admission, artistId: string): Admission {
+    if (!adm.answeredByArtist) return adm;
+    return { ...adm, answeredCents: adm.answeredByArtist.filter((a) => a.artistId === artistId).map((a) => a.dueCents) };
   }
 
   /** D-291: the position of a pseudonym a payout takes: the whole, or min(the area, the whole) for one area; none = 0. */
@@ -398,6 +404,7 @@ export function createFacadeContext(
     if (pseudonym !== undefined) {
       payable = artistPositionIn(b.artists.find((a) => a.artistId === pseudonym), area);
       if (adm && held.has(pseudonym)) adm = { ...adm, held: true };
+      if (adm) adm = answersOfArtist(adm, pseudonym);
     } else {
       // D-181: what is paid is Σ of the positive positions (`payableShown`), never the net of the formula; D-292:
       // without the positive positions of the pseudonyms on hold

@@ -20,6 +20,8 @@ export interface Admission {
   hadPayout: boolean;
   /** The amounts (cents) of the active answers «pay» of the owner in the book. */
   answeredCents: number[];
+  /** D-362: the same answers with the pseudonym each names (its surviving id): the gate of one pseudonym reads only its own. */
+  answeredByArtist?: { artistId: string; dueCents: number }[];
 }
 
 /**

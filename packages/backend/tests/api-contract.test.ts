@@ -373,8 +373,10 @@ const OPERATOR = 'contract-test';
     expect((await call('patch', '/contracts/:id', { params: { id: contract.id }, body: { payoutThresholdCents: 100 } })).payoutThresholdCents).toBe(100);
     // the rows of `other` (deactivated at once): the organization uses the admission from here on; the owner keeps an active payee
     const payee = await call('post', '/settlements/payees', { body: { ownerId: other.id, channel: 'tipalti', payeeRef: '1', basis: 'contract', validFrom: '2026-01-01' } });
-    const hold = await call('post', '/settlements/holds', { body: { ownerId: owner.id, kind: 'question', reason: 'contract', since: '2026-01-01' } });
-    const answer = await call('post', '/settlements/answers', { body: { ownerId: other.id, due: '1.00', decision: 'pay', why: 'contract', answeredBy: 'contract' } });
+    const hold = await call('post', '/settlements/holds', { body: { ownerId: owner.id, artistId: a1.id, kind: 'question', reason: 'contract', since: '2026-01-01' } });
+    // D-362: an answer «pay» names its pseudonym
+    const otherArtist = await call('post', '/artists', { body: { pseudonym: 'Synth Other', ownerId: other.id } });
+    const answer = await call('post', '/settlements/answers', { body: { ownerId: other.id, artistId: otherArtist.id, due: '1.00', decision: 'pay', why: 'contract', answeredBy: 'contract' } });
     const admission = await call('get', '/settlements/admission', { query: { ownerId: other.id, active: 'false' } });
     expect([admission.active, admission.payees.length, admission.holds.length, admission.answers.length]).toEqual([true, 1, 0, 1]);
     expect((await call('post', '/settlements/holds/:id/release', { params: { id: hold.id }, body: { reason: 'contract' } })).status).toBe('released');
@@ -809,8 +811,11 @@ const OPERATOR = 'contract-test';
     // settlements: the first payout of the owner needs an answer «pay» for its amount (D-176)
     const beforePayout = await call('get', '/owners/:id/balance', { params: { id: owner.id }, query: { label: zero.id, area: 'all' } });
     expect(beforePayout.payout.reason).toBe('needs_answer');
-    await call('post', '/settlements/answers', { body: { ownerId: owner.id, labelId: zero.id, due: centsText(beforePayout.payout.amountCents), decision: 'pay', why: 'contract', answeredBy: 'contract' } });
-    const payout = await call('post', '/owners/:id/payouts', { params: { id: owner.id }, body: { labelId: zero.id, area: 'all' }, labelId: zero.id });
+    // D-362: the payout and its answer name the pseudonym; the amount is the position of that pseudonym
+    const artistBefore = await call('get', '/artists/:id/balance', { params: { id: a1.id }, query: { label: zero.id } });
+    expect(artistBefore.payout.reason).toBe('needs_answer');
+    await call('post', '/settlements/answers', { body: { ownerId: owner.id, artistId: a1.id, labelId: zero.id, due: centsText(artistBefore.payout.amountCents), decision: 'pay', why: 'contract', answeredBy: 'contract' } });
+    const payout = await call('post', '/owners/:id/payouts', { params: { id: owner.id }, body: { labelId: zero.id, area: 'all', artistId: a1.id }, labelId: zero.id });
     expect(payout.labelId).toBe(zero.id);
     await call('get', '/settlements/operations/:id/snapshot', { params: { id: payout.id } });
     await call('post', '/settlements/operations/:id/deferred', {
@@ -852,7 +857,7 @@ const OPERATOR = 'contract-test';
       body: { kind: 'adjustment_basis', title: 'Adjustment', ownerId: owner.id, fileRef: 'dummy://adj.pdf', requiresApproval: false },
     });
     const buyoutOp = await call('post', '/settlements/operations', {
-      body: { kind: 'buyout', direction: 'out', amount: '10.00', ownerId: owner.id, date: '2026-08-01', documentId: buyoutDoc.id, comment: 'buyout', labelId: zero.id },
+      body: { kind: 'buyout', direction: 'out', amount: '10.00', artistId: a1.id, date: '2026-08-01', documentId: buyoutDoc.id, comment: 'buyout', labelId: zero.id },
       labelId: zero.id,
     });
     expect([buyoutOp.kind, buyoutOp.area]).toEqual(['buyout', 'master']);
@@ -867,13 +872,13 @@ const OPERATOR = 'contract-test';
     const reopened = await call('post', '/buyouts/:id/closing', { params: { id: deal.id }, body: { artistId: a1.id, bookLabelId: zero.id, amount: '0' } });
     expect(reopened.sellers[0].books.every((b: { closing: unknown }) => b.closing === null)).toBe(true);
     const adjustmentOp = await call('post', '/settlements/operations', {
-      body: { kind: 'adjustment', direction: 'in', amount: '-1.50', ownerId: owner.id, date: '2026-08-01', documentId: adjustBasis.id, comment: 'adjustment', labelId: zero.id },
+      body: { kind: 'adjustment', direction: 'in', amount: '-1.50', artistId: a1.id, date: '2026-08-01', documentId: adjustBasis.id, comment: 'adjustment', labelId: zero.id },
       labelId: zero.id,
     });
     expect([adjustmentOp.kind, adjustmentOp.amountCents]).toEqual(['adjustment', -150]);
     const writeoffRefused = await R.post('/api/v1/settlements/operations')
       .set('X-Operator', OPERATOR)
-      .send({ kind: 'writeoff', direction: 'in', amount: '1000000.00', ownerId: owner.id, date: '2026-08-01', documentId: adjustBasis.id, comment: 'write-off', labelId: zero.id });
+      .send({ kind: 'writeoff', direction: 'in', amount: '1000000.00', artistId: a1.id, date: '2026-08-01', documentId: adjustBasis.id, comment: 'write-off', labelId: zero.id });
     expect([writeoffRefused.status, writeoffRefused.body.error?.code]).toEqual([422, 'writeoff_exceeds']);
     const advanceBasis = await call('post', '/documents', {
       body: { kind: 'advance_basis', title: 'Advance', ownerId: owner.id, fileRef: 'dummy://adv.pdf', requiresApproval: false },
@@ -895,7 +900,7 @@ const OPERATOR = 'contract-test';
     expect([tooMuch.status, tooMuch.body.error?.code, tooMuch.body.error?.details]).toEqual([422, 'forgiveness_exceeds', { unrecouped: '4' }]);
     // the operation import (D-173 §1.5): a refusal, the preview (no audit row), the apply (migrated payouts)
     const opsFile = tmpPath('contract-operations.csv');
-    writeFileSync(opsFile, `owner,date,amount,kind,external_id,channel\n${owner.id as string},2026-08-02,2.50,payout,contract-cash-1,Synthetic cash\n`);
+    writeFileSync(opsFile, `pseudonym,date,amount,kind,external_id,channel\n${a1.id as string},2026-08-02,2.50,payout,contract-cash-1,Synthetic cash\n`);
     const opsUpload = { path: opsFile, fileName: 'contract-operations.csv' };
     expect((await refused('/api/v1/settlements/operations/import', {}, opsUpload)).error.code).toBe('label_required');
     const opsPreview = await call('post', '/settlements/operations/import', { query: { label: zero.id }, file: opsUpload });
@@ -920,7 +925,7 @@ const OPERATOR = 'contract-test';
     expect((await call('post', '/settlements/operations/:id/cut', { params: { id: adjustmentOp.id }, body: { cutId: null } })).cutId).toBeNull();
     const transfer = await call('post', '/settlements/cuts/:id/transfer', {
       params: { id: cutB.id },
-      body: { ownerId: owner.id, documentId: adjustBasis.id },
+      body: { ownerId: owner.id, artistId: a1.id, documentId: adjustBasis.id },
     });
     expect([transfer.atCut.cutId, transfer.after.amountCents + transfer.atCut.amountCents, transfer.atCut.amountCents === 0]).toEqual([cutB.id, 0, false]);
     // stage 3 (D-200): the owner's cuts and the signal

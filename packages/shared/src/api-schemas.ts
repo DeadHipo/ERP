@@ -206,8 +206,8 @@ export const createOperationBody = z.object({
     ),
   direction: z.enum(['in', 'out']),
   amount: usd,
-  artistId: z.string().nullish(),
-  ownerId: z.string().nullish(),
+  artistId: z.string().nullish().describe('The pseudonym the operation belongs to (D-362): required for every kind, 400 artist_required without it; its owner becomes the owner of the operation (422 artist_without_owner)'),
+  ownerId: z.string().nullish().describe('Optional cross-check: must be the owner of the pseudonym'),
   date,
   period: z.string().nullish(),
   scope: scopeSchema.nullish(),
@@ -229,12 +229,12 @@ export const createPayoutBody = z.object({
   area: z
     .enum(['master', 'publishing', 'all'])
     .optional()
-    .describe('The area paid (D-173): master by default; pays min(payable of the area, payable of the book) floored to cents; all = the whole book'),
+    .describe('The area paid (D-173): all by default (the whole position of the pseudonym, D-291); master / publishing pay min(position in the area, the whole position) floored to cents'),
   artistId: z
     .string()
     .min(1)
     .optional()
-    .describe('D-291: pay one pseudonym of the owner: its position in the book (both areas unless area is named), recorded on the pseudonym; the checks of the owner apply'),
+    .describe('D-291, D-362: the pseudonym of the owner that is paid (required, 400 artist_required without it): its position in the book (both areas unless area is named), recorded on the pseudonym; the checks of the owner apply'),
 });
 /** `PATCH /settlements/operations/:id` (D-168): the label of an existing operation; the reason is required (D-173). */
 export const setOperationLabelBody = z.object({
@@ -1041,7 +1041,7 @@ export const setPayeeBody = z.object({
 });
 export const createHoldBody = z.object({
   ownerId: z.string(),
-  artistId: z.string().min(1).nullish().describe('D-292: the pseudonym of the owner the hold is on: it closes the payout of this pseudonym and leaves it out of the owner\'s payout; empty = every pseudonym of the owner'),
+  artistId: z.string().min(1).nullish().describe('D-292, D-362: the pseudonym of the owner the hold is on (required, 400 artist_required without it): it closes the payout of this pseudonym'),
   labelId: z.string().nullish().describe('The book the hold acts in; empty = every book'),
   kind: z.enum(['decision', 'artist_request', 'question', 'dispute']),
   blocks: z.boolean().optional().describe('Default: true, a dispute false'),
@@ -1055,6 +1055,7 @@ export const createHoldBody = z.object({
 });
 export const createAnswerBody = z.object({
   ownerId: z.string(),
+  artistId: z.string().min(1).nullish().describe('D-362: the pseudonym of the owner whose payout the answer lets through (required, 400 artist_required without it)'),
   labelId: z.string().nullish(),
   due: usd.describe('The payable amount the answer holds for'),
   decision: z.enum(['pay', 'pay_task']),

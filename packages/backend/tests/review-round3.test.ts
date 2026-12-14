@@ -9,6 +9,7 @@ import {
   newFacade,
   tmpPath,
   writeBelieve,
+  payOwner,
 } from './helpers/fixtures';
 import { testFileTotals } from './helpers/test-sources';
 
@@ -266,7 +267,7 @@ describe('final module reviews: advances are payouts, smaller checks', () => {
       documentId: (await approvedDoc(f, 'appendix')).id,
     });
     await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I1, upc: UPC, net: '200' }]), f.testLabels['0to8']);
-    await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] }); // no proof yet
+    await payOwner(f, a.owner.id, { labelId: f.testLabels['0to8'] }); // no proof yet
     await expect(
       async () =>
         await f.createOperation({ labelId: f.testLabels['0to8'],
@@ -307,7 +308,7 @@ describe('final module reviews: advances are payouts, smaller checks', () => {
       documentId: (await approvedDoc(f, 'appendix')).id,
     });
     await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I1, upc: UPC, net: '200' }]), f.testLabels['0to8']);
-    const p = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] });
+    const p = await payOwner(f, a.owner.id, { labelId: f.testLabels['0to8'] });
     await f.attachPaymentProof(p.id, { fileRef: 'dummy://proof' });
     await expect(
       async () => await f.returnPayout(p.id, { fileRef: 'dummy://r', date: '2000-01-01', comment: 'x' }),

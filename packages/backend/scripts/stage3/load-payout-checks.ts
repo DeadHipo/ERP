@@ -45,8 +45,8 @@ try {
   if (!zero) throw new Error('no own label named 0to8');
   const index = await owners.artistIndex();
   const resolveOwner = await owners.ownerResolver();
-  const byNorm = new Map<string, { ownerId: string | null }[]>();
-  for (const [id, a] of index) if (id === a.id) byNorm.set(normalizeName(a.pseudonym), [...(byNorm.get(normalizeName(a.pseudonym)) ?? []), { ownerId: a.ownerId }]);
+  const byNorm = new Map<string, { id: string; ownerId: string | null }[]>();
+  for (const [id, a] of index) if (id === a.id) byNorm.set(normalizeName(a.pseudonym), [...(byNorm.get(normalizeName(a.pseudonym)) ?? []), { id: a.id, ownerId: a.ownerId }]);
   const ownerOf = (nick: string): string | null => {
     const found = byNorm.get(normalizeName(nick)) ?? [];
     if (found.length !== 1 || !found[0]?.ownerId) {
@@ -55,6 +55,8 @@ try {
     }
     return resolveOwner(found[0].ownerId);
   };
+  /** D-362: a hold and an answer name their pseudonym (the one `ownerOf` found). */
+  const artistOf = (nick: string): string => (byNorm.get(normalizeName(nick)) ?? [])[0]?.id as string;
   const existing = await f.listAdmission({ active: false });
   const sources = new Set([...existing.payees, ...existing.holds].map((r) => r.source).filter((x): x is string => !!x));
   const withPayee = new Set(existing.payees.filter((p) => p.active).map((p) => p.ownerId));
@@ -76,7 +78,7 @@ try {
     } else counts.noChannel++;
     if (it.question) {
       const source = `payout_checks.json:q:${it.party_id}`;
-      todo.push({ source, what: `question ${it.name}`, run: () => f.createHold({ ownerId, labelId: zero.id, kind: 'question', blocks: true, reason: `Маршрут выплаты ${checkedDay}: ${it.question}`.slice(0, 4000), since: checkedDay, source }) });
+      todo.push({ source, what: `question ${it.name}`, run: () => f.createHold({ ownerId, artistId: artistOf(it.name), labelId: zero.id, kind: 'question', blocks: true, reason: `Маршрут выплаты ${checkedDay}: ${it.question}`.slice(0, 4000), since: checkedDay, source }) });
       counts.questions++;
     }
   }

@@ -99,6 +99,8 @@ export function payoutsApi(ctx: FacadeContext) {
         if (kind === 'forgiveness')
           throw new ValidationError('Use the forgive action of the advance', undefined, 'use_forgive_action');
         if (input.operationRef) throw new ValidationError('Use the return action for returns');
+        // D-362: every operation names its pseudonym; the owner (the legal side) is the pseudonym's
+        if (!input.artistId) throw new ValidationError(`A ${kind} names its pseudonym (artistId)`, undefined, 'artist_required');
         let ownerId = input.ownerId ? await owners.resolveOwnerId(input.ownerId) : null;
         if (input.artistId) {
           const a = await owners.getArtist(input.artistId);
@@ -111,8 +113,6 @@ export function payoutsApi(ctx: FacadeContext) {
         if (ownerId) await owners.getOwner(ownerId);
         if ((kind === 'payout' || OWNER_DOCUMENT_KINDS.includes(kind)) && !ownerId)
           throw new ValidationError(`A ${kind} goes to an owner`, undefined, 'owner_required');
-        if ((kind === 'advance' || kind === 'deduction' || kind === 'credit') && !input.artistId)
-          throw new ValidationError(`A ${kind} is tied to an artist`, undefined, 'artist_required');
         if (kind === 'advance' && !input.scope)
           throw new ValidationError('An advance needs a recoup scope', undefined, 'scope_required');
         if (explicit && input.scope && !(KIND_WITH_SCOPE as readonly string[]).includes(kind))
@@ -203,23 +203,23 @@ export function payoutsApi(ctx: FacadeContext) {
      */
     async createPayout(ownerId: string, input: { labelId?: string; comment?: string; area?: PayoutArea; artistId?: string } = {}) {
       if (!input.labelId) throw new ValidationError('A payout is made under a label (labelId)', undefined, 'label_required');
+      // D-362: a payout is always the payout of one pseudonym; the owner's button over all its pseudonyms is gone
+      if (!input.artistId) throw new ValidationError('A payout names its pseudonym (artistId)', undefined, 'artist_required');
+      const payoutArtist = input.artistId;
       const labelId = input.labelId;
       // D-173 К10: the button pays one area, master by default: min(payable of the area, payable of the book)
       // D-291: a payout of one pseudonym pays its whole position (both areas) unless an area is named
-      const area: PayoutArea = input.area ?? (input.artistId ? 'all' : 'master');
+      const area: PayoutArea = input.area ?? 'all';
       const { op, id, cents } = await db.transaction(async () => {
         const label = await assertOwnLabel(labelId);
         const id = await owners.resolveOwnerId(ownerId);
         // D-291: the pseudonym must be a pseudonym of this owner (its surviving record)
-        let artistId: string | undefined;
-        if (input.artistId) {
-          const a = (await owners.artistIndex()).get(input.artistId);
-          if (!a) throw new NotFoundError('Artist', input.artistId);
-          if (!a.ownerId || (await owners.resolveOwnerId(a.ownerId)) !== id)
-            throw new ValidationError('The pseudonym does not belong to this owner', undefined, 'artist_not_of_owner');
-          artistId = a.id;
-        }
-        const { balance, files: believeFiles } = await balanceWithFiles(id, {}, { labelId }, { area, ...(artistId ? { artistId } : {}) });
+        const a = (await owners.artistIndex()).get(payoutArtist);
+        if (!a) throw new NotFoundError('Artist', payoutArtist);
+        if (!a.ownerId || (await owners.resolveOwnerId(a.ownerId)) !== id)
+          throw new ValidationError('The pseudonym does not belong to this owner', undefined, 'artist_not_of_owner');
+        const artistId = a.id;
+        const { balance, files: believeFiles } = await balanceWithFiles(id, {}, { labelId }, { area, artistId });
         // One decision for the button and the screen (N19): the order owner_not_confirmed, no_contract_for_label,
         // payout_blocked, nothing_to_pay, below_threshold is the order of payoutGate().
         const gate = balance.payout;
@@ -266,13 +266,11 @@ export function payoutsApi(ctx: FacadeContext) {
         const positionIn = (a: (typeof balance.artists)[number]) =>
           area === 'all' ? a.position : Object.values(a.byLabel).reduce((s, x) => s.add(x.positionByArea[area]), ZERO);
         const ownerPosition = area === 'all' ? balance.total.ownerPosition : balance.total.byArea[area].ownerPosition;
-        // D-291: a payout of one pseudonym takes from that pseudonym alone; D-292: the owner's button leaves the
-        // pseudonyms on hold out (the gate did not count them)
-        const heldArtists = new Set(balance.admission.heldArtistIds);
+        // D-291, D-362: a payout is of one pseudonym and takes from that pseudonym alone
         const parts = [
           ...balance.artists.map((a) => ({ key: a.artistId, label: a.pseudonym, net: positionIn(a) })),
           { key: OWNER_POSITION, label: 'Owner (no pseudonym)', net: ownerPosition },
-        ].filter((p) => p.net.gt(0) && (artistId === undefined ? !heldArtists.has(p.key) : p.key === artistId));
+        ].filter((p) => p.net.gt(0) && p.key === artistId);
         const totalNet = parts.reduce((s, p) => s.add(p.net), ZERO);
         const allocation: Record<string, number> = {};
         if (parts.length > 0) {
@@ -292,7 +290,7 @@ export function payoutsApi(ctx: FacadeContext) {
           labelName: label.name,
           amountCents: cents,
           area,
-          ...(artistId ? { artistId } : {}),
+          artistId,
           payableExact: balance.total.payable.toFixed(),
           total: balance.total,
           // the positions the payout takes from (D-181): `net` = the position, `shareOfPayout` = the cents allocated
@@ -328,7 +326,7 @@ export function payoutsApi(ctx: FacadeContext) {
           // the book area of the payout (D-173): `all` is recorded as master, as the history (О5)
           area: area === 'publishing' ? 'publishing' : 'master',
           allocation,
-          ...(artistId ? { artistId } : {}),
+          artistId,
           snapshot,
         });
         return { op, id, cents };

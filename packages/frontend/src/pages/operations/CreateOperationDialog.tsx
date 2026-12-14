@@ -33,24 +33,26 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
 /** The kinds the dialog records (D-173): a payout is the button, a return and a forgiveness are actions of a row. */
 export const DIALOG_KINDS = ['advance', 'deduction', 'credit', 'buyout', 'writeoff', 'adjustment'] as const satisfies readonly OperationKind[];
 type Kind = (typeof DIALOG_KINDS)[number];
-/** The kinds of a pseudonym (the position or the credit is the pseudonym's); the others are the owner's (D-173 §1.1). */
-const ARTIST_KINDS: readonly Kind[] = ['advance', 'deduction', 'credit'];
+/** D-362: every kind names its pseudonym (before: only the advance, the deduction and the credit, D-173 §1.1). */
+const ARTIST_KINDS: readonly Kind[] = DIALOG_KINDS;
+const OWNER_NAMED_KINDS: readonly Kind[] = ['buyout', 'writeoff', 'adjustment'];
 const hasScope = (kind: Kind) => (KIND_WITH_SCOPE as readonly string[]).includes(kind);
 
 /**
  * «Операция» (17 §6, D-173): the kind first (`field-op-kind`), then the fields of that kind from the shared rule lists
- * (`@erp/shared/operation-kinds`): the pseudonym of an advance, deduction or credit, the owner of the others; the recoup
+ * (`@erp/shared/operation-kinds`): the pseudonym (every kind names one, D-362; the owner is derived from it); the recoup
  * scope of an advance (required) or a deduction (`none` = no scope); the sign of an adjustment (`field-op-sign`; the sign
  * of the other kinds is fixed, the amount is typed without it); the area of the book (a write-off is publishing); the
  * basis document of the kinds of `KIND_DOCUMENT_KINDS` (pick or create + approve); an optional payment proof of an advance
  * or a buyout; comment → ConfirmDialog → `POST /settlements/operations` with the explicit `kind`. The backend decides.
+ * Opened from the owner's tab (any pseudonym of the owner) or from the page of a pseudonym (`artistId`: that one, D-364).
  */
-export function CreateOperationDialog(props: { detail: OwnerDetail; existing: Operation[]; onClose: () => void }) {
+export function CreateOperationDialog(props: { detail: OwnerDetail; existing: Operation[]; artistId?: string; onClose: () => void }) {
   const owner = props.detail.owner;
   const [kind, setKind] = useState<Kind>('advance');
   const [amount, setAmount] = useState('');
   const [sign, setSign] = useState<'plus' | 'minus'>('plus');
-  const [artistId, setArtistId] = useState<string | null>(props.detail.artists[0]?.id ?? null);
+  const [artistId, setArtistId] = useState<string | null>(props.artistId ?? props.detail.artists[0]?.id ?? null);
   const [date, setDate] = useState('');
   const [scope, setScope] = useState<ScopeKind | 'none'>('any');
   const [area, setArea] = useState<'master' | 'publishing'>('master');
@@ -87,7 +89,10 @@ export function CreateOperationDialog(props: { detail: OwnerDetail; existing: Op
         kind,
         direction,
         amount: signed,
-        ...(ofArtist ? { artistId } : { ownerId: owner.id }),
+        // D-362: every kind names its pseudonym; the kinds that named the owner (D-173) still send it, so the write stays
+        // in the owner's history
+        artistId,
+        ...(OWNER_NAMED_KINDS.includes(kind) ? { ownerId: owner.id } : {}),
         date,
         scope: scopeBody,
         documentId: doc?.id ?? null,
@@ -185,7 +190,7 @@ export function CreateOperationDialog(props: { detail: OwnerDetail; existing: Op
             label={t.artist}
             value={artistId}
             onChange={setArtistId}
-            options={props.detail.artists.map((x) => ({ id: x.id, label: x.pseudonym }))}
+            options={props.detail.artists.filter((x) => !props.artistId || x.id === props.artistId).map((x) => ({ id: x.id, label: x.pseudonym }))}
           />
         ) : null}
         <DateField name="op-date" label={t.date} value={date} onChange={setDate} isRequired />

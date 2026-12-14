@@ -72,8 +72,11 @@ test('S22/1 before: earned 15, recouped 10, remaining 0, payable 5; Pay → the 
   await expect(page.getByTestId(`blocking-${payoutId}`)).toBeVisible();
   await expect(page.getByTestId(`pending-${payoutId}`)).toBeVisible();
   await expect(page.getByTestId('payout-gate')).toContainText('есть выплата без подтверждения');
-  const again = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8') });
+  const again = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8'), artistId: k.artists.P });
   expect([again.status, again.code]).toEqual([422, 'payout_blocked']);
+  // D-362: a payout names its pseudonym
+  const nameless = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8') });
+  expect([nameless.status, nameless.code]).toEqual([400, 'artist_required']);
   // P4: the owner is a candidate blocked by one payout
   const grid = JSON.stringify({ f: { name: { filterType: 'text', type: 'contains', filter: 'P-221' } } });
   await openAs(page, `/owners?view=payouts&grid=${encodeURIComponent(grid)}`);
@@ -137,7 +140,7 @@ test('S22/1 deferred on P20: still counted and listed as blocking (the gate says
   await openOwner(page, ownerId);
   await expect(gate(page, 'nothing_to_pay')).toBeVisible();
   await expect(page.getByTestId('blocking-payouts')).toHaveCount(0);
-  const pay = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8') });
+  const pay = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8'), artistId: sc(22, 1).artists.P });
   expect([pay.status, pay.code]).toEqual([422, 'nothing_to_pay']);
 });
 
@@ -176,7 +179,7 @@ test('S43 a 0to8 contract does not open Echo8 («нет договора с эт
   await openUnder('Echo8');
   await expect(gate(page, 'no_contract_for_label')).toBeVisible();
   await expect(page.getByTestId('payout-gate')).toContainText('нет договора с этим лейблом');
-  const refused = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('Echo8') });
+  const refused = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('Echo8'), artistId: (artist.body as { id: string }).id });
   expect([refused.status, refused.code]).toEqual([422, 'no_contract_for_label']);
   // under 0to8 the contract opens the owner: only nothing to pay is left
   await openUnder('0to8');
@@ -193,7 +196,7 @@ test('S43 a 0to8 contract does not open Echo8 («нет договора с эт
   await expect(page.getByTestId('payout-gate')).not.toContainText('нет договора с этим лейблом');
   await openUnder('0to8');
   await expect(gate(page, 'nothing_to_pay')).toBeVisible();
-  const echo = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('Echo8') });
+  const echo = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('Echo8'), artistId: (artist.body as { id: string }).id });
   expect([echo.status, echo.code]).toEqual([422, 'nothing_to_pay']);
 });
 
@@ -221,17 +224,27 @@ test('S31/1 under 0to8 the Pay dialog: master 50,00 by default, the whole book 8
 
 test('S18 W1 (publishing only) under 0to8: master has nothing to pay; the area «паблишинг» pays 50.00 (D-234: its row T-A at 50 %); Echo8 has nothing to pay', async ({ page, request }) => {
   const ownerId = sc(18).owners.W1 ?? '';
-  const echo = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('Echo8') });
+  const artistId = sc(18).artists.W1 ?? '';
+  const echo = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('Echo8'), artistId });
   expect([echo.status, echo.code]).toEqual([422, 'nothing_to_pay']);
   await openOwner(page, ownerId);
   await expectTotals(page, { earned: '50', payable: '50' });
   await expect(gate(page, 'allowed')).toBeVisible();
-  // D-293: this publishing sits on no pseudonym (`owner-nick-none`), so no page pays it: the API still does (the
-  // master area has nothing, the area «паблишинг» pays 50)
+  // D-293, D-362: this publishing sits on no pseudonym (`owner-nick-none`), so nothing pays it: a payout names its
+  // pseudonym, and the pseudonym has nothing in either area
   await expect(page.getByTestId('owner-nick-none').locator('[data-col="position"]').getByTestId('money')).toHaveAttribute('title', '50');
-  const master = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8') });
+  const nameless = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8'), area: 'publishing' });
+  expect([nameless.status, nameless.code]).toEqual([400, 'artist_required']);
+  const master = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8'), area: 'master', artistId });
   expect([master.status, master.code]).toEqual([422, 'nothing_to_pay']);
-  const paid = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8'), area: 'publishing' });
+  const waits = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8'), area: 'publishing', artistId });
+  expect([waits.status, waits.code]).toEqual([422, 'nothing_to_pay']);
+  // the operator names the pseudonym of the publishing (the songwriter's link): the area «паблишинг» pays 50 to it
+  const links = (await (await request.get(`/api/v1/publishing-v2/links?label=${labelOf('0to8')}`)).json()) as { songwriterId: string; link: { ownerId: string } | null }[];
+  const mine = links.filter((l) => l.link?.ownerId === ownerId);
+  expect(mine.length).toBeGreaterThan(0);
+  for (const l of mine) expect((await apiPost(request, '/publishing-v2/links', { songwriterId: l.songwriterId, ownerId, artistId })).status).toBe(200);
+  const paid = await apiPost(request, `/owners/${ownerId}/payouts`, { labelId: labelOf('0to8'), area: 'publishing', artistId });
   expect(paid.status).toBe(201);
   const body = paid.body as { id: string; amountCents: number; labelId: string };
   expect([body.amountCents, body.labelId]).toEqual([5000, labelOf('0to8')]);

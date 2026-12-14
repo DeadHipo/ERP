@@ -3,7 +3,7 @@ import { Decimal } from '../src/shared/money';
 import { ACC1, ACC2, Case, I, UPC } from './helpers/golden-case';
 import type { SnapshotFilter } from '../src/modules/sources';
 import { testStack } from './helpers/test-sources';
-import { approvedDoc, writeB17 } from './helpers/fixtures';
+import { approvedDoc, writeB17, payOwner, publishingTo } from './helpers/fixtures';
 
 // The unit scope of the facade (D-161, D-162, D-163, D-164): a method whose answer depends on a subset of the Believe
 // units reads only that subset, and the answer is byte for byte the one of the full calculation. The facade has one
@@ -291,7 +291,7 @@ describe('unit scope of the facade (D-161)', () => {
     for (const k of ['earned', 'recouped', 'paid', 'adsCharged', 'payable'] as const)
       expect(full.total[k].toFixed()).toBe(all.byLabel['0to8']?.[k].toFixed());
     const reads = await spy();
-    const op = await f.createPayout(id, { labelId: f.testLabels['0to8'] });
+    const op = await payOwner(f, id, { labelId: f.testLabels['0to8'] });
     expect(reads.map((r) => [r.filter.isrcs, r.units])).toEqual([[[I(1)], 2]]); // the payout calculated the reach only
     const snapshot = (await f.modules.settlements.getSnapshot(op.id)) as { amountCents: number; total: unknown; perArtist: unknown; publishing: unknown; positions: unknown; files: { believe: unknown[] } };
     expect(snapshot.amountCents).toBe(full.payout.amountCents);
@@ -675,9 +675,9 @@ describe('the label as a book (D-168)', () => {
   it('a payout under a label pays the book of that label and carries it; an operation needs a label', async () => {
     const { c, f, zero, echo } = await labelWorld();
     const id = c.owners.get('A') as string;
-    await expect(f.createPayout(id)).rejects.toMatchObject({ code: 'label_required' });
-    await expect(f.createPayout(id, { labelId: zero })).rejects.toMatchObject({ code: 'nothing_to_pay' }); // the 0to8 book is −10
-    const op = await f.createPayout(id, { labelId: echo });
+    await expect(payOwner(f, id)).rejects.toMatchObject({ code: 'label_required' });
+    await expect(payOwner(f, id, { labelId: zero })).rejects.toMatchObject({ code: 'nothing_to_pay' }); // the 0to8 book is −10
+    const op = await payOwner(f, id, { labelId: echo });
     expect([op.amountCents, op.labelId]).toEqual([1500, echo]);
     const snapshot = (await f.modules.settlements.getSnapshot(op.id)) as { labelId: string; labelName: string; total: { payable: string } };
     expect([snapshot.labelId, snapshot.labelName, snapshot.total.payable]).toEqual([echo, 'Echo8', '15']);
@@ -948,8 +948,8 @@ describe('the book by the account of the file (D-169)', () => {
     expect((await f.signals({}, zero)).filesWithoutLabel).toEqual([]);
     // no label payout pays the book '?': Echo8 has nothing, 0to8 pays its own 50
     expect((await f.ownerBalance(a, {}, echo)).total.earned.toFixed()).toBe('0');
-    await expect(f.createPayout(a, { labelId: echo })).rejects.toMatchObject({ code: 'nothing_to_pay' });
-    const p = await f.createPayout(a, { labelId: zero });
+    await expect(payOwner(f, a, { labelId: echo })).rejects.toMatchObject({ code: 'nothing_to_pay' });
+    const p = await payOwner(f, a, { labelId: zero });
     expect(p.amountCents).toBe(5000);
     await f.attachPaymentProof(p.id, { fileRef: 'dummy://proof.pdf' });
     const after = await f.ownerBalance(a);
@@ -976,6 +976,7 @@ describe('the book by the account of the file (D-169)', () => {
       ]),
       echo,
     );
+    await publishingTo(f, a, c.id('A')); // D-362: the publishing is paid on its pseudonym
     // the book: A's publishing 30 sits in Echo8 (master 20 + 30), 0to8 keeps its master 50
     const full = await f.ownerBalance(a);
     expect(earnedBooks(full)).toEqual({ '0to8': '50', Echo8: '50' });
@@ -1001,7 +1002,7 @@ describe('the book by the account of the file (D-169)', () => {
     expect((await f.signals()).counts.statementsWithoutLabel).toBe(0);
     // the label payout pays the book master + publishing of Echo8, and records the files of that book only
     // the button pays the whole book with area 'all' (D-173 О6: master by default; the numbers unchanged)
-    const p = await f.createPayout(a, { labelId: echo, area: 'all' });
+    const p = await payOwner(f, a, { labelId: echo, area: 'all' });
     expect([p.amountCents, p.labelId]).toEqual([5000, echo]);
     const snapshot = (await f.modules.settlements.getSnapshot(p.id)) as { files: { believe: { id: string }[]; b17: { id: string }[] } };
     expect(snapshot.files.b17.map((x) => x.id)).toEqual([q2.statement?.id]);
@@ -1046,6 +1047,7 @@ describe('asOf and the areas of a book (D-173)', () => {
     await c.load('2026-03', [{ isrc: I(1), net: '100' }]);
     await c.load('2026-04', [{ isrc: I(2), net: '60', label: 'Echo8' }], ACC2);
     await f.ingestB17(await writeB17('Q12026', [{ writer: 'OWNER, A', title: 'Song', payable: '80', period: '1Q26' }]), zero);
+    await publishingTo(f, a, c.id('A')); // D-362: the publishing is paid on its pseudonym
     const basis = await approvedDoc(f, 'advance_basis', a);
     const adv = await f.createOperation({ labelId: zero, direction: 'out', amount: '30', artistId: c.id('A'), date: '2026-02-01', scope: { kind: 'any' }, documentId: basis.id, comment: 'advance' });
     await f.attachPaymentProof(adv.id, { fileRef: 'dummy://proof.pdf' });
@@ -1074,8 +1076,8 @@ describe('asOf and the areas of a book (D-173)', () => {
     const adjBasis = await approvedDoc(f, 'adjustment_basis', a);
     // the late advance cannot take all of the Echo8 income: 1 of its unrecouped part forgiven
     await f.forgiveAdvance(late.id, { amount: '1', date: '2026-05-15', documentId: adjBasis.id, comment: 'forgiven' });
-    await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-7.5', ownerId: a, date: '2026-06-01', documentId: adjBasis.id, comment: 'adjustment', labelId: zero });
-    await f.createOperation({ direction: 'out', amount: '3', ownerId: a, date: '2026-05-20', comment: 'paid outside', migration: true, labelId: zero });
+    await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-7.5', artistId: c.id('A'), date: '2026-06-01', documentId: adjBasis.id, comment: 'adjustment', labelId: zero });
+    await f.createOperation({ direction: 'out', amount: '3', artistId: c.id('A'), date: '2026-05-20', comment: 'paid outside', migration: true, labelId: zero });
     await f.createOperation({ direction: 'in', amount: '2', artistId: c.id('A'), date: '2026-05-21', documentId: adjBasis.id, comment: 'deduction', labelId: echo });
     await f.createAds([{ isrc: I(1), month: '2026-05', amount: '4', labelId: zero }]);
     // the full balance moved; the balance asOf 2026-04 is the one of before, field by field
@@ -1109,12 +1111,12 @@ describe('asOf and the areas of a book (D-173)', () => {
     const row = (await f.ownerPayables({ label: zero, area: 'publishing' })).items.find((i) => i.ownerId === a);
     expect([row?.payable.toFixed(), row?.payout.amountCents]).toEqual(['50', 4000]);
     // the button: master by default; the area paid is recorded in the operation and the snapshot
-    const p = await f.createPayout(a, { labelId: zero });
+    const p = await payOwner(f, a, { labelId: zero });
     expect([p.amountCents, p.area]).toEqual([1000, 'master']);
     const snapshot = (await f.modules.settlements.getSnapshot(p.id)) as { area: string; payoutByArtist: { key: string }[] };
     expect([snapshot.area, snapshot.payoutByArtist.map((x) => x.key)]).toEqual(['master', [c.id('A')]]);
     await f.attachPaymentProof(p.id, { fileRef: 'dummy://proof-master.pdf' });
-    const q = await f.createPayout(a, { labelId: zero, area: 'publishing' });
+    const q = await payOwner(f, a, { labelId: zero, area: 'publishing' });
     expect([q.amountCents, q.area]).toEqual([4000, 'publishing']);
     await f.attachPaymentProof(q.id, { fileRef: 'dummy://proof-publishing.pdf' });
     const after = await f.ownerBalance(a);

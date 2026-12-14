@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiPost, choose, confirm, labelOf, openAs, ownerName, sc, settled, toastOk } from '../helpers';
+import { apiPost, choose, confirm, labelOf, openAs, pseudonym, sc, settled, toastOk } from '../helpers';
 
 // S49-S51 (19 §4, D-173): the kinds of an operation through the owner's «Операция» dialog (a buyout counted by its proof
 // and an adjustment in favour of the owner, S24/1), the forgiveness of a seeded advance from a P20 row (refused above the
@@ -38,7 +38,7 @@ async function createOwnerOperation(page: Page, kind: string, amount: string, fi
   await page.getByTestId('action-create-operation').click();
   const dialog = page.getByTestId('form-dialog');
   await choose(page, 'op-kind', kind);
-  await expect(dialog.getByTestId('field-op-artist')).toHaveCount(0); // an owner kind names no pseudonym
+  await expect(dialog.getByTestId('field-op-artist')).toHaveCount(1); // D-362: every kind names its pseudonym
   if (sign) await choose(page, 'op-sign', sign);
   await dialog.getByTestId('field-op-amount').fill(amount);
   await dialog.getByTestId('field-op-date').fill('2026-05-01');
@@ -67,7 +67,7 @@ test('S49 a buyout 15 (counted by its proof: buyouts 15, payable stays 20) and a
   buyout = await createOwnerOperation(page, 'выкуп', '15', 'dummy://e2e-buyout-491.pdf', [
     'Вид: выкуп',
     'Сумма: $15.00',
-    `Владелец: ${ownerName('A', 24, 1)}`,
+    `Псевдоним: ${pseudonym('A', 24, 1)}`,
     'Область книги: мастер',
   ]);
   await expect(row(page, buyout).locator('[data-col="kind"]')).toHaveAttribute('data-kind', 'buyout');

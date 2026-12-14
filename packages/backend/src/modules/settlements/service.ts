@@ -132,6 +132,8 @@ export interface HoldView {
 export interface PayoutAnswerView {
   id: string;
   ownerId: string;
+  /** D-362: the pseudonym whose payout the answer lets through. */
+  artistId: string;
   labelId: string | null;
   dueCents: number;
   decision: AnswerDecision;
@@ -274,6 +276,7 @@ const holdView = (r: HoldRow): HoldView => ({
 const answerView = (r: PayoutAnswerRow): PayoutAnswerView => ({
   id: r.id,
   ownerId: r.ownerId,
+  artistId: r.artistId,
   labelId: r.labelId,
   dueCents: r.dueCents,
   decision: r.decision,
@@ -359,6 +362,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
         switch (kind) {
           case 'payout':
             needOwner();
+            needArtist();
             noScope();
             break;
           case 'advance':
@@ -377,11 +381,13 @@ export function createSettlementsService(db: Db, org: OrgScope) {
             break;
           case 'buyout':
             needOwner();
+            needArtist();
             noScope();
             needDocument();
             break;
           case 'writeoff':
             needOwner();
+            needArtist();
             noScope();
             if (input.area && input.area !== 'publishing')
               throw new ValidationError('A write-off is of the publishing area', undefined, 'writeoff_area');
@@ -390,6 +396,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
             break;
           case 'adjustment':
             needOwner();
+            needArtist();
             noScope();
             needDocument();
             break;
@@ -411,7 +418,9 @@ export function createSettlementsService(db: Db, org: OrgScope) {
             if (returned - input.amountCents > ref.amountCents)
               throw new ValidationError('Returns cannot exceed the payout');
             // a return belongs to the label (and the area) of its payout
-            input = { ...input, ownerId: ref.ownerId, labelId: input.labelId ?? ref.labelId };
+            // D-362: a return belongs to the pseudonym of its payout too
+            input = { ...input, ownerId: ref.ownerId, artistId: ref.artistId, labelId: input.labelId ?? ref.labelId };
+            needArtist();
             if (input.labelId === ref.labelId) labelSource = 'payout';
             area = ref.area;
             break;
@@ -430,6 +439,8 @@ export function createSettlementsService(db: Db, org: OrgScope) {
             break;
           }
         }
+        // D-362: every operation names its pseudonym (a return and a forgiveness took it from their operation)
+        if (!input.artistId) throw new ValidationError(`A ${kind} is tied to an artist`, undefined, 'artist_required');
         const id = newId();
         await repo.insertOperation({
           id,
@@ -437,7 +448,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
           direction: input.direction,
           amountCents: input.amountCents,
           ownerId: input.ownerId ?? null,
-          artistId: input.artistId ?? null,
+          artistId: input.artistId,
           date,
           period: input.period ?? null,
           scope: scope ? JSON.stringify(scope) : null,
@@ -589,8 +600,8 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       area?: 'master' | 'publishing';
       /** What the payout takes from which position (D-181): cents by pseudonym id, '' = the owner's own; Σ = amountCents. */
       allocation?: Record<string, number>;
-      /** D-291: the pseudonym a payout of one pseudonym is made on; without it the payout is the owner's. */
-      artistId?: string | null;
+      /** D-291, D-362: the pseudonym the payout is made on (required). */
+      artistId: string;
       snapshot: unknown;
     }): Promise<OperationView> {
       return repo.transaction(async () => {
@@ -613,7 +624,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
           labelSource: 'operator',
           area: input.area ?? 'master',
           ...(input.allocation ? { allocation: input.allocation } : {}),
-          ...(input.artistId ? { artistId: input.artistId } : {}),
+          artistId: input.artistId,
         });
         await repo.insertSnapshot({
           operationId: op.id,
@@ -662,8 +673,9 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       });
     },
 
-    async createHold(input: { ownerId: string; artistId?: string | null; labelId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amountCents?: number | null; period?: string | null; reviewOn?: string | null; since: string; source?: string | null }): Promise<HoldView> {
+    async createHold(input: { ownerId: string; artistId: string; labelId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amountCents?: number | null; period?: string | null; reviewOn?: string | null; since: string; source?: string | null }): Promise<HoldView> {
       return repo.transaction(async () => {
+        if (!input.artistId) throw new ValidationError('A hold names its pseudonym', undefined, 'artist_required');
         if (!['decision', 'artist_request', 'question', 'dispute'].includes(input.kind)) throw new ValidationError(`Unknown hold kind ${String(input.kind)}`, undefined, 'kind_unknown');
         const reason = input.reason.trim();
         if (reason.length < 1 || reason.length > 4000) throw new ValidationError('A hold names its reason (1-4000 characters)', undefined, 'reason_required');
@@ -672,7 +684,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
         await repo.insertHold({
           id,
           ownerId: input.ownerId,
-          artistId: input.artistId ?? null,
+          artistId: input.artistId,
           labelId: input.labelId ?? null,
           kind: input.kind,
           blocks: input.blocks ?? input.kind !== 'dispute',
@@ -720,15 +732,16 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       });
     },
 
-    async createAnswer(input: { ownerId: string; labelId?: string | null; dueCents: number; decision: AnswerDecision; why: string; about: string; answeredBy: string; source?: string | null }): Promise<PayoutAnswerView> {
+    async createAnswer(input: { ownerId: string; artistId: string; labelId?: string | null; dueCents: number; decision: AnswerDecision; why: string; about: string; answeredBy: string; source?: string | null }): Promise<PayoutAnswerView> {
       return repo.transaction(async () => {
+        if (!input.artistId) throw new ValidationError('An answer names its pseudonym', undefined, 'artist_required');
         if (!['pay', 'pay_task'].includes(input.decision)) throw new ValidationError(`Unknown decision ${String(input.decision)}`, undefined, 'decision_unknown');
         if (!Number.isInteger(input.dueCents) || input.dueCents <= 0) throw new ValidationError('The amount of an answer is a positive number of cents', undefined, 'amount_invalid');
         const why = input.why.trim();
         if (why.length < 1 || why.length > 4000) throw new ValidationError('An answer names its reason (1-4000 characters)', undefined, 'reason_required');
         if (!input.answeredBy.trim()) throw new ValidationError('An answer names who gave it', undefined, 'answered_by_required');
         const id = newId();
-        await repo.insertAnswer({ id, ownerId: input.ownerId, labelId: input.labelId ?? null, dueCents: input.dueCents, decision: input.decision, why, about: input.about.trim(), answeredBy: input.answeredBy.trim(), source: input.source ?? null, createdAt: nowIso(), deactivatedAt: null, deactivatedReason: null });
+        await repo.insertAnswer({ id, ownerId: input.ownerId, artistId: input.artistId, labelId: input.labelId ?? null, dueCents: input.dueCents, decision: input.decision, why, about: input.about.trim(), answeredBy: input.answeredBy.trim(), source: input.source ?? null, createdAt: nowIso(), deactivatedAt: null, deactivatedReason: null });
         return answerView((await repo.getAnswer(id)) as PayoutAnswerRow);
       });
     },

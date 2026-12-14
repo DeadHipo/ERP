@@ -5,7 +5,7 @@ import { saveCsv } from '../../../lib/download';
 // rows (a payout of the cash register with its external id, an advance with a recoup scope); no API operation.
 
 const EXAMPLE: Record<string, string>[] = [
-  { owner: 'Example Owner', date: '2026-04-01', amount: '100.00', kind: 'payout', channel: 'bank', external_id: 'CASH-0001', comment: 'example' },
+  { pseudonym: 'Example Artist', date: '2026-04-01', amount: '100.00', kind: 'payout', channel: 'bank', external_id: 'CASH-0001', comment: 'example' },
   { pseudonym: 'Example Artist', date: '2026-04-01', amount: '50.00', kind: 'advance', document: 'Example advance basis', external_id: 'CASH-0002', scope: 'any', comment: 'example' },
 ];
 

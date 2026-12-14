@@ -255,3 +255,28 @@ export async function assumptionDoc(f: TestFacade, ownerId: string | null, title
     requiresApproval: true,
   });
 }
+
+/**
+ * The payout of an owner with exactly one pseudonym (D-362: a payout always names its pseudonym). The area defaults
+ * to master, as the owner's button did before D-362, so the amounts of the older tests stay. An owner with several
+ * pseudonyms is paid with `f.createPayout(owner, { artistId })`.
+ */
+/**
+ * D-362: the publishing of an owner is paid only on a pseudonym; a test that pays publishing names the pseudonym on
+ * the songwriters' links of the owner (the operator's link, D-280).
+ */
+export async function publishingTo(f: TestFacade, ownerId: string, artistId: string) {
+  for (const l of await f.modules.links.songwriterOwners())
+    if (l.ownerId === ownerId) await f.linkSongwriter({ songwriterId: l.songwriterId, ownerId, artistId }, 'tester');
+}
+
+export async function payOwner(
+  f: TestFacade,
+  ownerId: string,
+  opts: { labelId?: string; comment?: string; area?: 'master' | 'publishing' | 'all' } = {},
+) {
+  const artists = await f.modules.owners.listArtistsOfOwner(ownerId);
+  if (artists.length > 1) throw new Error('payOwner: the owner has several pseudonyms, name one (artistId)');
+  const only = artists[0];
+  return f.createPayout(ownerId, { ...opts, ...(opts.labelId ? { area: opts.area ?? 'master' } : {}), ...(only ? { artistId: only.id } : {}) });
+}

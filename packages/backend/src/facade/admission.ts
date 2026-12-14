@@ -67,6 +67,7 @@ export function admissionOf(
     heldArtistIds: [...new Set(blocking.flatMap((h) => (h.artistId === null ? [] : [o.canon ? o.canon(h.artistId) : h.artistId])))],
     hadPayout: o.operations.some((op) => op.kind === 'payout' && op.active && (o.labelId === undefined || op.labelId === o.labelId)),
     answeredCents: (rows?.answers ?? []).filter((a) => a.active && inBook(a.labelId)).map((a) => a.dueCents),
+    answeredByArtist: (rows?.answers ?? []).filter((a) => a.active && inBook(a.labelId)).map((a) => ({ artistId: o.canon ? o.canon(a.artistId) : a.artistId, dueCents: a.dueCents })),
   };
 }
 
@@ -94,6 +95,16 @@ export function admissionApi(ctx: FacadeContext) {
   async function labelOf(labelId: string | null | undefined): Promise<string | null> {
     if (labelId === undefined || labelId === null) return null;
     return (await assertOwnLabel(labelId)).id;
+  }
+
+  /** D-362: the pseudonym a hold or an answer names: required, a pseudonym of the owner (its surviving record). */
+  async function artistOfOwner(artistId: string | null | undefined, ownerId: string, what: string): Promise<string> {
+    if (!artistId) throw new ValidationError(`${what} names its pseudonym`, undefined, 'artist_required');
+    const a = (await owners.artistIndex()).get(artistId);
+    if (!a) throw new NotFoundError('Artist', artistId);
+    if (!a.ownerId || (await owners.resolveOwnerId(a.ownerId)) !== ownerId)
+      throw new ValidationError('The pseudonym does not belong to this owner', undefined, 'artist_not_of_owner');
+    return a.id;
   }
 
   return {
@@ -124,7 +135,7 @@ export function admissionApi(ctx: FacadeContext) {
         active: (await settlements.listPayees({})).length > 0,
         payees: payees.filter((p) => visible(p.ownerId)).map(name),
         holds: holds.filter((h) => visible(h.ownerId) && (!lc || h.labelId === null || h.labelId === lc.book.id)).map(name).map(nick),
-        answers: answers.filter((a) => visible(a.ownerId) && (!lc || a.labelId === null || a.labelId === lc.book.id)).map(name),
+        answers: answers.filter((a) => visible(a.ownerId) && (!lc || a.labelId === null || a.labelId === lc.book.id)).map(name).map(nick),
       };
     },
 
@@ -140,34 +151,29 @@ export function admissionApi(ctx: FacadeContext) {
 
     /**
      * A hold on the payouts of a pseudonym (D-292), in a book (`labelId`) or in every book. `artistId` names the
-     * pseudonym (its owner must be `ownerId`); without it the hold is on every pseudonym of the owner, as before D-292.
+     * pseudonym (its owner must be `ownerId`); D-362: it is required (`artist_required`), a hold on every pseudonym of
+     * an owner is no longer made.
      */
     async createHold(input: { ownerId: string; artistId?: string | null; labelId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amount?: string | null; period?: string | null; reviewOn?: string | null; since?: string; source?: string | null }) {
       const ownerId = await owners.resolveOwnerId(input.ownerId);
       await owners.getOwner(ownerId);
       const labelId = await labelOf(input.labelId);
       const amountCents = input.amount ? decimalToCents(parseUsd(input.amount)) : null;
-      let artistId: string | null = null;
-      if (input.artistId) {
-        const a = (await owners.artistIndex()).get(input.artistId);
-        if (!a) throw new NotFoundError('Artist', input.artistId);
-        if (!a.ownerId || (await owners.resolveOwnerId(a.ownerId)) !== ownerId)
-          throw new ValidationError('The pseudonym does not belong to this owner', undefined, 'artist_not_of_owner');
-        artistId = a.id;
-      }
+      const artistId = await artistOfOwner(input.artistId, ownerId, 'A hold');
       return settlements.createHold({ ...input, ownerId, artistId, labelId, amountCents, since: input.since ?? new Date().toISOString().slice(0, 10) });
     },
     async releaseHold(id: string, reason: string) {
       return settlements.releaseHold(id, reason);
     },
 
-    /** An answer «pay» to the check of a payout of an owner: valid for exactly the amount `due`. */
-    async createAnswer(input: { ownerId: string; labelId?: string | null; due: string; decision: AnswerDecision; why: string; about: string; answeredBy: string; source?: string | null }) {
+    /** An answer «pay» to the check of a payout of a pseudonym (D-362: `artistId` required): valid for exactly the amount `due`. */
+    async createAnswer(input: { ownerId: string; artistId?: string | null; labelId?: string | null; due: string; decision: AnswerDecision; why: string; about: string; answeredBy: string; source?: string | null }) {
       const ownerId = await owners.resolveOwnerId(input.ownerId);
       await owners.getOwner(ownerId);
       const labelId = await labelOf(input.labelId);
       const dueCents = decimalToCents(parseUsd(input.due));
-      return settlements.createAnswer({ ...input, ownerId, labelId, dueCents });
+      const artistId = await artistOfOwner(input.artistId, ownerId, 'An answer');
+      return settlements.createAnswer({ ...input, ownerId, artistId, labelId, dueCents });
     },
     async deactivateAnswer(id: string, reason: string) {
       return settlements.deactivateAnswer(id, reason);

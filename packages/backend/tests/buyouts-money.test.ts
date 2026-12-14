@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Case, I } from './helpers/golden-case';
-import { approvedDoc } from './helpers/fixtures';
+import { approvedDoc, payOwner } from './helpers/fixtures';
 import { testStack } from './helpers/test-sources';
 import { TMP } from './helpers/tmp-root';
 import { calculate, type Calculation } from '../src/facade/calculation';
@@ -75,7 +75,7 @@ describe('the buyout registry in the money (D-321, the layer of section C)', () 
       await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });
     });
     const owner = c.owners.get('A') as string;
-    const op = await c.f.createPayout(owner, { labelId: c.f.testLabels['0to8'] });
+    const op = await payOwner(c.f, owner, { labelId: c.f.testLabels['0to8'] });
     expect(op.amountCents).toBe(7500);
     await c.f.attachPaymentProof(op.id, { fileRef: 'dummy://proof.pdf' });
     await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2026-03-01', startDate: BUYOUT_FROM_START }]);

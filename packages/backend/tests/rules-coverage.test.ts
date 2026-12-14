@@ -11,6 +11,7 @@ import {
   tmpPath,
   writeB17,
   writeBelieve,
+  payOwner,
 } from './helpers/fixtures';
 import { testFileTotals, testQuery } from './helpers/test-sources';
 
@@ -244,7 +245,7 @@ describe('README 5: no floats in money', () => {
         { isrc: I1, upc: UPC, net: '1000.000000000001', country: 'Chile' },
       ]), f.testLabels['0to8'],
     );
-    const payout = await f.createPayout(owner.id, { labelId: f.testLabels['0to8'] });
+    const payout = await payOwner(f, owner.id, { labelId: f.testLabels['0to8'] });
     const fractional: string[] = [];
     const walk = (v: unknown, path: string) => {
       if (typeof v === 'number' && !Number.isInteger(v)) fractional.push(`${path}=${v}`);
@@ -307,7 +308,7 @@ describe('README 5: recalculated from scratch for the period and "today"', () =>
         (await f.ownerBalance(owner.id, { from: '2026-07', to: '2026-07' })).period?.received.toFixed(),
       ).toBe('100');
       // the payout is dated today and counts as soon as its proof exists
-      const p = await f.createPayout(owner.id, { labelId: f.testLabels['0to8'] });
+      const p = await payOwner(f, owner.id, { labelId: f.testLabels['0to8'] });
       expect(p.date).toBe('2026-09-15');
       await f.attachPaymentProof(p.id, { fileRef: 'dummy://proof' });
       expect((await f.ownerBalance(owner.id)).total.payable.toFixed()).toBe('0');
@@ -339,7 +340,7 @@ describe('README 5: payout snapshot and B17 file names (D-100)', () => {
     const r = await f.ingestB17(
       await writeB17('Q22026', [{ writer: 'Snapshot Writer', title: 'S', payable: '40' }]), f.testLabels['0to8'],
     );
-    const payout = await f.createPayout(owner.id, { labelId: f.testLabels['0to8'] });
+    const payout = await payOwner(f, owner.id, { labelId: f.testLabels['0to8'] });
     const snap = (await f.modules.settlements.getSnapshot(payout.id)) as {
       files: { b17: { sha256: string }[] };
     };

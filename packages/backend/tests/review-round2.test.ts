@@ -10,6 +10,7 @@ import {
   writeB17,
   writeBelieve,
   type TestFacade,
+  payOwner,
 } from './helpers/fixtures';
 
 // Regression tests for the second round of independent reviews (97_принятые_решения.md, D-072 to D-074).
@@ -247,13 +248,13 @@ describe('settlements: credits, rollback, merge, proofs, period figures', () => 
     expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('150');
     await f.modules.settlements.deactivate(ded.id, 'entered by mistake');
     expect((await f.ownerBalance(a.owner.id)).total.payable.toFixed()).toBe('200');
-    const p1 = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] });
+    const p1 = await payOwner(f, a.owner.id, { labelId: f.testLabels['0to8'] });
     // a sent payout is rolled back only when the transfer failure is confirmed (D-101)
     await expect(async () => await f.modules.settlements.deactivate(p1.id, 'oops')).rejects.toThrow(
       /transfer failed/,
     );
     await f.modules.settlements.deactivate(p1.id, 'transfer rejected by the bank', { transferFailed: true });
-    const p2 = await f.createPayout(a.owner.id, { labelId: f.testLabels['0to8'] });
+    const p2 = await payOwner(f, a.owner.id, { labelId: f.testLabels['0to8'] });
     await f.attachPaymentProof(p2.id, { fileRef: 'dummy://proof' });
     await expect(
       async () => await f.attachPaymentProof(p2.id, { fileRef: 'dummy://proof2' }),
@@ -310,7 +311,7 @@ describe('settlements: credits, rollback, merge, proofs, period figures', () => 
     const mig = await f.createOperation({ labelId: f.testLabels['0to8'],
       direction: 'out',
       amount: '1',
-      ownerId: a.owner.id,
+      artistId: (a.artists[0] as { id: string }).id,
       date: '2026-01-01',
       comment: 'migrated',
       migration: true,

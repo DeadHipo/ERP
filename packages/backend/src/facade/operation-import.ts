@@ -228,14 +228,12 @@ async function classify(raw: RawRow[], w: World, ctx: { defaultDocumentId: strin
 
     // the owner: an id (a merged one answers for the survivor) or the one owner of the exact name / alias
     let ownerId: string | null = null;
-    let ownerFailed = false;
     const ownerRaw = cells.owner ?? '';
     if (ownerRaw) {
       const byId = ownersById.get(w.resolveOwner(ownerRaw));
       const found = byId ? [byId.id] : [...(ownersByNorm.get(normalizeName(ownerRaw)) ?? [])];
       if (found.length === 1) ownerId = found[0] as string;
       else {
-        ownerFailed = true;
         if (found.length > 1)
           issues.push(issue('owner_ambiguous', { candidates: found.map((id) => ({ id, name: ownersById.get(id)?.name })) }));
         else issues.push(issue('owner_not_found', { owner: ownerRaw }));
@@ -265,9 +263,8 @@ async function classify(raw: RawRow[], w: World, ctx: { defaultDocumentId: strin
       }
     }
     if (kind) {
-      if ((kind === 'payout' || OWNER_DOCUMENT_KINDS.includes(kind)) && !ownerId && !ownerFailed && !artistFailed)
-        issues.push(issue('owner_required'));
-      if ((kind === 'advance' || kind === 'deduction' || kind === 'credit') && !artistId && !artistFailed) issues.push(issue('artist_required'));
+      // D-362: a row of any kind names its pseudonym; the owner column is only a cross-check
+      if (!artistId && !artistFailed) issues.push(issue('artist_required'));
     }
 
     // the scope: the recoup area of an advance (required) or a deduction (default any), none elsewhere

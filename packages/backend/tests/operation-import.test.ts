@@ -56,10 +56,10 @@ describe('operation import: reading the file', () => {
     const txt = tmpPath('operations.xlsx');
     writeFileSync(txt, 'x');
     await expect(run(f, { path: txt, fileName: 'operations.xlsx' })).rejects.toMatchObject({ code: 'validation_error' });
-    const many: Row[] = Array.from({ length: 5001 }, (_, i) => ({ owner: 'Import Owner Synth', date: '2026-01-01', amount: '1', kind: 'payout', external_id: `M${i}` }));
+    const many: Row[] = Array.from({ length: 5001 }, (_, i) => ({ pseudonym: 'Import Synth One', date: '2026-01-01', amount: '1', kind: 'payout', external_id: `M${i}` }));
     await expect(run(f, csv(many))).rejects.toMatchObject({ statusCode: 413, code: 'import_too_large' });
     await expect(f.importOperations({ ...csv([]), labelId: undefined, dryRun: true })).rejects.toMatchObject({ code: 'label_required' });
-    const p = await run(f, csv([{ owner: 'Import Owner Synth', date: '2026-01-01', amount: '1 000,50', kind: 'payout', external_id: 'B1' }], { delimiter: ';', bom: true }));
+    const p = await run(f, csv([{ pseudonym: 'Import Synth One', date: '2026-01-01', amount: '1 000,50', kind: 'payout', external_id: 'B1' }], { delimiter: ';', bom: true }));
     expect(p.rows[0]).toMatchObject({ action: 'create', amount: '1000.5', ownerId: expect.any(String) });
     expect(operationImportSchema.safeParse(p).success).toBe(true);
   });
@@ -79,7 +79,7 @@ describe('operation import: the row classes', () => {
       kind: 'payout',
       direction: 'out',
       amount: '1.00',
-      ownerId: owner.id,
+      artistId: (artists[0] as { id: string }).id,
       date: '2026-01-05',
       comment: 'paid before',
       migration: true,
@@ -97,39 +97,40 @@ describe('operation import: the row classes', () => {
       /* 5 */ { pseudonym: 'Twin Synth', date: d, amount: '10', kind: 'deduction' },
       /* 6 */ { owner: second.id, pseudonym: one, date: d, amount: '10', kind: 'deduction' },
       /* 7 */ { pseudonym: 'Loose Synth', date: d, amount: '10', kind: 'deduction' },
-      /* 8 */ { owner: own, date: d, amount: '10', kind: 'gift' },
-      /* 9 */ { owner: own, date: d, amount: '-10', kind: 'return' },
-      /* 10 */ { owner: own, date: d, amount: 'abc', kind: 'payout', external_id: 'X10' },
-      /* 11 */ { owner: own, date: '2026-13-01', amount: '10', kind: 'payout', external_id: 'X11' },
+      /* 8 */ { owner: own, pseudonym: one, date: d, amount: '10', kind: 'gift' },
+      /* 9 */ { owner: own, pseudonym: one, date: d, amount: '-10', kind: 'return' },
+      /* 10 */ { owner: own, pseudonym: one, date: d, amount: 'abc', kind: 'payout', external_id: 'X10' },
+      /* 11 */ { owner: own, pseudonym: one, date: '2026-13-01', amount: '10', kind: 'payout', external_id: 'X11' },
       /* 12 */ { pseudonym: one, date: d, amount: '5', kind: 'credit' },
       /* 13 */ { date: d, amount: '10', kind: 'writeoff', document: adjustBasis.id },
       /* 14 */ { owner: own, date: d, amount: '10', kind: 'deduction' },
       /* 15 */ { pseudonym: one, date: d, amount: '10', kind: 'advance', scope: 'everything', document: advanceBasis.id },
       /* 16 */ { pseudonym: one, date: d, amount: '10', kind: 'advance', document: advanceBasis.id },
       /* 17 */ { pseudonym: one, date: d, amount: '-10', kind: 'credit', scope: 'any' },
-      /* 18 */ { owner: own, date: d, amount: '10', kind: 'adjustment', document: 'No such title' },
-      /* 19 */ { owner: own, date: d, amount: '10', kind: 'adjustment', document: 'Twice' },
-      /* 20 */ { owner: own, date: d, amount: '10', kind: 'buyout', external_id: 'X20' },
-      /* 21 */ { owner: own, date: d, amount: '10', kind: 'adjustment', document: advanceBasis.id }, // D-335: a buyout document is an adjustment's basis now
-      /* 22 */ { owner: own, date: d, amount: '10', kind: 'adjustment', document: secondsBasis.id },
+      /* 18 */ { owner: own, pseudonym: one, date: d, amount: '10', kind: 'adjustment', document: 'No such title' },
+      /* 19 */ { owner: own, pseudonym: one, date: d, amount: '10', kind: 'adjustment', document: 'Twice' },
+      /* 20 */ { owner: own, pseudonym: one, date: d, amount: '10', kind: 'buyout', external_id: 'X20' },
+      /* 21 */ { owner: own, pseudonym: one, date: d, amount: '10', kind: 'adjustment', document: advanceBasis.id }, // D-335: a buyout document is an adjustment's basis now
+      /* 22 */ { owner: own, pseudonym: one, date: d, amount: '10', kind: 'adjustment', document: secondsBasis.id },
       /* 23 */ { pseudonym: one, date: d, amount: '10', kind: 'deduction', confirmation: 'dummy://proof.pdf' },
-      /* 24 */ { owner: own, date: d, amount: '10', kind: 'payout', external_id: 'X24', channel: 'c'.repeat(101) },
-      /* 25 */ { owner: own, date: d, amount: '10', kind: 'payout' },
+      /* 24 */ { owner: own, pseudonym: one, date: d, amount: '10', kind: 'payout', external_id: 'X24', channel: 'c'.repeat(101) },
+      /* 25 */ { owner: own, pseudonym: one, date: d, amount: '10', kind: 'payout' },
       /* 26 */ { pseudonym: one, date: d, amount: '10', kind: 'deduction', comment: 'fine' },
-      /* 27 */ { owner: own, date: d, amount: '10', kind: 'payout', external_id: 'E-1' },
-      /* 28 */ { owner: own, date: d, amount: '11', kind: 'payout', external_id: 'E-1' },
-      /* 29 */ { owner: own, date: '2026-01-05', amount: '2', kind: 'payout', external_id: 'E-OLD' },
-      /* 30 */ { owner: owner.id, date: '2026-01-05', amount: '1.00', kind: 'payout', external_id: 'E-OLD' },
-      /* 31 */ { owner: own, date: d, amount: '1000', kind: 'writeoff', document: adjustBasis.id },
-      /* 32 */ { owner: 'Second Owner Synth', date: d, amount: '10', kind: 'payout', external_id: 'X32' },
+      /* 27 */ { owner: own, pseudonym: one, date: d, amount: '10', kind: 'payout', external_id: 'E-1' },
+      /* 28 */ { owner: own, pseudonym: one, date: d, amount: '11', kind: 'payout', external_id: 'E-1' },
+      /* 29 */ { owner: own, pseudonym: one, date: '2026-01-05', amount: '2', kind: 'payout', external_id: 'E-OLD' },
+      /* 30 */ { owner: owner.id, pseudonym: one, date: '2026-01-05', amount: '1.00', kind: 'payout', external_id: 'E-OLD' },
+      /* 31 */ { owner: own, pseudonym: one, date: d, amount: '1000', kind: 'writeoff', document: adjustBasis.id },
+      /* 32 */ { pseudonym: 'Second Synth', date: d, amount: '10', kind: 'payout', external_id: 'X32' },
       /* 33 */ { pseudonym: artists[1]?.id, date: d, amount: '-3', kind: 'credit', document: adjustBasis.title, external_id: 'C33', channel: 'Synthetic bank' },
     ]);
     const p = await run(f, file);
     expect(operationImportSchema.safeParse(p).success).toBe(true);
     const row = (line: number) => p.rows.find((r) => r.line === line);
     const at = (line: number) => codesOf(row(line));
-    expect(at(2)).toEqual(['owner_not_found']);
-    expect(at(3)).toEqual(['owner_ambiguous']);
+    // D-362: every row names its pseudonym; an owner alone is not enough
+    expect(at(2)).toEqual(['artist_required', 'owner_not_found']);
+    expect(at(3)).toEqual(['artist_required', 'owner_ambiguous']);
     expect(row(3)?.issues[0]?.details).toMatchObject({ candidates: [{ name: 'Twin Owner Synth' }, { name: 'Twin Owner Synth' }] });
     expect(at(4)).toEqual(['no_external_ref', 'pseudonym_not_found']);
     expect(at(5)).toEqual(['no_external_ref', 'pseudonym_ambiguous']);
@@ -140,7 +141,7 @@ describe('operation import: the row classes', () => {
     expect(at(10)).toEqual(['amount_invalid']);
     expect(at(11)).toEqual(['date_invalid']);
     expect(at(12)).toEqual(['kind_sign', 'no_external_ref']);
-    expect(at(13)).toEqual(['no_external_ref', 'owner_required']);
+    expect(at(13)).toEqual(['artist_required', 'no_external_ref']);
     expect(at(14)).toEqual(['artist_required', 'no_external_ref']);
     expect(at(15)).toEqual(['no_external_ref', 'scope_invalid']);
     expect(at(16)).toEqual(['no_external_ref', 'scope_required']);
@@ -174,8 +175,8 @@ describe('operation import: the row classes', () => {
     const p = await run(
       f,
       csv([
-        { owner: 'Import Owner Synth', date: '2026-02-01', amount: '5', kind: 'adjustment', external_id: 'A1' },
-        { owner: 'Import Owner Synth', date: '2026-02-01', amount: '5', kind: 'payout', external_id: 'P1' },
+        { pseudonym: 'Import Synth One', date: '2026-02-01', amount: '5', kind: 'adjustment', external_id: 'A1' },
+        { pseudonym: 'Import Synth One', date: '2026-02-01', amount: '5', kind: 'payout', external_id: 'P1' },
       ]),
       true,
       adjustBasis.id,
@@ -190,12 +191,12 @@ describe('operation import: the row classes', () => {
 describe('operation import: the apply', () => {
   const cleanFile = (w: Awaited<ReturnType<typeof world>>) =>
     csv([
-      { owner: 'Import Owner Synth', date: '2026-02-03', amount: '100', kind: 'payout', external_id: 'T-1', channel: 'Synthetic cash', confirmation: 'dummy://t-1.pdf' },
-      { owner: 'Import Owner Synth', date: '2026-02-04', amount: '40', kind: 'buyout', external_id: 'T-2', document: w.buyoutDoc.id },
+      { pseudonym: 'Import Synth One', date: '2026-02-03', amount: '100', kind: 'payout', external_id: 'T-1', channel: 'Synthetic cash', confirmation: 'dummy://t-1.pdf' },
+      { pseudonym: 'Import Synth One', date: '2026-02-04', amount: '40', kind: 'buyout', external_id: 'T-2', document: w.buyoutDoc.id },
       { pseudonym: 'Import Synth One', date: '2026-02-05', amount: '30', kind: 'advance', scope: 'master', document: w.advanceBasis.id, external_id: 'T-3' },
       { pseudonym: 'Import Synth Two', date: '2026-02-06', amount: '7', kind: 'deduction' },
       { pseudonym: 'Import Synth Two', date: '2026-02-06', amount: '-2', kind: 'credit', comment: 'synthetic credit' },
-      { owner: 'Import Owner Synth', date: '2026-02-07', amount: '-1.5', kind: 'adjustment', document: w.adjustBasis.id },
+      { pseudonym: 'Import Synth One', date: '2026-02-07', amount: '-1.5', kind: 'adjustment', document: w.adjustBasis.id },
     ]);
 
   it('writes every row through createOperation as migration under the label; the payouts count in paid at once; a repeated file is all unchanged', async () => {
@@ -230,8 +231,8 @@ describe('operation import: the apply', () => {
     const w = await world();
     const { f, owner } = w;
     const bad = csv([
-      { owner: 'Import Owner Synth', date: '2026-02-03', amount: '100', kind: 'payout', external_id: 'R-1' },
-      { owner: 'Import Owner Synth', date: '2026-02-03', amount: '100', kind: 'payout' },
+      { pseudonym: 'Import Synth One', date: '2026-02-03', amount: '100', kind: 'payout', external_id: 'R-1' },
+      { pseudonym: 'Import Synth One', date: '2026-02-03', amount: '100', kind: 'payout' },
     ]);
     await expect(run(f, bad, false)).rejects.toMatchObject({
       statusCode: 422,
@@ -264,7 +265,7 @@ describe('operation import: the API', () => {
     const { f, L } = w;
     const app = createApp(f, { tmpDir: join(TMP, 'operation-import-uploads') });
     const wr = writer(app);
-    const file = csv([{ owner: 'Import Owner Synth', date: '2026-02-03', amount: '12.5', kind: 'payout', external_id: 'API-1' }]);
+    const file = csv([{ pseudonym: 'Import Synth One', date: '2026-02-03', amount: '12.5', kind: 'payout', external_id: 'API-1' }]);
     const url = '/api/v1/settlements/operations/import';
     const none = await wr.post(url).attach('file', file.path, file.fileName);
     expect([none.status, none.body.error.code]).toEqual([400, 'label_required']);
@@ -283,7 +284,7 @@ describe('operation import: the API', () => {
       .query({ label: L, dryRun: '0' })
       .attach('file', csv([{ owner: 'Nobody Synth', date: '2026-02-03', amount: '1', kind: 'payout', external_id: 'API-2' }]).path, 'operations.csv');
     expect([invalid.status, invalid.body.error.code]).toEqual([422, 'import_invalid']);
-    const many = csv(Array.from({ length: 5001 }, (_, i) => ({ owner: 'Import Owner Synth', date: '2026-01-01', amount: '1', kind: 'payout', external_id: `M${i}` })));
+    const many = csv(Array.from({ length: 5001 }, (_, i) => ({ pseudonym: 'Import Synth One', date: '2026-01-01', amount: '1', kind: 'payout', external_id: `M${i}` })));
     const big = await wr.post(url).query({ label: L }).attach('file', many.path, many.fileName);
     expect([big.status, big.body.error.code]).toEqual([413, 'import_too_large']);
   });

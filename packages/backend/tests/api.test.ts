@@ -114,10 +114,13 @@ describe('JSON API', () => {
     const noLabel = await writer(app).post(`/api/v1/owners/${a.owner.id}/payouts`).send({});
     expect([noLabel.status, noLabel.body.error.code]).toEqual([400, 'label_required']);
     const labelId = f.testLabels['0to8'];
-    const payout = await writer(app).post(`/api/v1/owners/${a.owner.id}/payouts`).send({ labelId }).expect(201);
+    const payout = await writer(app).post(`/api/v1/owners/${a.owner.id}/payouts`).send({ labelId, artistId: a.artists[0]?.id }).expect(201);
     expect(payout.body.amountCents).toBe(15000);
     expect(payout.body.labelId).toBe(labelId);
-    const blocked = await writer(app).post(`/api/v1/owners/${a.owner.id}/payouts`).send({ labelId });
+    // D-362: a payout names its pseudonym
+    const noArtist = await writer(app).post(`/api/v1/owners/${a.owner.id}/payouts`).send({ labelId });
+    expect([noArtist.status, noArtist.body.error.code]).toEqual([400, 'artist_required']);
+    const blocked = await writer(app).post(`/api/v1/owners/${a.owner.id}/payouts`).send({ labelId, artistId: a.artists[0]?.id });
     expect(blocked.status).toBe(422);
     expect(blocked.body.error.code).toBe('payout_blocked');
   });

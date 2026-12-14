@@ -28,7 +28,7 @@ const timestamp = z.string().describe('ISO 8601 timestamp');
 
 /** What the fields mean, one text per name (D-178): the same field says the same thing in every answer. */
 const D = {
-  ownerId: 'Id of the owner (the party who is paid)',
+  ownerId: 'Id of the owner: the legal side (contract, payee) of the pseudonym the record names (D-362)',
   ownerName: 'Name of the owner',
   artistId: 'Id of the pseudonym (artist)',
   pseudonym: 'The artist name in the registry',
@@ -1455,7 +1455,7 @@ export type Payee = z.infer<typeof payeeSchema>;
 export const holdSchema = z.object({
   id: z.string(),
   ownerId: z.string().describe(D.ownerId),
-  artistId: z.string().nullable().optional().describe('D-292: the pseudonym the hold is on; null = every pseudonym of the owner'),
+  artistId: z.string().nullable().optional().describe('D-292, D-362: the pseudonym the hold is on (always named since D-362)'),
   pseudonym: z.string().nullable().optional().describe('The name of that pseudonym, where the answer names it'),
   labelId: z.string().nullable().describe('The book the hold acts in; null = every book'),
   kind: z.enum(HOLD_KINDS).describe('decision, artist_request, question or dispute: what holds the payout'),
@@ -1477,6 +1477,8 @@ export type Hold = z.infer<typeof holdSchema>;
 export const payoutAnswerSchema = z.object({
   id: z.string(),
   ownerId: z.string().describe(D.ownerId),
+  artistId: z.string().nullable().optional().describe('D-362: the pseudonym whose payout the answer lets through'),
+  pseudonym: z.string().nullable().optional().describe('The name of that pseudonym, where the answer names it'),
   labelId: z.string().nullable().describe(D.labelId),
   dueCents: z.number().int().describe('The answer holds for exactly this payable amount'),
   decision: z.enum(ANSWER_DECISIONS).describe(D.decision),

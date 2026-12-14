@@ -30,7 +30,7 @@ async function world() {
   await c.load('2026-09', [{ isrc: I(1), net: '60' }, { isrc: I(2), net: '10' }]);
   const owner = c.owners.get('S1') as string;
   const basis = await approvedDoc(f, 'advance_basis', owner);
-  const p1 = await f.createOperation({ direction: 'out', amount: '30', ownerId: owner, date: '2026-08-20', comment: 'P1', migration: true, labelId: zero });
+  const p1 = await f.createOperation({ direction: 'out', amount: '30', artistId: c.id('S1'), date: '2026-08-20', comment: 'P1', migration: true, labelId: zero });
   const a1 = await f.createOperation({ direction: 'out', amount: '40', artistId: c.id('S1'), date: '2026-08-25', scope: { kind: 'any' }, documentId: basis.id, comment: 'A1', labelId: zero });
   await f.attachPaymentProof(a1.id, { fileRef: 'dummy://a1.pdf' });
   return { c, f, zero, owner, p1 };
@@ -133,7 +133,7 @@ describe('the cuts (D-198): a label book at a moment', () => {
     expect((await f.ownerBalance(owner)).total.payable.toFixed()).toBe(before.minus(20).toFixed()); // once
     // a cut of another label is refused; a cut with an attributed operation is not deleted
     await expect(
-      f.createOperation({ direction: 'out', amount: '1', ownerId: owner, date: '2026-11-05', comment: 'x', migration: true, labelId: f.testLabels.Echo8, cutId: c1.id }),
+      f.createOperation({ direction: 'out', amount: '1', artistId: c.id('S1'), date: '2026-11-05', comment: 'x', migration: true, labelId: f.testLabels.Echo8, cutId: c1.id }),
     ).rejects.toMatchObject({ code: 'cut_label_mismatch' });
     await expect(f.deleteCut(c1.id)).rejects.toMatchObject({ code: 'cut_in_use' });
     // taken back: by its date again (after both cuts)
@@ -263,10 +263,10 @@ describe('the cuts (D-198): a label book at a moment', () => {
     expect(t.atCut.amountCents).toBe(8001); // half up
     const all = await f.cutState(c1.id, { all: true });
     const s1 = all.items.find((i) => i.pseudonym === 'S1');
-    // S1 80.005 − 80.01 = −0.005; the payout P1 without a pseudonym is shared to the positive positions (D-181), so
-    // the half cent lands on S2: S1 0, S2 19.995; the sum is unchanged (100.005 − 80.01)
-    expect([s1?.balance.toFixed(), s1?.settled]).toEqual(['0', true]);
-    expect(balances(all)).toEqual({ S1: '0', S2: '19.995', '': '0' });
+    // S1 80.005 − 80.01 = −0.005: the sub-cent rest stays on S1 and counts as settled (D-362: the payout P1 is S1's own,
+    // nothing is shared to S2); the sum is unchanged (100.005 − 80.01)
+    expect([s1?.balance.toFixed(), s1?.settled]).toEqual(['-0.005', true]);
+    expect(balances(all)).toEqual({ S1: '-0.005', S2: '20', '': '0' });
     expect([all.total.toFixed(), all.unsettled]).toEqual(['19.995', 1]);
   });
 });

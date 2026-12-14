@@ -16,7 +16,8 @@ export const operations = s.table('operations', {
   direction: text('direction', { enum: ['in', 'out'] }).notNull(),
   amountCents: bigint('amount_cents', { mode: 'number' }).notNull(),
   ownerId: text('owner_id'),
-  artistId: text('artist_id'),
+  /** D-362: every operation names its pseudonym (NOT NULL since migration 0049). */
+  artistId: text('artist_id').notNull(),
   date: date('date', { mode: 'string' }).notNull(),
   period: text('period'),
   /** JSON text of the recoup scope. */
@@ -73,8 +74,8 @@ export const holds = s.table('holds', {
   ownerId: text('owner_id').notNull(),
   /** The book the hold acts in; null = every book. */
   labelId: text('label_id'),
-  /** D-292: the pseudonym whose payouts the hold closes; null = every pseudonym of the owner (the holds before D-292). */
-  artistId: text('artist_id'),
+  /** D-292: the pseudonym whose payouts the hold closes; D-362: always named (NOT NULL since migration 0049). */
+  artistId: text('artist_id').notNull(),
   kind: text('kind', { enum: ['decision', 'artist_request', 'question', 'dispute'] }).notNull(),
   /** Closes the payout (a hold, a dispute that blocks the row) or informs only. */
   blocks: boolean('blocks').notNull(),
@@ -96,6 +97,8 @@ export const payoutAnswers = s.table('payout_answers', {
   orgId: text('org_id').notNull(),
   id: text('id').primaryKey(),
   ownerId: text('owner_id').notNull(),
+  /** D-362: the pseudonym whose payout the answer lets through (migration 0049). */
+  artistId: text('artist_id').notNull(),
   labelId: text('label_id'),
   dueCents: bigint('due_cents', { mode: 'number' }).notNull(),
   decision: text('decision', { enum: ['pay', 'pay_task'] }).notNull(),

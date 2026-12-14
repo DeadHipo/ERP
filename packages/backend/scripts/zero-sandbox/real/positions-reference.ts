@@ -294,7 +294,7 @@ try {
     createdAt: '', active: r.deactivated_at === null, deactivatedReason: null,
   });
   const answerOf = (r: Row, erpLabel: string): PayoutAnswerView => ({
-    id: r.id, ownerId: holderOf(artistId(text(r, 'participant_id'))), labelId: erpLabel, dueCents: wholeCents(r, 'due_cents'), decision: text(r, 'decision') as PayoutAnswerView['decision'], why: '', about: '', answeredBy: '',
+    id: r.id, ownerId: holderOf(artistId(text(r, 'participant_id'))), artistId: artistId(text(r, 'participant_id')), labelId: erpLabel, dueCents: wholeCents(r, 'due_cents'), decision: text(r, 'decision') as PayoutAnswerView['decision'], why: '', about: '', answeredBy: '',
     source: null, createdAt: '', active: r.deactivated_at === null, deactivatedReason: null,
   });
   // D-340: an expense is only a fact of an ISRC (a row on a pseudonym, without an ISRC, is not carried over)

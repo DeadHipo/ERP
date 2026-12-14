@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createApp } from '../src/api/app';
 import { payoutGate } from '../src/facade/payout-gate';
 import { ZERO } from '../src/shared/money';
-import { approvedAppendix, approvedDoc, newFacade, TMP, unconfirmedOwner } from './helpers/fixtures';
+import { approvedAppendix, approvedDoc, newFacade, TMP, unconfirmedOwner, payOwner } from './helpers/fixtures';
 import { Case, I, single, UPC } from './helpers/golden-case';
 
 // The money aggregates for the screens (D-142, 17 N4..N19) on synthetic golden-style data.
@@ -64,14 +64,14 @@ describe('the payout gate field and the payout button agree (N19)', () => {
     const c = await g27();
     const p = c.owners.get('P') as string;
     expect((await c.f.ownerBalance(p)).payout).toEqual({ allowed: true, reason: null, amountCents: 500 });
-    const op = await c.f.createPayout(p, { labelId: c.f.testLabels['0to8'] });
+    const op = await payOwner(c.f, p, { labelId: c.f.testLabels['0to8'] });
     expect(op.amountCents).toBe(500);
     const blocked = (await c.f.ownerBalance(p)).payout;
     expect(blocked).toEqual({ allowed: false, reason: 'payout_blocked', amountCents: 500 });
-    await expect(c.f.createPayout(p, { labelId: c.f.testLabels['0to8'] })).rejects.toMatchObject({ code: 'payout_blocked' });
+    await expect(payOwner(c.f, p, { labelId: c.f.testLabels['0to8'] })).rejects.toMatchObject({ code: 'payout_blocked' });
     await c.f.attachPaymentProof(op.id, { fileRef: 'dummy://proof.pdf' });
     expect((await c.f.ownerBalance(p)).payout).toMatchObject({ allowed: false, reason: 'nothing_to_pay' });
-    await expect(c.f.createPayout(p, { labelId: c.f.testLabels['0to8'] })).rejects.toMatchObject({ code: 'nothing_to_pay' });
+    await expect(payOwner(c.f, p, { labelId: c.f.testLabels['0to8'] })).rejects.toMatchObject({ code: 'nothing_to_pay' });
     // the owner with no income at all
     const a = c.owners.get('A') as string;
     expect((await c.f.ownerBalance(a)).payout.allowed).toBe(true);
@@ -82,7 +82,7 @@ describe('the payout gate field and the payout button agree (N19)', () => {
     const p = c.owners.get('P') as string;
     const gate = (await c.f.ownerBalance(p)).payout;
     expect(gate).toEqual({ allowed: false, reason: 'below_threshold', amountCents: 500 });
-    await expect(c.f.createPayout(p, { labelId: c.f.testLabels['0to8'] })).rejects.toMatchObject({ code: 'below_threshold' });
+    await expect(payOwner(c.f, p, { labelId: c.f.testLabels['0to8'] })).rejects.toMatchObject({ code: 'below_threshold' });
   });
 
   it('owner_not_confirmed: an owner without an approved contract', async () => {
@@ -99,7 +99,7 @@ describe('the payout gate field and the payout button agree (N19)', () => {
     });
     const gate = (await c.f.ownerBalance(u.owner.id)).payout;
     expect(gate.reason).toBe('owner_not_confirmed');
-    await expect(c.f.createPayout(u.owner.id, { labelId: c.f.testLabels['0to8'] })).rejects.toMatchObject({ code: 'owner_not_confirmed' });
+    await expect(payOwner(c.f, u.owner.id, { labelId: c.f.testLabels['0to8'] })).rejects.toMatchObject({ code: 'owner_not_confirmed' });
   });
 
   it('a balance over the API carries payout', async () => {
@@ -153,12 +153,12 @@ async function world() {
   await c.f.createOperation({ labelId: c.f.testLabels['0to8'],
     direction: 'out',
     amount: '5',
-    ownerId: c.owners.get('M') as string,
+    artistId: c.id('M'),
     date: '2026-04-02',
     comment: 'migration',
     migration: true,
   });
-  await c.f.createPayout(c.owners.get('A') as string, { labelId: c.f.testLabels['0to8'] }); // deferred: blocks A
+  await payOwner(c.f, c.owners.get('A') as string, { labelId: c.f.testLabels['0to8'] }); // deferred: blocks A
   return { c, u };
 }
 
@@ -456,7 +456,7 @@ describe('GET /documents/:id/uses (N13)', () => {
 describe('the payout snapshot (N15)', () => {
   it('the stored snapshot fits payoutSnapshotSchema', async () => {
     const c = await g27();
-    const op = await c.f.createPayout(c.owners.get('P') as string, { labelId: c.f.testLabels['0to8'] });
+    const op = await payOwner(c.f, c.owners.get('P') as string, { labelId: c.f.testLabels['0to8'] });
     const res = await request(appOf(c)).get(`/api/v1/settlements/operations/${op.id}/snapshot`).expect(200);
     const { payoutSnapshotSchema } = await import('@erp/shared/api-responses');
     expect(payoutSnapshotSchema.parse(res.body).amountCents).toBe(500);

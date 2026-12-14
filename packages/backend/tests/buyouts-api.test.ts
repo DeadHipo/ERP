@@ -81,7 +81,7 @@ describe('the buyout registry through the facade (D-322)', () => {
     expect([active.state, active.items[0]?.state]).toEqual(['active', 'active']);
     expect((await c.amounts(I(1), '2026-03')).amounts).toEqual({ B: '25' });
     // the price: an operation of kind buyout citing the document of the deal
-    const op = await f.createOperation({ kind: 'buyout', direction: 'out', amount: '12.50', ownerId: ownerA, date: '2026-03-10', documentId: pending.id, comment: 'price', labelId: f.testLabels['0to8'] });
+    const op = await f.createOperation({ kind: 'buyout', direction: 'out', amount: '12.50', artistId: c.id('A'), date: '2026-03-10', documentId: pending.id, comment: 'price', labelId: f.testLabels['0to8'] });
     const priced = await f.getBuyout(waiting.id);
     expect([priced.priceCents, priced.priceOperations.map((o) => o.id)]).toEqual([1250, [op.id]]);
     expect((await f.listBuyouts({ state: 'active' })).items.map((d) => [d.id, d.priceCents, d.activeItemCount, d.pseudonyms])).toEqual([[waiting.id, 1250, 1, ['A']]]);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ZERO } from '../src/shared/money';
 import { calculate, reconcile } from '../src/facade/calculation';
 import { MASTER_LAYERS, type NamedLayer } from '../src/facade/layers';
-import { approvedDoc, assumptionDoc, confirmedOwner, writeB17 } from './helpers/fixtures';
+import { approvedDoc, assumptionDoc, confirmedOwner, writeB17, payOwner, publishingTo } from './helpers/fixtures';
 import { ACC1, ACC2, Case, I, single, UPC } from './helpers/golden-case';
 
 /** A whole-share item of the buyout registry (D-321) on a deal of the seller's owner, under a document of kind buyout. */
@@ -463,7 +463,7 @@ describe('golden master cases (12 §Master cases), end to end', () => {
     c.f.createOperation({ labelId: c.f.testLabels['0to8'],
       direction: 'out',
       amount,
-      ownerId: c.owners.get(name) as string,
+      artistId: c.id(name),
       date,
       comment: 'migration',
       migration: true,
@@ -983,7 +983,7 @@ describe('golden master cases (12 §Master cases), end to end', () => {
     });
     it('a button payout without proof does not count; deactivated (transfer failed) it unblocks', async () => {
       const c = await base();
-      const op = await c.f.createPayout(c.owners.get('A') as string, { labelId: c.f.testLabels['0to8'] });
+      const op = await payOwner(c.f, c.owners.get('A') as string, { labelId: c.f.testLabels['0to8'] });
       expect(op.amountCents).toBe(5000);
       let b = await c.balance('A');
       expect([b.total.paid, b.total.payable].map((x) => x.toFixed())).toEqual(['0', '50']);
@@ -1011,7 +1011,7 @@ describe('golden master cases (12 §Master cases), end to end', () => {
       expect(await payable()).toBe('45');
       await c.f.modules.settlements.deactivate(ded.id, 'entered by mistake');
       expect(await payable()).toBe('55');
-      const payout = await c.f.createPayout(c.owners.get('A') as string, { labelId: c.f.testLabels['0to8'] });
+      const payout = await payOwner(c.f, c.owners.get('A') as string, { labelId: c.f.testLabels['0to8'] });
       expect(payout.amountCents).toBe(5500);
       await c.f.attachPaymentProof(payout.id, { fileRef: 'dummy://proof.pdf' });
       let b = await c.balance('A');
@@ -1059,7 +1059,7 @@ describe('G50 (D-168): the label as a book', () => {
       };
     };
     expect(await books()).toEqual({ total: ['80', '50', '0', '30'], '0to8': ['50', '40', '0', '10'], Echo8: ['30', '10', '0', '20'] });
-    const p = await f.createPayout(owner, { labelId: f.testLabels['0to8'] });
+    const p = await payOwner(f, owner, { labelId: f.testLabels['0to8'] });
     expect([p.amountCents, p.labelId]).toEqual([1000, f.testLabels['0to8']]);
     await f.attachPaymentProof(p.id, { fileRef: 'dummy://proof-2.pdf' });
     expect(await books()).toEqual({ total: ['80', '50', '10', '20'], '0to8': ['50', '40', '10', '0'], Echo8: ['30', '10', '0', '20'] });
@@ -1184,7 +1184,7 @@ describe('G55 (D-169): a B17 statement sits in the book of its label', () => {
     expect(underEcho.publishing.map((p) => [p.period, p.amount.toFixed(), p.category])).toEqual([['2026-Q2', '30', 'B']]);
     const underZero = await f.ownerBalance(owner, {}, zero);
     expect([underZero.payout.reason, underZero.total.payable.toFixed(), underZero.publishing.length]).toEqual([null, '50', 0]);
-    await expect(f.createPayout(owner, { labelId: echo })).rejects.toMatchObject({ code: 'no_contract_for_label' });
+    await expect(payOwner(f, owner, { labelId: echo })).rejects.toMatchObject({ code: 'no_contract_for_label' });
     // the reconciliation row of B17 is the one book Echo8
     const row = (await f.reconciliation()).find((x) => x.source === 'b17');
     expect(Object.keys(row?.byLabel ?? {})).toEqual(['Echo8']);
@@ -1220,7 +1220,7 @@ describe('G56 (D-169): a payout under a label requires an approved contract with
     await f.setDocumentLabel(contractDoc?.id as string, zero);
     expect(await gates()).toEqual([[true, null, '80'], [true, null, '50'], [false, 'no_contract_for_label', '30']]);
     expect((await f.ownerPayables({ label: echo })).items.find((x) => x.ownerId === owner)?.payout.reason).toBe('no_contract_for_label');
-    await expect(f.createPayout(owner, { labelId: echo })).rejects.toMatchObject({
+    await expect(payOwner(f, owner, { labelId: echo })).rejects.toMatchObject({
       statusCode: 422,
       code: 'no_contract_for_label',
       details: { labelId: echo },
@@ -1232,9 +1232,9 @@ describe('G56 (D-169): a payout under a label requires an approved contract with
     // no contract at all stays owner_not_confirmed, under a label too
     await f.modules.owners.attachFile(contractDoc?.id as string, 'dummy://again.pdf'); // re-attaching drops the approval
     expect((await f.ownerBalance(owner, {}, echo)).payout.reason).toBe('owner_not_confirmed');
-    await expect(f.createPayout(owner, { labelId: echo })).rejects.toMatchObject({ code: 'owner_not_confirmed' });
+    await expect(payOwner(f, owner, { labelId: echo })).rejects.toMatchObject({ code: 'owner_not_confirmed' });
     await f.modules.owners.approveDocument(contractDoc?.id as string, 'manager');
-    const p = await f.createPayout(owner, { labelId: zero });
+    const p = await payOwner(f, owner, { labelId: zero });
     expect([p.amountCents, p.labelId]).toEqual([5000, zero]);
     const total = await c.balance('A');
     expect([total.total.earned, total.total.payable].map((x) => x.toFixed())).toEqual(['80', '80']); // deferred: not paid yet
@@ -1256,7 +1256,7 @@ describe('G57–G60 (D-173): buyout, forgiveness, write-off and adjustment in th
     const owner = c.owners.get('A') as string;
     const zero = f.testLabels['0to8'];
     const doc = await approvedDoc(f, 'buyout', owner);
-    const buyout = await f.createOperation({ kind: 'buyout', direction: 'out', amount: '1000', ownerId: owner, date: '2026-04-01', documentId: doc.id, comment: 'buyout', labelId: zero });
+    const buyout = await f.createOperation({ kind: 'buyout', direction: 'out', amount: '1000', artistId: c.id('A'), date: '2026-04-01', documentId: doc.id, comment: 'buyout', labelId: zero });
     expect([buyout.kind, buyout.area, buyout.labelSource]).toEqual(['buyout', 'master', 'operator']);
     // without its proof the buyout does not count and does not block: the button pays 50.00
     let b = await c.balance('A');
@@ -1266,10 +1266,10 @@ describe('G57–G60 (D-173): buyout, forgiveness, write-off and adjustment in th
     expect([b.total.earned, b.total.paid, b.total.buyouts, b.total.payable].map((x) => x.toFixed())).toEqual(['50', '0', '1000', '50']);
     expect([b.byLabel['0to8']?.buyouts.toFixed(), b.total.byArea.master.buyouts.toFixed(), b.blockingPayouts]).toEqual(['1000', '1000', []]);
     await c.verify();
-    const payout = await f.createPayout(owner, { labelId: zero });
+    const payout = await payOwner(f, owner, { labelId: zero });
     expect(payout.amountCents).toBe(5000);
     // control: the same 1 000 as a migrated payout would take payable to −950
-    await f.createOperation({ direction: 'out', amount: '1000', ownerId: owner, date: '2026-04-01', comment: 'control', migration: true, labelId: zero });
+    await f.createOperation({ direction: 'out', amount: '1000', artistId: c.id('A'), date: '2026-04-01', comment: 'control', migration: true, labelId: zero });
     b = await c.balance('A');
     expect([b.total.paid, b.total.payable].map((x) => x.toFixed())).toEqual(['1000', '-950']);
   });
@@ -1312,7 +1312,7 @@ describe('G57–G60 (D-173): buyout, forgiveness, write-off and adjustment in th
       statusCode: 422,
       code: 'forgiveness_before_advance',
     });
-    const payout = await f.createOperation({ direction: 'out', amount: '0.01', ownerId: owner, date: '2026-04-01', comment: 'a payout', migration: true, labelId: zero });
+    const payout = await f.createOperation({ direction: 'out', amount: '0.01', artistId: c.id('A'), date: '2026-04-01', comment: 'a payout', migration: true, labelId: zero });
     await f.deactivateOperation(payout.id, 'only for the refusal');
     await expect(f.forgiveAdvance(payout.id, { amount: '5', date: '2026-04-10', documentId: decision.id, comment: 'wrong' })).rejects.toMatchObject({
       statusCode: 422,
@@ -1341,9 +1341,10 @@ describe('G57–G60 (D-173): buyout, forgiveness, write-off and adjustment in th
     await f.modules.owners.addOwnerAlias(owner, 'OWNER, A');
     await f.setPublishingTerms({ ownerId: owner, percent: '50', validFrom: '2020-01-01', documentId: (await approvedDoc(f, 'contract', owner)).id });
     await f.ingestB17(await writeB17('Q22026', [{ writer: 'OWNER, A', title: 'Song', payable: '60' }]), zero);
+    await publishingTo(f, owner, c.id('A')); // D-362: the publishing is paid on its pseudonym
     const basis = await approvedDoc(f, 'adjustment_basis', owner);
     const writeoff = (amount: string, area?: 'master' | 'publishing') =>
-      f.createOperation({ kind: 'writeoff', direction: 'in', amount, ownerId: owner, date: '2026-07-01', documentId: basis.id, comment: 'write-off', labelId: zero, ...(area ? { area } : {}) });
+      f.createOperation({ kind: 'writeoff', direction: 'in', amount, artistId: c.id('A'), date: '2026-07-01', documentId: basis.id, comment: 'write-off', labelId: zero, ...(area ? { area } : {}) });
     await expect(writeoff('31')).rejects.toMatchObject({ statusCode: 422, code: 'writeoff_exceeds', details: { available: '30' } });
     await expect(writeoff('5', 'master')).rejects.toMatchObject({ statusCode: 400, code: 'writeoff_area' });
     const op = await writeoff('20');
@@ -1356,7 +1357,7 @@ describe('G57–G60 (D-173): buyout, forgiveness, write-off and adjustment in th
     await expect(writeoff('11')).rejects.toMatchObject({ code: 'writeoff_exceeds', details: { available: '10' } });
     // the button of the publishing area pays min(payable of the area 10, payable of the book 60) = 10.00 (D-173 К10)
     expect((await f.ownerBalance(owner, { area: 'publishing' }, zero)).payout.amountCents).toBe(1000);
-    const paid = await f.createPayout(owner, { labelId: zero, area: 'publishing' });
+    const paid = await payOwner(f, owner, { labelId: zero, area: 'publishing' });
     expect([paid.amountCents, paid.area]).toEqual([1000, 'publishing']);
     expect(((await f.modules.settlements.getSnapshot(paid.id)) as { area: string; payoutByArtist: { key: string }[] }).area).toBe('publishing');
     await c.verify();
@@ -1369,7 +1370,7 @@ describe('G57–G60 (D-173): buyout, forgiveness, write-off and adjustment in th
     const owner = c.owners.get('A') as string;
     const basis = await approvedDoc(f, 'adjustment_basis', owner);
     const adjust = (amount: string) =>
-      f.createOperation({ kind: 'adjustment', direction: 'in', amount, ownerId: owner, date: '2026-10-15', documentId: basis.id, comment: 'adjustment', labelId: zero });
+      f.createOperation({ kind: 'adjustment', direction: 'in', amount, artistId: c.id('A'), date: '2026-10-15', documentId: basis.id, comment: 'adjustment', labelId: zero });
     await adjust('-170.55');
     let b = await c.balance('A');
     expect([b.total.adjustments, b.total.payable].map((x) => x.toFixed())).toEqual(['170.55', '220.55']);
@@ -1380,7 +1381,7 @@ describe('G57–G60 (D-173): buyout, forgiveness, write-off and adjustment in th
     expect([b.payout.allowed, b.payout.amountCents]).toEqual([true, 20000]);
     // asOf 2026-09: the adjustments of 2026-10-15 are not in the cut, payable 50 (D-173 §3.3)
     expect((await f.ownerBalance(owner, { asOf: '2026-09' })).total.payable.toFixed()).toBe('50');
-    await expect(f.createOperation({ kind: 'adjustment', direction: 'in', amount: '1', ownerId: owner, date: '2026-10-15', comment: 'no basis', labelId: zero })).rejects.toMatchObject({
+    await expect(f.createOperation({ kind: 'adjustment', direction: 'in', amount: '1', artistId: c.id('A'), date: '2026-10-15', comment: 'no basis', labelId: zero })).rejects.toMatchObject({
       code: 'document_required',
     });
     await c.verify();
