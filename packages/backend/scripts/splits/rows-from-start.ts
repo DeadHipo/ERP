@@ -9,7 +9,8 @@
  *
  *   npx tsx packages/backend/scripts/splits/rows-from-start.ts <plan.json> [--apply] [--operator <login>] [--org <id>]
  *
- * plan.json: { "documentTitle": "…", "fileRef": "…", "pseudonyms": ["…"], "skipIsrcs": ["…"] }. The document is a
+ * plan.json: { "documentTitle": "…", "fileRef": "…", "pseudonyms": ["…"], "skipIsrcs": ["…"], "from": "YYYY-MM-01" }
+ * (`from`: the rows act from that date instead of the start of the track). The document is a
  * `label_decision` created and approved on the first apply. Dry run by default; `--apply` writes all or nothing.
  * Idempotent: a track already changed has the pseudonym in its first live version.
  */
@@ -23,6 +24,10 @@ interface Plan {
   fileRef: string;
   pseudonyms: string[];
   skipIsrcs?: string[];
+  /** Instead of the start of the track: the rows act from this date (inside the first version). */
+  from?: string;
+  /** The decision named in the note of the new versions (D-353 by default). */
+  decision?: string;
 }
 
 const args = process.argv.slice(2);
@@ -70,9 +75,14 @@ try {
       left.push({ isrc, why: `more than one version before ${late.map(nameOf).join(', ')}: ${versions.map((v) => `${v.validFrom}: ${show(v.shares)}`).join(' ; ')}` });
       continue;
     }
+    const from = plan.from ?? first.validFrom;
+    if (from < first.validFrom || from >= next.validFrom) {
+      left.push({ isrc, why: `the date ${from} is outside the first version ${first.validFrom}…${next.validFrom}` });
+      continue;
+    }
     todo.push({
       isrc,
-      from: first.validFrom,
+      from,
       until: next.validFrom,
       who: late.map(nameOf),
       rows: next.shares.map((r) => ({ artistId: r.artistId, percent: r.percent, isMc: Boolean(r.isMc) })),
@@ -98,7 +108,7 @@ try {
         );
         removed.push(...parts.map((p) => ({ ...p, pseudonym: nameOf(p.artistId) })));
         await f.modules.splits.deleteParticipations(parts.map((p) => p.id));
-        await f.changeSplit({ isrc: t.isrc, from: t.from, shares: t.rows, documentId: approved.id, note: `с начала трека: ${t.who.join(', ')} (D-353)` });
+        await f.changeSplit({ isrc: t.isrc, from: t.from, shares: t.rows, documentId: approved.id, note: `${plan.from ? `с ${plan.from}` : 'с начала трека'}: ${t.who.join(', ')} (${plan.decision ?? 'D-353'})` });
       }
     });
   }
