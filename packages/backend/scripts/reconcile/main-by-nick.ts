@@ -162,10 +162,12 @@ try {
     }
   }
   const financeSeen = new Set<string>();
-  const financeByNorm = new Map(Object.entries(finance).map(([k, v]) => [normalizeName(k), { name: k, ...v }]));
+  // the FINANCE sheet writes ß as SS («SSINO» is the nickname ßino)
+  const financeKey = (n: string) => normalizeName(n).replace(/ß/g, 'ss');
+  const financeByNorm = new Map(Object.entries(finance).map(([k, v]) => [financeKey(k), { name: k, ...v }]));
   for (const [key, m] of main)
     for (const n of m.nicknames) {
-      const f = financeByNorm.get(normalizeName(n));
+      const f = financeByNorm.get(financeKey(n));
       if (!f || financeSeen.has(`${key}|${f.name}`)) continue;
       financeSeen.add(`${key}|${f.name}`);
       m.financeIncome = m.financeIncome.add(f.income);
