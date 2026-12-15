@@ -6,8 +6,11 @@
  *
  * GET /api/packet → { builtAt, questions, answers: { [questionId]: the latest answer } }
  * POST /api/answers { questionId, optionId | null, text, by, forwardTo } → the stored answer
- * Listens on 127.0.0.1 only: the packet holds money per pseudonym.
+ * Listens on 127.0.0.1 by default: the packet holds money per pseudonym. `HOST=0.0.0.0` opens it to the network and
+ * then an access key is required (`DECISIONS_KEY`, or the file named by `DECISIONS_KEY_FILE`, at least 24 characters):
+ * the first visit is `/?k=<key>`, which sets a cookie and redirects to the clean address; without it every route is 401.
  */
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import express from 'express';
@@ -32,7 +35,34 @@ const readAnswers = (): Answer[] =>
     : [];
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
+const host = process.env.HOST ?? '127.0.0.1';
+const local = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+const key = (process.env.DECISIONS_KEY ?? (process.env.DECISIONS_KEY_FILE ? readFileSync(process.env.DECISIONS_KEY_FILE, 'utf8') : '')).trim();
+if (!local && key.length < 24) {
+  console.error(`HOST=${host} opens the form to the network: set DECISIONS_KEY or DECISIONS_KEY_FILE (at least 24 characters)`);
+  process.exit(1);
+}
+const digest = (v: string): Buffer => createHash('sha256').update(v).digest();
+const isKey = (v: unknown): boolean => typeof v === 'string' && timingSafeEqual(digest(v), digest(key));
+const COOKIE = 'decisions_key';
+
 const app = express();
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' });
+  if (!key) return void next();
+  if (isKey(req.query.k)) {
+    const secure = req.get('x-forwarded-proto') === 'https' ? '; Secure' : '';
+    res.set('Set-Cookie', `${COOKIE}=${encodeURIComponent(key)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`);
+    const rest = new URLSearchParams(req.query as Record<string, string>);
+    rest.delete('k');
+    const tail = rest.toString();
+    return void res.redirect(302, tail ? `${req.path}?${tail}` : req.path);
+  }
+  const sent = (req.get('cookie') ?? '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`));
+  if (sent && isKey(decodeURIComponent(sent.slice(COOKIE.length + 1)))) return void next();
+  res.status(401).type('text').send('Нет доступа: откройте ссылку с ключом.');
+});
 app.use(express.json({ limit: '64kb' }));
 app.get('/', (_req, res) => {
   res.type('html').send(readFileSync(pagePath, 'utf8'));
@@ -56,6 +86,6 @@ app.post('/api/answers', (req, res) => {
 });
 
 const port = Number.parseInt(process.env.PORT ?? '3170', 10);
-app.listen(port, '127.0.0.1', () => {
-  console.log(`decisions: http://127.0.0.1:${port} (${packetPath})`);
+app.listen(port, host, () => {
+  console.log(`decisions: http://${host}:${port} (${packetPath})${key ? ', access by key' : ''}`);
 });
