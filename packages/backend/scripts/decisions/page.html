@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения по сверке 0to8</title>
+<style>
+/* Layout: three columns on a desk (queue, the question, its data); one column on a phone, the data under the question. */
+:root {
+  --bg: #f3f4f1; --panel: #ffffff; --ink: #1c2321; --muted: #66706c; --line: #dcdfd9;
+  --accent: #0f5c4d; --accent-soft: #e2efe9; --stake: #8a5a00; --stake-soft: #fbf0d4; --mark: #fff3c2;
+  --ok: #1f7a4d; --ok-soft: #e1f2e8; --fwd: #6a4fa3; --fwd-soft: #ece7f6;
+  --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #141917; --panel: #1d2421; --ink: #e7ebe8; --muted: #98a39e; --line: #313a36;
+    --accent: #6fcdb5; --accent-soft: #1f3a33; --stake: #f0c36a; --stake-soft: #3a3016; --mark: #4a4218;
+    --ok: #74d39c; --ok-soft: #1c3a2a; --fwd: #b9a3ea; --fwd-soft: #2c2640;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141917; --panel: #1d2421; --ink: #e7ebe8; --muted: #98a39e; --line: #313a36;
+  --accent: #6fcdb5; --accent-soft: #1f3a33; --stake: #f0c36a; --stake-soft: #3a3016; --mark: #4a4218;
+  --ok: #74d39c; --ok-soft: #1c3a2a; --fwd: #b9a3ea; --fwd-soft: #2c2640;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font); display: flex; flex-direction: column; }
+button, input, textarea, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+header .grow { flex: 1; }
+header label { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+header input, header select { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 5px 8px; width: 150px; }
+#progress { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px minmax(360px, 520px) minmax(0, 1fr); }
+main > section { min-height: 0; overflow-y: auto; }
+#queue { border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.qitem { text-align: left; border: 1px solid transparent; background: none; border-radius: 8px; padding: 8px 10px; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+.qitem:hover { background: var(--panel); }
+.qitem[aria-current="true"] { background: var(--panel); border-color: var(--line); }
+.qitem .t { font-size: 13.5px; line-height: 1.35; }
+.qitem .s { font-size: 12.5px; color: var(--stake); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qitem .m { grid-column: 1 / -1; font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.chip { font-size: 11.5px; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.chip.open { background: var(--stake-soft); color: var(--stake); }
+.chip.done { background: var(--ok-soft); color: var(--ok); }
+.chip.fwd { background: var(--fwd-soft); color: var(--fwd); }
+#card { padding: 20px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.meta { display: flex; justify-content: space-between; gap: 12px; align-items: center; color: var(--muted); font-size: 13px; }
+.stake { background: var(--stake-soft); color: var(--stake); border-radius: 8px; padding: 3px 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.card h2 { margin: 0; font-size: 20px; line-height: 1.3; text-wrap: balance; }
+.sub { color: var(--muted); margin: -8px 0 0; }
+.card h3 { margin: 4px 0 -8px; font-size: 13px; text-transform: none; color: var(--muted); font-weight: 600; }
+.story { margin: 0; max-width: 62ch; }
+.scen { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.scen div { background: var(--bg); border-radius: 8px; padding: 10px 12px; }
+.scen .l { font-size: 12.5px; color: var(--muted); }
+.scen .v { font-weight: 650; font-variant-numeric: tabular-nums; }
+.scen .n { font-size: 12.5px; color: var(--muted); }
+.opts { display: flex; flex-direction: column; gap: 8px; }
+.opt { text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+.opt:hover { border-color: var(--accent); }
+.opt[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.opt .a { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ghost { border: 1px solid var(--line); background: none; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.ghost:hover { border-color: var(--accent); }
+textarea, .field { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+textarea { min-height: 84px; resize: vertical; }
+.send { background: var(--accent); color: var(--panel); border: 0; border-radius: 8px; padding: 9px 14px; cursor: pointer; font-weight: 600; }
+.send:disabled { opacity: .45; cursor: default; }
+.answered { background: var(--ok-soft); color: var(--ink); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+.answered.fwd { background: var(--fwd-soft); }
+.answered small { color: var(--muted); display: block; }
+.err { color: #b3261e; font-size: 13px; }
+.note { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 10px; margin: 0; }
+#data { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; }
+.tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.tab { border: 0; background: none; padding: 7px 12px; border-bottom: 2px solid transparent; cursor: pointer; color: var(--muted); }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.pane { padding: 12px 16px 24px; }
+.pane .hint { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 13px; width: 100%; }
+th, td { text-align: left; padding: 5px 9px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+td:last-child:not(.num) { white-space: normal; min-width: 220px; }
+.md td, .md th { white-space: normal; }
+th { position: sticky; top: 0; color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.code { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+tr.hi td { background: var(--mark); }
+.md h1 { font-size: 17px; } .md h2 { font-size: 15px; margin-top: 20px; } .md h3 { font-size: 14px; }
+.md p, .md li { max-width: 75ch; } .md code { font-family: var(--mono); font-size: 12px; background: var(--bg); padding: 0 3px; border-radius: 3px; }
+.quote { border-left: 3px solid var(--accent); padding: 4px 12px; margin: 0 0 12px; }
+.quote small { color: var(--muted); }
+.empty { color: var(--muted); padding: 24px; }
+@media (max-width: 980px) {
+  html, body { height: auto; }
+  main { display: block; }
+  main > section { overflow: visible; }
+  #queue { border: 0; border-bottom: 1px solid var(--line); flex-direction: row; overflow-x: auto; }
+  .qitem { min-width: 220px; }
+  #card { padding: 12px; }
+  #data { border: 0; border-top: 1px solid var(--line); }
+  body.single #queue, body.single header .filter { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Решения по сверке 0to8</h1>
+  <span id="progress"></span>
+  <span class="grow"></span>
+  <label class="filter" for="who-filter">Кому <select id="who-filter"><option value="">все</option></select></label>
+  <label for="me">Кто отвечает <input id="me" autocomplete="name" placeholder="имя"></label>
+</header>
+<main>
+  <section id="queue" aria-label="Очередь вопросов"></section>
+  <section id="card"></section>
+  <section id="data" aria-label="Исходные данные"></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const money = (v) => { const n = Number(v); return Number.isFinite(n) ? n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : esc(v); };
+const state = { questions: [], answers: {}, current: null, tab: {}, mode: null, filter: '' };
+const params = new URLSearchParams(location.search);
+// Inside Telegram the mini app tells who opened it; in a browser the name is typed once and kept.
+const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
+$('me').value = tgUser ? [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ') : (localStorage.getItem('decisions.me') || '');
+$('me').addEventListener('input', () => { localStorage.setItem('decisions.me', $('me').value.trim()); renderCard(); });
+$('who-filter').addEventListener('change', (e) => { state.filter = e.target.value; renderQueue(); });
+
+const statusOf = (q) => { const a = state.answers[q.id]; return !a ? 'open' : a.forwardTo ? 'fwd' : 'done'; };
+const STATUS = { open: 'ждёт ответа', done: 'отвечено', fwd: 'передано' };
+const visible = () => state.questions.filter((q) => !state.filter || q.to === state.filter);
+
+function renderQueue() {
+  const list = visible();
+  $('progress').textContent = `отвечено ${state.questions.filter((q) => statusOf(q) === 'done').length} из ${state.questions.length}`;
+  $('queue').innerHTML = list.map((q) => `<button class="qitem" data-id="${esc(q.id)}" aria-current="${q.id === state.current}">
+    <span class="t">${esc(q.title)}</span><span class="s">${Number(q.stake) ? '$' + money(q.stake).replace(/,00$/, '') : ''}</span>
+    <span class="m"><span class="chip ${statusOf(q)}">${STATUS[statusOf(q)]}</span>${esc(q.to)}</span></button>`).join('') || '<p class="empty">Вопросов нет.</p>';
+  $('queue').querySelectorAll('.qitem').forEach((b) => b.addEventListener('click', () => select(b.dataset.id)));
+}
+
+function select(id) {
+  state.current = id; state.mode = null;
+  history.replaceState(null, '', `?q=${encodeURIComponent(id)}`);
+  renderQueue(); renderCard(); renderData();
+}
+
+function renderCard() {
+  const q = state.questions.find((x) => x.id === state.current);
+  if (!q) { $('card').innerHTML = '<p class="empty">Выберите вопрос слева.</p>'; return; }
+  const a = state.answers[q.id];
+  const n = state.questions.indexOf(q) + 1;
+  const chosen = a && q.options.find((o) => o.id === a.optionId);
+  const answered = !a ? '' : `<div class="answered ${a.forwardTo ? 'fwd' : ''}">${a.forwardTo ? `Передано: <b>${esc(a.forwardTo)}</b>` : chosen ? `Ответ: <b>${esc(chosen.label)}</b>` : 'Ответ своими словами'}
+      ${a.text ? `<div>${esc(a.text)}</div>` : ''}${chosen ? `<small>Что будет сделано: ${esc(chosen.action)}</small>` : ''}<small>${esc(a.by)}, ${new Date(a.at).toLocaleString('ru-RU')}. Можно ответить заново ниже.</small></div>`;
+  $('card').innerHTML = `<article class="card">
+    <div class="meta"><span>Вопрос ${n} из ${state.questions.length} · ${esc(q.to)}</span>${Number(q.stake) ? `<span class="stake">на кону $${money(q.stake).replace(/,00$/, '')}</span>` : ''}</div>
+    <h2>${esc(q.title)}</h2>${q.subtitle ? `<p class="sub">${esc(q.subtitle)}</p>` : ''}
+    <h3>Что случилось</h3><p class="story">${esc(q.story)}</p>
+    <div class="scen">${q.scenarios.map((s) => `<div><div class="l">${esc(s.label)}</div><div class="v">${esc(s.value)}</div><div class="n">${esc(s.note || '')}</div></div>`).join('')}</div>
+    ${answered}
+    <div class="opts">${q.options.map((o) => `<button class="opt" data-opt="${esc(o.id)}" aria-pressed="${state.mode === 'opt:' + o.id}">${esc(o.label)}<span class="a">Что будет сделано: ${esc(o.action)}</span></button>`).join('')}</div>
+    <div class="row"><button class="ghost" data-mode="other" aria-pressed="${state.mode === 'other'}">Иначе, напишу</button><button class="ghost" data-mode="fwd" aria-pressed="${state.mode === 'fwd'}">Не ко мне</button></div>
+    <div id="form"></div>
+    <p class="note">Ответ ничего не меняет в базе сам: по нему готовится правка, она прогоняется пробно и вносится отдельно.</p>
+  </article>`;
+  $('card').querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => { state.mode = 'opt:' + b.dataset.opt; renderCard(); }));
+  $('card').querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { state.mode = b.dataset.mode; renderCard(); }));
+  renderForm(q);
+}
+
+function renderForm(q) {
+  const box = $('form');
+  if (!state.mode) { box.innerHTML = ''; return; }
+  const me = $('me').value.trim();
+  const isOpt = state.mode.startsWith('opt:');
+  box.innerHTML = `${state.mode === 'fwd' ? '<input class="field" id="fwd-to" placeholder="Кому передать вопрос" style="margin-bottom:8px">' : ''}
+    <textarea id="answer-text" placeholder="${isOpt ? 'Комментарий к ответу, если нужен' : state.mode === 'fwd' ? 'Что передать вместе с вопросом, если нужно' : 'Ваш ответ своими словами'}"></textarea>
+    <div style="display:flex;gap:12px;align-items:center;margin-top:8px"><button class="send" id="send">${state.mode === 'fwd' ? 'Передать' : 'Отправить ответ'}</button><span class="err" id="err">${me ? '' : 'Впишите имя в поле «Кто отвечает» вверху.'}</span></div>`;
+  $('send').disabled = !me;
+  $('send').addEventListener('click', async () => {
+    const text = $('answer-text').value.trim();
+    const forwardTo = state.mode === 'fwd' ? $('fwd-to').value.trim() : '';
+    if (state.mode === 'other' && !text) { $('err').textContent = 'Напишите ответ.'; return; }
+    if (state.mode === 'fwd' && !forwardTo) { $('err').textContent = 'Укажите, кому передать.'; return; }
+    $('send').disabled = true;
+    const res = await fetch('/api/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ questionId: q.id, optionId: isOpt ? state.mode.slice(4) : null, text, forwardTo, by: me }) });
+    if (!res.ok) { $('err').textContent = 'Ответ не сохранён. Проверьте, что сервер формы запущен, и отправьте ещё раз.'; $('send').disabled = false; return; }
+    state.answers[q.id] = await res.json(); state.mode = null;
+    renderQueue(); renderCard();
+  });
+}
+
+function mdToHtml(md) {
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  const out = []; let table = null; let list = false;
+  const flush = () => { if (table) { out.push('<div class="scroll"><table>' + table.map((r, i) => '<tr>' + r.map((c) => `<${i ? 'td' : 'th'}>${inline(c)}</${i ? 'td' : 'th'}>`).join('') + '</tr>').join('') + '</table></div>'); table = null; } if (list) { out.push('</ul>'); list = false; } };
+  for (const line of md.split('\n')) {
+    if (line.trim().startsWith('|')) { if (list) flush(); const cells = line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()); if (cells.every((c) => /^:?-+:?$/.test(c))) continue; (table ??= []).push(cells); continue; }
+    if (/^\s*[-*] /.test(line)) { if (table) flush(); if (!list) { out.push('<ul>'); list = true; } out.push(`<li>${inline(line.replace(/^\s*[-*] /, ''))}</li>`); continue; }
+    flush();
+    const h = /^(#{1,4}) (.*)/.exec(line);
+    if (h) out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+  }
+  flush();
+  return out.join('');
+}
+
+function renderData() {
+  const q = state.questions.find((x) => x.id === state.current);
+  if (!q || !q.evidence.length) { $('data').innerHTML = '<p class="empty">Исходных данных к этому вопросу нет.</p>'; return; }
+  const idx = Math.min(state.tab[q.id] ?? 0, q.evidence.length - 1);
+  const e = q.evidence[idx];
+  let body = '';
+  if (e.kind === 'table') {
+    const isMoney = new Set(e.money || []); const hi = new Set(e.highlight || []);
+    body = `<div class="scroll"><table><thead><tr>${e.columns.map((c, i) => `<th class="${isMoney.has(i) ? 'num' : ''}">${esc(c)}</th>`).join('')}</tr></thead><tbody>${e.rows.map((r, ri) => `<tr class="${hi.has(ri) ? 'hi' : ''}">${r.map((c, i) => `<td class="${isMoney.has(i) ? 'num' : /^[A-Z]{2}[A-Z0-9]{10}$/.test(String(c)) ? 'code' : ''}">${isMoney.has(i) ? money(c) : esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  } else if (e.kind === 'quotes') {
+    body = e.quotes.map((x) => `<blockquote class="quote">${esc(x.text)}<br><small>${esc(x.who)}, ${esc(x.when)}</small></blockquote>`).join('');
+  } else body = `<div class="md">${mdToHtml(e.markdown || '')}</div>`;
+  $('data').innerHTML = `<div class="tabs" role="tablist">${q.evidence.map((t, i) => `<button class="tab" role="tab" aria-selected="${i === idx}" data-i="${i}">${esc(t.tab)}${t.rows ? ` <small>${t.rows.length}</small>` : ''}</button>`).join('')}</div>
+    <div class="pane">${e.note ? `<p class="hint">${esc(e.note)}${e.highlight?.length ? ' Строки, о которых вопрос, подсвечены.' : ''}</p>` : ''}${body}</div>`;
+  $('data').querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { state.tab[q.id] = Number(b.dataset.i); renderData(); }));
+}
+
+(async () => {
+  const res = await fetch('/api/packet');
+  if (!res.ok) { $('card').innerHTML = '<p class="empty">Пакет вопросов не загрузился. Проверьте, что сервер формы запущен.</p>'; return; }
+  const packet = await res.json();
+  state.questions = packet.questions; state.answers = packet.answers || {};
+  const tos = [...new Set(packet.questions.map((q) => q.to))];
+  $('who-filter').insertAdjacentHTML('beforeend', tos.map((t) => `<option>${esc(t)}</option>`).join(''));
+  const asked = params.get('q');
+  if (asked && params.get('single')) document.body.classList.add('single');
+  select(packet.questions.some((q) => q.id === asked) ? asked : (packet.questions.find((q) => statusOf(q) === 'open') || packet.questions[0])?.id);
+})();
+</script>
+</body>
+</html>

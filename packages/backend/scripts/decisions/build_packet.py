@@ -1,0 +1,128 @@
+"""The packet of questions for the decision form: the authored questions (text, scenarios, options, pointers to the
+data) joined with the data themselves. Read-only: the rows of Main, the per-pseudonym export of case-data.ts, the splits
+of the store (psql in the postgres container) and the investigations. Pseudonyms, ISRCs and row numbers only.
+
+  python3 -I build_packet.py <questions.src.json> <out questions.json> <json dir of case-data.ts> <cash_rows.json> <dir of investigations>
+
+A question of the source: { id, to, stake, nicks, title, subtitle, story, scenarios, options, evidence }, where
+evidence may hold mainRows, highlightRows, mainFilter [{nick, contains}], erpOps [{nick, refs}], isrcs, titleLike,
+incomeNick, quotes [{who, when, text}], report. The packet replaces `evidence` with ready tabs
+[{ tab, kind: table | text | quotes, ... }] so that a client only draws them.
+"""
+import datetime, glob, json, os, re, subprocess, sys
+
+SRC, OUT, JSON_DIR, ROWS, CASES = sys.argv[1:6]
+PSQL = ['docker', 'exec', '-i', 'royalty-erp-postgres-1', 'psql', '-U', 'erp', '-d', 'erp', '-At', '-F', '\t']
+
+rows_all = json.load(open(ROWS, encoding='utf8'))
+by_row = {r['rowNo']: r for r in rows_all}
+case_by_nick = {}
+for path in glob.glob(os.path.join(JSON_DIR, '*.json')):
+    j = json.load(open(path, encoding='utf8'))
+    case_by_nick[j['pseudonym']] = j
+
+
+def sql(text):
+    out = subprocess.run(PSQL, input=text, capture_output=True, text=True, check=True).stdout
+    return [l.split('\t') for l in out.split('\n') if l]
+
+
+def lit(values):
+    for v in values:
+        if not re.fullmatch(r"[A-Za-z0-9%_ ]+", v):
+            raise SystemExit(f'unsafe value for SQL: {v}')
+    return ','.join(f"'{v}'" for v in values)
+
+
+def main_tab(ev):
+    picked = [by_row[n] for n in ev.get('mainRows', []) if n in by_row]
+    for f in ev.get('mainFilter', []):
+        picked += [r for r in rows_all if r['nickname'] == f['nick'] and f['contains'].lower() in (r.get('comment') or '').lower()]
+    seen, rows, marks = set(), [], []
+    hi = set(ev.get('highlightRows', []))
+    for r in sorted(picked, key=lambda r: r['rowNo']):
+        if r['rowNo'] in seen:
+            continue
+        seen.add(r['rowNo'])
+        if r['rowNo'] in hi:
+            marks.append(len(rows))
+        rows.append([r['rowNo'], r.get('date') or '', r.get('reportMonth') or '', r['nickname'], r['type'], r['category'], r['amount'], r.get('comment') or ''])
+    if not rows:
+        return None
+    return {'tab': 'Строки Main', 'kind': 'table', 'note': 'Лист INCOME / EXPENSE, выгрузка от 14.12.2026.', 'columns': ['Строка', 'Дата', 'Месяц отчёта', 'Ник', 'Тип', 'Категория', 'Сумма', 'Комментарий'], 'money': [6], 'rows': rows, 'highlight': marks}
+
+
+def ops_tab(ev):
+    rows, marks = [], []
+    for spec in ev.get('erpOps', []):
+        j = case_by_nick.get(spec['nick'])
+        if not j:
+            continue
+        for o in j['operations']:
+            if any(ref == (o.get('comment') or '').split(' ')[0] for ref in spec['refs']):
+                rows.append([spec['nick'], o['date'], KIND.get(o['kind'], o['kind']), o['amount'], o.get('area') or '', (o.get('comment') or '')[:120]])
+    if not rows:
+        return None
+    return {'tab': 'Операции ERP', 'kind': 'table', 'note': 'Действующие операции в живой базе. Выключенные сюда не попадают.', 'columns': ['Ник', 'Дата', 'Вид', 'Сумма', 'Раздел', 'Откуда'], 'money': [3], 'rows': rows, 'highlight': marks}
+
+
+KIND = {'payout': 'выплата', 'advance': 'аванс', 'deduction': 'вычет', 'credit': 'начисление', 'return': 'возврат', 'buyout': 'выкуп', 'forgiveness': 'прощение', 'writeoff': 'списание', 'adjustment': 'корректировка'}
+
+
+def isrcs_of(ev):
+    isrcs = list(ev.get('isrcs', []))
+    for like in ev.get('titleLike', []):
+        isrcs += [r[0] for r in sql(f"select distinct isrc from owners.tracks where title ilike {lit([like])} order by 1")]
+    return isrcs
+
+
+def splits_tab(isrcs):
+    if not isrcs:
+        return None
+    q = f"""select s.isrc, coalesce(t.title,''), to_char(s.valid_from,'YYYY-MM'), coalesce(to_char(s.valid_to,'YYYY-MM'),''),
+      coalesce(string_agg(a.pseudonym||' '||trim(to_char(r.percent,'FM990.00'))||case when r.is_mc then ' (MC)' else '' end, ', ' order by r.percent desc, a.pseudonym),'без артистов'), s.origin
+      from splits.splits s left join owners.tracks t on t.isrc=s.isrc and t.org_id=s.org_id left join splits.split_shares r on r.split_id=s.id left join owners.artists a on a.id=r.artist_id
+      where s.isrc in ({lit(isrcs)}) and (s.valid_to is null or s.valid_to>s.valid_from) group by s.id, t.title order by 1,3"""
+    rows = [[r[0], r[1], 'с начала' if r[2] <= '2000-01' else r[2], r[3] or 'действует', r[4], {'zero': 'zero-erp', 'manual': 'вручную'}.get(r[5], r[5])] for r in sql(q)]
+    p = f"""select p.isrc, a.pseudonym, trim(to_char(p.percent,'FM990.00')), p.funded_from, to_char(p.valid_from,'YYYY-MM'), coalesce(to_char(p.valid_to,'YYYY-MM'),'')
+      from splits.participations p join owners.artists a on a.id=p.artist_id where p.isrc in ({lit(isrcs)}) order by 1,5"""
+    for r in sql(p):
+        rows.append([r[0], 'участие', 'с начала' if r[4] <= '2000-01' else r[4], r[5] or 'действует', f"{r[1]} {r[2]} ({FUNDED.get(r[3], r[3])})", 'участие'])
+    rows.sort(key=lambda r: (r[0], r[5] == 'участие', r[2]))
+    return {'tab': 'Сплиты', 'kind': 'table', 'note': 'Версии сплита мастера в ERP по каждому ISRC и участия поверх них. Процент — от дохода трека.', 'columns': ['ISRC', 'Трек', 'С', 'По', 'Кто и сколько', 'Источник'], 'money': [], 'rows': rows, 'highlight': []}
+
+
+FUNDED = {'artist_pool': 'из пула артистов', 'label_share': 'из доли лейбла', 'artist_share': 'из доли артиста', 'top': 'сверху'}
+
+
+def income_tab(nick, isrcs):
+    j = case_by_nick.get(nick)
+    if not j or not isrcs:
+        return None
+    want = set(isrcs)
+    rows = [[t['isrc'], t['title'], t['first'], t['last'], t['net'], t['own']] for t in j['masterByTrack'] if t['isrc'] in want and t['book'] == '0to8']
+    if not rows:
+        return None
+    return {'tab': 'Доход треков', 'kind': 'table', 'note': f'Книга 0to8. «Доход» — чистый доход трека за период, «Артисту» — что ERP начислил нику {nick}.', 'columns': ['ISRC', 'Трек', 'Первый месяц', 'Последний месяц', 'Доход', 'Артисту'], 'money': [4, 5], 'rows': sorted(rows), 'highlight': []}
+
+
+def report_tab(name):
+    if not name or not os.path.exists(os.path.join(CASES, name)):
+        return None
+    path = os.path.join(CASES, name)
+    return {'tab': 'Разбор', 'kind': 'text', 'note': 'Разбор следователя до сегодняшних правок: цифры в нём могут быть старше карточки.', 'markdown': open(path, encoding='utf8').read()}
+
+
+packet = []
+for q in json.load(open(SRC, encoding='utf8')):
+    ev = q.pop('evidence', {})
+    isrcs = isrcs_of(ev)
+    tabs = [main_tab(ev), ops_tab(ev), splits_tab(isrcs), income_tab(ev.get('incomeNick'), isrcs)]
+    if ev.get('quotes'):
+        tabs.append({'tab': 'Чат', 'kind': 'quotes', 'quotes': ev['quotes']})
+    tabs.append(report_tab(ev.get('report')))
+    q['evidence'] = [t for t in tabs if t]
+    packet.append(q)
+json.dump({'builtAt': datetime.datetime.now().isoformat(timespec='minutes'), 'questions': packet}, open(OUT, 'w', encoding='utf8'), ensure_ascii=False, indent=1)
+for q in packet:
+    print(q['id'], [f"{t['tab']}:{len(t.get('rows', []))}" for t in q['evidence']])
