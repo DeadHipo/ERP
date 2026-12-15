@@ -106,11 +106,28 @@ def income_tab(nick, isrcs):
     return {'tab': 'Доход треков', 'kind': 'table', 'note': f'Книга 0to8. «Доход» — чистый доход трека за период, «Артисту» — что ERP начислил нику {nick}.', 'columns': ['ISRC', 'Трек', 'Первый месяц', 'Последний месяц', 'Доход', 'Артисту'], 'money': [4, 5], 'rows': sorted(rows), 'highlight': []}
 
 
+ID = r"`?\b[0-9a-f]{8}(?:-[0-9a-f]{4}){0,3}(?:-[0-9a-f]{12})?(?:-?…|\.\.\.)?`?"
+nick_by_id = {j['artistId'][:8]: j['pseudonym'] for j in case_by_nick.values() if j.get('artistId')}
+
+
+def readable(text):
+    """An investigation for a person: a pseudonym's id becomes the pseudonym, the owner and every other id go."""
+    text = re.sub(r",?\s*владел\w*\s+" + ID, '', text)
+    text = re.sub(r"\s*\(" + ID + r"(?:,\s*)?", lambda m: ' (' if m.group(0).rstrip().endswith(',') else ' (', text)
+    def swap(m):
+        nick = nick_by_id.get(m.group(0).strip('`')[:8])
+        return f'«{nick}»' if nick else ''
+    text = re.sub(ID, swap, text)
+    text = re.sub(r"\(\s*\)", '', text)
+    text = re.sub(r"[ \t]+([,.;:])", r"\1", text)
+    return re.sub(r"[ \t]{2,}", ' ', text)
+
+
 def report_tab(name):
     if not name or not os.path.exists(os.path.join(CASES, name)):
         return None
     path = os.path.join(CASES, name)
-    return {'tab': 'Разбор', 'kind': 'text', 'note': 'Разбор следователя до сегодняшних правок: цифры в нём могут быть старше карточки.', 'markdown': open(path, encoding='utf8').read()}
+    return {'tab': 'Разбор', 'kind': 'text', 'note': 'Разбор следователя до сегодняшних правок: цифры в нём могут быть старше карточки.', 'markdown': readable(open(path, encoding='utf8').read())}
 
 
 packet = []
