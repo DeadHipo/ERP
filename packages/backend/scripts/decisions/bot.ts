@@ -45,8 +45,7 @@ const money = (v: string): string => {
 const when = (iso: string): string => new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const find = (id: string): Question | undefined => journal.readPacket().questions.find((q) => q.id === id);
 
-function answerLine(q: Question, a: Answer | undefined): string {
-  if (!a) return 'Ответа пока нет.';
+function answerLine(q: Question, a: Answer): string {
   const what = a.forwardTo
     ? `передано: ${a.forwardTo}`
     : a.optionId
@@ -55,7 +54,14 @@ function answerLine(q: Question, a: Answer | undefined): string {
   return `<b>Ответ:</b> ${esc(what)}${a.text ? ` — «${esc(cut(a.text, 600))}»` : ''}\n${esc(a.by)}, ${when(a.at)}`;
 }
 
-function card(q: Question, a: Answer | undefined): string {
+/** Every person's latest real answer to the question: several people may answer, all of them count. */
+function answersOf(q: Question): string {
+  const byUser = new Map<string, Answer>();
+  for (const a of journal.readAnswers()) if (a.questionId === q.id && !a.forwardTo) byUser.set(a.by, a);
+  return byUser.size ? [...byUser.values()].map((a) => answerLine(q, a)).join('\n') : 'Ответа пока нет.';
+}
+
+function card(q: Question): string {
   const scenarios = q.scenarios.map((s) => `• ${esc(s.label)}: <b>${esc(s.value)}</b>${s.note ? ` (${esc(s.note)})` : ''}`).join('\n');
   const options = q.options.map((o, i) => `<b>${i + 1}.</b> ${esc(o.label)}\n    <i>будет сделано: ${esc(o.action)}</i>`).join('\n');
   return [
@@ -66,7 +72,7 @@ function card(q: Question, a: Answer | undefined): string {
     esc(cut(q.story, 1800)),
     scenarios ? `\n${scenarios}` : '',
     `\n${options}`,
-    `\n${answerLine(q, a)}`,
+    `\n${answersOf(q)}`,
   ].filter((l) => l !== '').join('\n');
 }
 
@@ -83,13 +89,16 @@ function keyboard(q: Question, privateChat: boolean) {
 const isAnswer = (a: Answer): boolean => !a.forwardTo;
 
 /** The questions nobody answered yet, and of them the ones this user has not declined. */
-function openFor(by: string): { all: Question[]; open: Question[]; mine: Question[] } {
+function openFor(by: string): { all: Question[]; open: Question[]; mine: Question[]; several: number } {
   const answers = journal.readAnswers();
   const answered = new Set(answers.filter(isAnswer).map((a) => a.questionId));
   const declined = new Set(answers.filter((a) => !isAnswer(a) && a.by === by).map((a) => a.questionId));
   const all = journal.readPacket().questions;
   const open = all.filter((q) => !answered.has(q.id));
-  return { all, open, mine: open.filter((q) => !declined.has(q.id)) };
+  const people = new Map<string, Set<string>>();
+  for (const a of answers.filter(isAnswer)) people.set(a.questionId, (people.get(a.questionId) ?? new Set()).add(a.by));
+  const several = all.filter((q) => (people.get(q.id)?.size ?? 0) > 1).length;
+  return { all, open, mine: open.filter((q) => !declined.has(q.id)), several };
 }
 
 /** Prompts waiting for a typed answer: the bot's message a user replies to → the question. */
@@ -116,22 +125,22 @@ async function sendNext(ctx: Context): Promise<void> {
       : 'Все вопросы отвечены.');
     return;
   }
-  await ctx.reply(card(q, journal.latest()[q.id]), { parse_mode: 'HTML', ...keyboard(q, ctx.chat?.type === 'private') });
+  await ctx.reply(card(q), { parse_mode: 'HTML', ...keyboard(q, ctx.chat?.type === 'private') });
 }
 bot.start(sendNext);
 bot.command('next', sendNext);
 bot.command('stat', async (ctx) => {
-  const { all, open, mine } = openFor(nameOf(ctx));
-  await ctx.reply(`Вопросов: ${all.length}\nОтвечено: ${all.length - open.length}\nБез ответа: ${open.length}\nИз них ждут вас: ${mine.length}`);
+  const { all, open, mine, several } = openFor(nameOf(ctx));
+  await ctx.reply(`Вопросов: ${all.length}\nОтвечено: ${all.length - open.length}\nБез ответа: ${open.length}\nИз них ждут вас: ${mine.length}\nОтветили несколько человек: ${several}`);
 });
 
 bot.action(/^a\|(.+)\|(.+)$/, async (ctx) => {
   const q = find(ctx.match[1] ?? '');
   const option = q?.options.find((o) => o.id === ctx.match[2]);
   if (!q || !option) return void (await ctx.answerCbQuery('Такого вопроса или варианта в пакете уже нет'));
-  const a = journal.append({ questionId: q.id, optionId: option.id, text: '', by: nameOf(ctx), forwardTo: '', via: 'telegram', tgId: ctx.from.id });
+  journal.append({ questionId: q.id, optionId: option.id, text: '', by: nameOf(ctx), forwardTo: '', via: 'telegram', tgId: ctx.from.id });
   await ctx.answerCbQuery('Записано');
-  await ctx.editMessageText(card(q, a), { parse_mode: 'HTML', ...keyboard(q, ctx.chat?.type === 'private') });
+  await ctx.editMessageText(card(q), { parse_mode: 'HTML', ...keyboard(q, ctx.chat?.type === 'private') });
   await sendNext(ctx);
 });
 
