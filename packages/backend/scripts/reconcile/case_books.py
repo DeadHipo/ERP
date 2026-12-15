@@ -6,6 +6,8 @@ and the bridge between the two balances. Read-only on its inputs. Pseudonyms and
 The books go to <out dir>/<group>/<pseudonym>.xlsx, the list of all of them to <out dir>/Общий список.xlsx.
 """
 import csv, json, os, re, sys
+import datetime as _dt
+TODAY = _dt.date.today().strftime('%d.%m.%Y')
 from collections import defaultdict
 from decimal import Decimal as D
 from openpyxl import Workbook
@@ -150,7 +152,7 @@ def build(path):
     # ---------- 1. Сводка
     ws = sheet(wb, 'Сводка', [44, 16, 16, 16, 60, 60, 22, 40])
     r = text(ws, 1, f'{nick}: остаток в ERP и в Main', TITLE, merge_to=8)
-    r = text(ws, r, f'Только книга 0to8, с обеих сторон. ERP — живая база на 15.12.2026, Main — выгрузка от 14.12.2026. Ники Main: {", ".join(nicks)}. Знак разницы: ERP минус Main (плюс — ERP насчитал артисту больше).', merge_to=8, height=30)
+    r = text(ws, r, f'Только книга 0to8, с обеих сторон. ERP — живая база на {TODAY}, Main — выгрузка от 14.12.2026. Ники Main: {", ".join(nicks)}. Знак разницы: ERP минус Main (плюс — ERP насчитал артисту больше).', merge_to=8, height=30)
     notes = []
     if not j['hasOwner']:
         notes.append('У псевдонима в ERP не задан владелец: деньги по нему ждут и выплатить их нельзя, пока владелец не назначен.')
@@ -248,7 +250,7 @@ def build(path):
         r = text(ws, r, 'Ника нет в сверке с Main: в Main по нему нет строк.', BOLD) + 1
     case_lines, case_lead = case_text(nick)
     if nick in after_of:
-        r = text(ws, r, 'После разбора (15.12.2026): ' + after_of[nick], BOLD, fill=SELF, merge_to=8, height=60)
+        r = text(ws, r, 'После разбора (на ' + TODAY + '): ' + after_of[nick], BOLD, fill=SELF, merge_to=8, height=60)
     if case_lines:
         r = text(ws, r, 'Подробный разбор — на листе «Разбор» (кто не прав, суммы по причинам, что сделать)', BOLD, fill=FILL_IN, merge_to=8)
         r = text(ws, r, case_lead, merge_to=8, height=90)
@@ -468,7 +470,7 @@ ws.title = 'Список'
 for i, w in enumerate([28, 24, 15, 15, 15, 13, 13, 13, 13, 22, 70, 50, 20, 26, 40], 1):
     ws.column_dimensions[get_column_letter(i)].width = w
 text(ws, 1, 'Артисты книги 0to8: к выплате по ERP и по Main', TITLE, merge_to=15)
-text(ws, 2, 'ERP — живая база на 15.12.2026, Main — выгрузка от 14.12.2026. Разница = ERP − Main. Только книга 0to8 с обеих сторон. «К выплате» — остаток, где минус считается нулём. Жёлтые колонки заполняет менеджер; книга артиста открывается по ссылке в колонке «Книга». Пример: «Иванов / как в Main / MC с июня 2025, договор № …».', merge_to=15, height=32)
+text(ws, 2, 'ERP — живая база на ' + TODAY + ', Main — выгрузка от 14.12.2026. Разница = ERP − Main. Только книга 0to8 с обеих сторон. «К выплате» — остаток, где минус считается нулём. Жёлтые колонки заполняет менеджер; книга артиста открывается по ссылке в колонке «Книга». Пример: «Иванов / как в Main / MC с июня 2025, договор № …».', merge_to=15, height=32)
 STATUS = {'5 сходится': 'сходится', '2 продавцы каталога': 'продавец каталога: выкуп закрыт, с Main не сравнивается'}
 data = []
 for x in sorted(done, key=lambda x: -abs(x['pay'])):
