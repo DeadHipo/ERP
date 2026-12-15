@@ -60,9 +60,11 @@ try {
       const mk = `${u.reportingMonth}|${book}`;
       const bm = A.byMonth.get(mk) ?? { net: ZERO, own: ZERO, waiting: ZERO };
       A.byMonth.set(mk, { net: bm.net.add(u.net), own: bm.own.add(x.own), waiting: bm.waiting.add(x.waiting) });
-      const bt = A.byTrack.get(u.isrc) ?? { upc: u.upc, net: ZERO, own: ZERO, first: u.reportingMonth, last: u.reportingMonth };
-      A.byTrack.set(u.isrc, { upc: bt.upc || u.upc, net: bt.net.add(u.net), own: bt.own.add(x.own), first: u.reportingMonth < bt.first ? u.reportingMonth : bt.first, last: u.reportingMonth > bt.last ? u.reportingMonth : bt.last });
+      const tk = `${u.isrc}|${book}`;
+      const bt = A.byTrack.get(tk) ?? { upc: u.upc, net: ZERO, own: ZERO, first: u.reportingMonth, last: u.reportingMonth };
+      A.byTrack.set(tk, { upc: bt.upc || u.upc, net: bt.net.add(u.net), own: bt.own.add(x.own), first: u.reportingMonth < bt.first ? u.reportingMonth : bt.first, last: u.reportingMonth > bt.last ? u.reportingMonth : bt.last });
       A.isrcs.add(u.isrc);
+      if (book !== '0to8') continue; // the other participants are compared with Main, which holds the book 0to8 only
       let allocated = ZERO;
       for (const a of u.allocations) {
         allocated = allocated.add(a.amount);
@@ -123,7 +125,7 @@ try {
       siblings: [...calc.artistIndex.values()].filter((x) => x.ownerId && x.ownerId === a.ownerId && x.id !== id).map((x) => x.pseudonym),
       balance: { ...dec(row), byLabel },
       masterByMonth: [...A.byMonth.entries()].sort().map(([k, v]) => ({ month: k.split('|')[0], book: k.split('|')[1], net: m2(v.net), own: m2(v.own), waiting: m2(v.waiting) })),
-      masterByTrack: [...A.byTrack.entries()].sort((x, y) => y[1].own.cmp(x[1].own)).map(([isrc, v]) => ({ isrc, title: meta.get(isrc) ?? '', upc: v.upc, release: releases.get(v.upc) ?? '', net: m2(v.net), own: m2(v.own), first: v.first, last: v.last })),
+      masterByTrack: [...A.byTrack.entries()].sort((x, y) => y[1].own.cmp(x[1].own)).map(([k, v]) => [k.split('|')[0] as string, k.split('|')[1] as string, v] as const).map(([isrc, book, v]) => ({ isrc, book, title: meta.get(isrc) ?? '', upc: v.upc, release: releases.get(v.upc) ?? '', net: m2(v.net), own: m2(v.own), first: v.first, last: v.last })),
       others: [...A.others.entries()].filter(([, v]) => !v.abs().lt('0.005')).map(([k, v]) => ({ upc: k.split('|')[0], release: releases.get(k.split('|')[0] as string) ?? '', who: k.split('|')[1] ? name(k.split('|')[1]) : 'лейбл', how: k.split('|')[2], amount: m2(v) })),
       tracks: isrcs.map((isrc) => ({ isrc, title: meta.get(isrc) ?? '' })),
       splits: splitRows.map((r) => ({ isrc: r.isrc, from: r.from, to: r.to ?? '', origin: r.origin ?? '', note: r.note ?? '', who: r.artist ? name(r.artist) : '(100 % лейбл)', isSelf: r.artist === id, percent: r.percent ?? '', mc: Boolean(r.mc), doc: docText(r.rdoc ?? r.sdoc) })),
