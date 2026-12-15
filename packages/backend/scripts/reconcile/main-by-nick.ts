@@ -198,7 +198,7 @@ try {
     const erpMaster = byMonth.reduce((s, x) => s.add(x.erpB).add(x.erpC), ZERO);
     const mainRoyalties = sumMap(m.income).sub(sumMap(m.carveNetted));
     const credits = (e?.byKind.get('credit') ?? ZERO).neg(); // a credit is stored with a negative amount
-    const erpPublishing = (e?.pubB ?? ZERO).add(e?.pubC ?? ZERO).add(credits).add(e?.byKind.get('pubAdjustment') ?? ZERO);
+    const erpPublishing = (e?.pubB ?? ZERO).add(e?.pubC ?? ZERO).add(credits).sub(e?.byKind.get('pubAdjustment') ?? ZERO); // stored negated, like a credit: a negative amount raises the position
     const creditMaster = (e?.byKind.get('creditMaster') ?? ZERO).neg();
     const adsDeduction = e?.byKind.get('adsDeduction') ?? ZERO;
     const erpOut = ['payout', 'advance', 'deduction', 'buyout'].reduce((s, k) => s.add(e?.byKind.get(k) ?? ZERO), ZERO);
