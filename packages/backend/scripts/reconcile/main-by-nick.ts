@@ -96,7 +96,10 @@ try {
     const ref = o.externalRef ?? '';
     const kind = closing ? 'buyoutClosing' : !inBook(o.labelId) ? 'otherBook'
       : o.kind === 'deduction' && ref.startsWith('main-ads:') ? 'adsDeduction'
-      : o.kind === 'credit' && o.area === 'master' ? 'creditMaster'
+      // a debt moved to the publishing (`move-debt-to-publishing.ts`): Main enters it as an Income / Royalties row, the
+      // ERP as an adjustment of the master (counted with the royalties) and a non-cash advance (no expense of Main)
+      : ref.startsWith('main-row:') && ref.endsWith(':publishing') ? 'debtMoved'
+      : o.kind === 'credit' && o.area === 'master' || (ref.startsWith('main-row:') && ref.endsWith(':master')) ? 'creditMaster'
       : o.kind === 'adjustment' && ref.startsWith('ascap-') ? 'pubAdjustment' : o.kind;
     if (o.artistId) addTo(erpOf(canon(o.artistId)).byKind, kind, D(o.amountCents).div(100));
   }
