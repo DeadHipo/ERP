@@ -17,6 +17,9 @@ VERDICTS = sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] != '-' else None
 SELLERS = set(open(sys.argv[6], encoding='utf8').read().split()) if len(sys.argv) > 6 and sys.argv[6] != '-' else set()
 CASES = sys.argv[7] if len(sys.argv) > 7 else None
 case_of = json.load(open(os.path.join(CASES, 'nicks.json'), encoding='utf8')) if CASES else {}
+# what changed in the store after the investigation (optional `after.json` beside nicks.json: pseudonym -> text)
+AFTER = os.path.join(CASES, 'after.json') if CASES else None
+after_of = json.load(open(AFTER, encoding='utf8')) if AFTER and os.path.exists(AFTER) else {}
 
 
 def clean(t):
@@ -244,6 +247,8 @@ def build(path):
     else:
         r = text(ws, r, 'Ника нет в сверке с Main: в Main по нему нет строк.', BOLD) + 1
     case_lines, case_lead = case_text(nick)
+    if nick in after_of:
+        r = text(ws, r, 'После разбора (15.12.2026): ' + after_of[nick], BOLD, fill=SELF, merge_to=8, height=60)
     if case_lines:
         r = text(ws, r, 'Подробный разбор — на листе «Разбор» (кто не прав, суммы по причинам, что сделать)', BOLD, fill=FILL_IN, merge_to=8)
         r = text(ws, r, case_lead, merge_to=8, height=90)
@@ -470,10 +475,10 @@ for x in sorted(done, key=lambda x: -abs(x['pay'])):
     b, v = x['b'], x['v']
     if not b:
         continue
-    status = ('разобран подробно, лист «Разбор»' if x['lead'] else None) or (v['вердикт'] if v else None) or STATUS.get(x['group']) or 'не разбирался'
+    status = (after_of[x['nick']].split(':')[0] if x['nick'] in after_of else None) or ('разобран подробно, лист «Разбор»' if x['lead'] else None) or (v['вердикт'] if v else None) or STATUS.get(x['group']) or 'не разбирался'
     if not x['hasOwner']:
         status += '; нет владельца'
-    data.append([x['nick'], x['group'], f2(max(d(b['erp']['position']), D(0))), f2(max(d(b['main']['financeBalance']), D(0))), f2(x['pay']), f2(b['diff']['royalties']), f2(b['diff']['publishing']), f2(b['diff']['expense']), f2(b['diff']['ads']), status, x['lead'] or (v or {}).get('причина', ''), '' if x['lead'] else (v or {}).get('вопрос владельцу', ''), '', '', x['path']])
+    data.append([x['nick'], x['group'], f2(max(d(b['erp']['position']), D(0))), f2(max(d(b['main']['financeBalance']), D(0))), f2(x['pay']), f2(b['diff']['royalties']), f2(b['diff']['publishing']), f2(b['diff']['expense']), f2(b['diff']['ads']), status, (('СЕЙЧАС: ' + after_of[x['nick']] + ' | РАЗБОР ДО ПРАВКИ: ') if x['nick'] in after_of else '') + (x['lead'] or (v or {}).get('причина', '')), '' if x['lead'] else (v or {}).get('вопрос владельцу', ''), '', '', x['path']])
 top = 4
 table(ws, top, ['Ник', 'Группа', 'К выплате ERP', 'К выплате Main', 'Разница к выплате', 'Роялти', 'Паблишинг', 'Выплаты и авансы', 'Реклама', 'Статус', 'Что показал разбор', 'Вопрос', 'Кто разбирает', 'Решение', 'Книга'], data, money=(3, 4, 5, 6, 7, 8, 9), wrap=(11, 12))
 for i in range(top + 1, top + 1 + len(data)):
