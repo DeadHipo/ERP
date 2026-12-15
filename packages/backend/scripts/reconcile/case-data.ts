@@ -132,7 +132,7 @@ try {
       participations: parts.map((r) => ({ isrc: r.isrc, who: name(r.artist), isSelf: r.artist === id, percent: r.percent, base: r.base, funded: r.funded, from: r.from, to: r.to ?? '', note: r.note ?? '', doc: docText(r.doc) })),
       buyouts: buyouts.map((r) => ({ isrc: r.isrc, seller: name(r.artist), isSelf: r.artist === id, points: r.points, date: r.date, start: r.start, deal: r.deal.slice(0, 8), doc: docText(r.doc) })),
       publishing: calc.publishing.filter((p) => p.artistId === id).map((p) => ({ period: p.period, reportMonth: p.reportMonth, work: p.workTitle, payable: m6(p.payable), percent: p.percent.toFixed(2), amount: m6(p.authorAmount), category: p.category, reason: p.reason ?? '', book: labels.get(p.labelId ?? '') ?? '' })),
-      ads: (bal?.ads ?? []).filter((x) => x.artistId === id).map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([, v]) => typeof v === 'string')), amount: m2((x as unknown as { amount: Decimal }).amount) })),
+      ads: (bal?.ads ?? []).filter((x) => x.artistId === id).map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([, v]) => typeof v === 'string')), amount: m2((x as unknown as { amount: Decimal }).amount), book: labels.get(x.labelId ?? '') ?? '' })),
       operations: ownerOps.filter((o) => o.artistId === id).sort((x, y) => x.date.localeCompare(y.date)).map((o) => ({ kind: o.kind, direction: o.direction, date: o.date, amount: m2(D(o.amountCents).div(100)), area: o.area, book: labels.get(o.labelId ?? '') ?? '', scope: (o.scope as { kind?: string } | null)?.kind ?? '', ref: o.externalRef ?? '', comment: o.comment ?? '', doc: docText(o.documentId) })),
     };
     writeFileSync(join(out, `${id}.json`), JSON.stringify(json));

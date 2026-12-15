@@ -110,6 +110,16 @@ def main_pub_quarter(r):
 
 def build(path):
     j = json.load(open(path, encoding='utf8'))
+    # the book 0to8 only: Main holds no other book, and the managers look at 0to8
+    BOOK = '0to8'
+    elsewhere = {t['isrc'] for t in j['masterByTrack'] if t['book'] != BOOK} - {t['isrc'] for t in j['masterByTrack'] if t['book'] == BOOK}
+    j['masterByMonth'] = [x for x in j['masterByMonth'] if x['book'] == BOOK]
+    j['masterByTrack'] = [x for x in j['masterByTrack'] if x['book'] == BOOK]
+    j['publishing'] = [x for x in j['publishing'] if x['book'] == BOOK]
+    j['ads'] = [x for x in j['ads'] if x['book'] in (BOOK, '')]
+    j['operations'] = [x for x in j['operations'] if x['book'] in (BOOK, '')]
+    for k in ('tracks', 'splits', 'participations', 'buyouts'):
+        j[k] = [x for x in j[k] if x['isrc'] not in elsewhere]
     b = base.get(j['id'])
     nick = j['pseudonym']
     nicks = b['nicknames'] if b else [nick]
@@ -122,16 +132,12 @@ def build(path):
     # ---------- 1. Сводка
     ws = sheet(wb, 'Сводка', [44, 16, 16, 16, 60, 60, 22, 40])
     r = text(ws, 1, f'{nick}: остаток в ERP и в Main', TITLE, merge_to=8)
-    r = text(ws, r, f'Книга 0to8. ERP — живая база на 15.12.2026, Main — выгрузка от 14.12.2026. Ники Main: {", ".join(nicks)}. Знак разницы: ERP минус Main (плюс — ERP насчитал артисту больше).', merge_to=8, height=30)
+    r = text(ws, r, f'Только книга 0to8, с обеих сторон. ERP — живая база на 15.12.2026, Main — выгрузка от 14.12.2026. Ники Main: {", ".join(nicks)}. Знак разницы: ERP минус Main (плюс — ERP насчитал артисту больше).', merge_to=8, height=30)
     notes = []
     if not j['hasOwner']:
         notes.append('У псевдонима в ERP не задан владелец: деньги по нему ждут и выплатить их нельзя, пока владелец не назначен.')
     notes.append('Договоры в ERP сейчас приняты рабочим допущением владельца от 15.12.2026 («договор есть везде»): отметка «допущение» на листе «Сплиты» значит, что реального документа за строкой нет.')
     notes.append('По месяцам ERP и Main не сравниваются: Main фиксирует месяц так, как посчитал тогда, и доплачивает задним числом; ERP пересчитывает всю историю по сегодняшним сплитам. Сравнивать нужно итоги.')
-    other_books = {k: d(val.get('position')) for k, val in j['balance'].get('byLabel', {}).items() if k != '0to8'}
-    other_earned = {k: d(val.get('earned')) for k, val in j['balance'].get('byLabel', {}).items() if k != '0to8'}
-    if other_books:
-        notes.append('Сравнение с Main — только по книге 0to8: Main других книг не ведёт. У артиста есть деньги и в других книгах, ERP платит их отдельно от 0to8 и сверить их с Main нельзя: ' + '; '.join(f'{k} — начислено {other_earned[k]:,.2f}, остаток {v:,.2f}' for k, v in sorted(other_books.items())) + '. В листах ниже строки других книг помечены в колонке «Книга».')
     if is_seller:
         notes.append('Артист продал каталог (лист «Выкуп»). В ERP выкуп действует с самого начала: доля продавца на выкупленных треках уходит лейблу за всю историю, а выплаты до выкупа закрыты корректировкой. В Main начисления до выкупа остаются, а цена выкупа записана расходом артиста. Разница по таким артистам — разница способа учёта.')
     for n in notes:
@@ -400,7 +406,7 @@ def build(path):
     TAKEN.add(safe.lower())
     rel_path = f'{group}/{safe}.xlsx'
     wb.save(os.path.join(OUT, rel_path))
-    return {'nick': nick, 'other': sum(other_books.values(), D(0)), 'path': rel_path, 'group': group, 'b': b, 'v': v, 'pay': pay, 'hasOwner': j['hasOwner']}
+    return {'nick': nick, 'path': rel_path, 'group': group, 'b': b, 'v': v, 'pay': pay, 'hasOwner': j['hasOwner']}
 
 
 TAKEN = set()
@@ -413,10 +419,10 @@ for name in sorted(os.listdir(JSON_DIR)):
 wb = Workbook()
 ws = wb.active
 ws.title = 'Список'
-for i, w in enumerate([28, 24, 15, 15, 15, 13, 13, 13, 13, 15, 22, 70, 50, 20, 26, 40], 1):
+for i, w in enumerate([28, 24, 15, 15, 15, 13, 13, 13, 13, 22, 70, 50, 20, 26, 40], 1):
     ws.column_dimensions[get_column_letter(i)].width = w
-text(ws, 1, 'Артисты книги 0to8: к выплате по ERP и по Main', TITLE, merge_to=16)
-text(ws, 2, 'ERP — живая база на 15.12.2026, Main — выгрузка от 14.12.2026. Разница = ERP − Main. «К выплате» — остаток книги 0to8, где минус считается нулём; остаток других книг (Echo8) показан отдельно и с Main не сравнивается. Жёлтые колонки заполняет менеджер; книга артиста открывается по ссылке в колонке «Книга». Пример: «Иванов / как в Main / MC с июня 2025, договор № …».', merge_to=16, height=32)
+text(ws, 1, 'Артисты книги 0to8: к выплате по ERP и по Main', TITLE, merge_to=15)
+text(ws, 2, 'ERP — живая база на 15.12.2026, Main — выгрузка от 14.12.2026. Разница = ERP − Main. Только книга 0to8 с обеих сторон. «К выплате» — остаток, где минус считается нулём. Жёлтые колонки заполняет менеджер; книга артиста открывается по ссылке в колонке «Книга». Пример: «Иванов / как в Main / MC с июня 2025, договор № …».', merge_to=15, height=32)
 STATUS = {'5 сходится': 'сходится', '2 продавцы каталога': 'продавец каталога: выкуп закрыт, с Main не сравнивается'}
 data = []
 for x in sorted(done, key=lambda x: -abs(x['pay'])):
@@ -426,13 +432,13 @@ for x in sorted(done, key=lambda x: -abs(x['pay'])):
     status = (v['вердикт'] if v else None) or STATUS.get(x['group']) or 'не разбирался'
     if not x['hasOwner']:
         status += '; нет владельца'
-    data.append([x['nick'], x['group'], f2(max(d(b['erp']['position']), D(0))), f2(max(d(b['main']['financeBalance']), D(0))), f2(x['pay']), f2(b['diff']['royalties']), f2(b['diff']['publishing']), f2(b['diff']['expense']), f2(b['diff']['ads']), f2(x['other']), status, (v or {}).get('причина', ''), (v or {}).get('вопрос владельцу', ''), '', '', x['path']])
+    data.append([x['nick'], x['group'], f2(max(d(b['erp']['position']), D(0))), f2(max(d(b['main']['financeBalance']), D(0))), f2(x['pay']), f2(b['diff']['royalties']), f2(b['diff']['publishing']), f2(b['diff']['expense']), f2(b['diff']['ads']), status, (v or {}).get('причина', ''), (v or {}).get('вопрос владельцу', ''), '', '', x['path']])
 top = 4
-table(ws, top, ['Ник', 'Группа', 'К выплате ERP', 'К выплате Main', 'Разница к выплате', 'Роялти', 'Паблишинг', 'Выплаты и авансы', 'Реклама', 'Остаток других книг (Echo8)', 'Статус', 'Что показал разбор', 'Вопрос', 'Кто разбирает', 'Решение', 'Книга'], data, money=(3, 4, 5, 6, 7, 8, 9, 10), wrap=(12, 13))
+table(ws, top, ['Ник', 'Группа', 'К выплате ERP', 'К выплате Main', 'Разница к выплате', 'Роялти', 'Паблишинг', 'Выплаты и авансы', 'Реклама', 'Статус', 'Что показал разбор', 'Вопрос', 'Кто разбирает', 'Решение', 'Книга'], data, money=(3, 4, 5, 6, 7, 8, 9), wrap=(11, 12))
 for i in range(top + 1, top + 1 + len(data)):
+    ws.cell(i, 13).fill = FILL_IN
     ws.cell(i, 14).fill = FILL_IN
-    ws.cell(i, 15).fill = FILL_IN
-    c = ws.cell(i, 16)
+    c = ws.cell(i, 15)
     c.hyperlink = c.value
     c.font = Font(name='Arial', size=10, color='0563C1', underline='single')
 ws.freeze_panes = 'B5'
@@ -443,5 +449,4 @@ for x in done:
     groups[x['group']][1] += abs(x['pay'])
 for g in sorted(groups):
     print(f'{g}: {groups[g][0]} books, Σ|разница к выплате| {groups[g][1]:,.2f}')
-print(f'with money in other books: {sum(1 for x in done if x["other"] != 0)}, Σ {sum((x["other"] for x in done), D(0)):,.2f}')
 print(f'books: {len(done)} in {OUT}')
