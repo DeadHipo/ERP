@@ -133,8 +133,11 @@ const money = (v) => { const n = Number(v); return Number.isFinite(n) ? n.toLoca
 const state = { questions: [], answers: {}, current: null, tab: {}, mode: null, filter: '' };
 const params = new URLSearchParams(location.search);
 // Inside Telegram the mini app tells who opened it; in a browser the name is typed once and kept.
-const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
-$('me').value = tgUser ? [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ') : (localStorage.getItem('decisions.me') || '');
+// Telegram hands a mini app its signed launch data in the address fragment; the server checks it and names the user.
+const tgInit = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData') || sessionStorage.getItem('decisions.tg') || '';
+if (tgInit) sessionStorage.setItem('decisions.tg', tgInit);
+const api = (path, init = {}) => fetch(path, { ...init, headers: { ...(init.headers || {}), ...(tgInit ? { 'X-Telegram-Init-Data': tgInit } : {}) } });
+$('me').value = localStorage.getItem('decisions.me') || '';
 $('me').addEventListener('input', () => { localStorage.setItem('decisions.me', $('me').value.trim()); renderCard(); });
 $('who-filter').addEventListener('change', (e) => { state.filter = e.target.value; renderQueue(); });
 
@@ -196,7 +199,7 @@ function renderForm(q) {
     if (state.mode === 'other' && !text) { $('err').textContent = 'Напишите ответ.'; return; }
     if (state.mode === 'fwd' && !forwardTo) { $('err').textContent = 'Укажите, кому передать.'; return; }
     $('send').disabled = true;
-    const res = await fetch('/api/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ questionId: q.id, optionId: isOpt ? state.mode.slice(4) : null, text, forwardTo, by: me }) });
+    const res = await api('/api/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ questionId: q.id, optionId: isOpt ? state.mode.slice(4) : null, text, forwardTo, by: me }) });
     if (!res.ok) { $('err').textContent = 'Ответ не сохранён. Проверьте, что сервер формы запущен, и отправьте ещё раз.'; $('send').disabled = false; return; }
     state.answers[q.id] = await res.json(); state.mode = null;
     renderQueue(); renderCard();
@@ -236,9 +239,11 @@ function renderData() {
 }
 
 (async () => {
-  const res = await fetch('/api/packet');
+  const res = await api('/api/packet');
+  if (res.status === 401) { $('card').innerHTML = '<p class="empty">Нет доступа. Откройте вопрос кнопкой «Данные» в боте или по ссылке с ключом.</p>'; return; }
   if (!res.ok) { $('card').innerHTML = '<p class="empty">Пакет вопросов не загрузился. Проверьте, что сервер формы запущен.</p>'; return; }
   const packet = await res.json();
+  if (packet.me) { $('me').value = packet.me; $('me').readOnly = true; }
   state.questions = packet.questions; state.answers = packet.answers || {};
   const tos = [...new Set(packet.questions.map((q) => q.to))];
   $('who-filter').insertAdjacentHTML('beforeend', tos.map((t) => `<option>${esc(t)}</option>`).join(''));
