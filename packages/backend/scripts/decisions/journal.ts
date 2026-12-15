@@ -45,7 +45,7 @@ export function openJournal(dir: string) {
   };
 }
 
-/** A private file beside the packets (`data/decisions/<name>`), or '' when it is absent. */
+/** A private file beside the packets (`packages/backend/scripts/decisions/data/<name>`), or '' when it is absent. */
 export function privateFile(dir: string, name: string, env?: string): string {
   const path = env ?? join(resolve(dir), '..', name);
   return existsSync(path) ? readFileSync(path, 'utf8').trim() : '';

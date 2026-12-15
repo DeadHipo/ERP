@@ -11,7 +11,7 @@
  * The page itself holds no data and is served to anyone; `/api` answers only to
  *   - the key: the first visit is `/?k=<key>`, which sets a cookie and redirects to the clean address, or
  *   - a Telegram mini app opened from the bot (`bot.ts`): the header `X-Telegram-Init-Data`, signed by the bot token
- *     (`data/decisions/.bot-token`) for a user of `data/decisions/allowed.json`; the answer is then recorded under
+ *     (`packages/backend/scripts/decisions/data/.bot-token`) for a user of `packages/backend/scripts/decisions/data/allowed.json`; the answer is then recorded under
  *     that username, whatever the page sent.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';

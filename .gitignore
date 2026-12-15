@@ -30,3 +30,6 @@ packages/frontend/e2e/.seed-keys.json
 # local editor and Claude Code settings, worktrees
 .claude/
 .vscode/
+
+# The decision form: packets with money per pseudonym, answers, the bot token and the access key
+/packages/backend/scripts/decisions/data/

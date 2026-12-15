@@ -4,7 +4,7 @@
  *
  *   npx tsx packages/backend/scripts/decisions/bot.ts <dir with questions.json>
  *
- * Private files beside the packets (`data/decisions/`, git-ignored): `.bot-token` (or `BOT_TOKEN_FILE`) and
+ * Private files beside the packets (`packages/backend/scripts/decisions/data/`, git-ignored): `.bot-token` (or `BOT_TOKEN_FILE`) and
  * `allowed.json`, the usernames that may answer (re-read on every update). `DECISIONS_URL` (https) adds the button
  * «Данные», which opens the page of one question as a mini app; the page's server checks the same list.
  * Long polling: no public address is needed for the bot itself.
@@ -22,7 +22,7 @@ if (!dir || !existsSync(join(dir, 'questions.json'))) {
 }
 const token = privateFile(dir, '.bot-token', process.env.BOT_TOKEN_FILE);
 if (!token) {
-  console.error('no bot token: data/decisions/.bot-token or BOT_TOKEN_FILE');
+  console.error('no bot token: packages/backend/scripts/decisions/data/.bot-token or BOT_TOKEN_FILE');
   process.exit(1);
 }
 const journal = openJournal(dir);
