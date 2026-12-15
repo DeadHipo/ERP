@@ -1,6 +1,8 @@
 /**
  * The Telegram bot of the decision form: the same packet of questions and the same journal of answers as the page.
  * It only records who answered and how; nothing here touches the store.
+ * /start (or /next) sends one random question that still has no answer and that this user has not declined; an answer
+ * or «Не ко мне» brings the next one. /stat counts the questions and the unanswered ones.
  *
  *   npx tsx packages/backend/scripts/decisions/bot.ts <dir with questions.json>
  *
@@ -70,26 +72,28 @@ function card(q: Question, a: Answer | undefined): string {
 
 function keyboard(q: Question, privateChat: boolean) {
   const rows = q.options.map((o, i) => [Markup.button.callback(cut(`${i + 1}. ${o.label}`, 60), `a|${q.id}|${o.id}`)]);
-  rows.push([Markup.button.callback('Иначе, напишу', `o|${q.id}`), Markup.button.callback('Не ко мне', `f|${q.id}`)]);
+  rows.push([Markup.button.callback('Иначе, напишу', `o|${q.id}`), Markup.button.callback('Не ко мне', `n|${q.id}`)]);
   const extra = pageUrl.startsWith('https://') && privateChat
     ? [[Markup.button.webApp('Данные', `${pageUrl}/?q=${encodeURIComponent(q.id)}&single=1`)]]
     : [];
   return Markup.inlineKeyboard([...rows, ...extra]);
 }
 
-function list() {
-  const latest = journal.latest();
-  const { questions } = journal.readPacket();
-  const open = questions.filter((q) => !latest[q.id]).length;
-  const mark = (q: Question): string => (!latest[q.id] ? '•' : latest[q.id]?.forwardTo ? '↪' : '✓');
-  return {
-    text: `Вопросов: ${questions.length}, без ответа: ${open}. Выберите вопрос.`,
-    extra: Markup.inlineKeyboard(questions.map((q) => [Markup.button.callback(cut(`${mark(q)} ${q.title}`, 60), `q|${q.id}`)])),
-  };
+/** A real answer (an option or a text), not «Не ко мне». */
+const isAnswer = (a: Answer): boolean => !a.forwardTo;
+
+/** The questions nobody answered yet, and of them the ones this user has not declined. */
+function openFor(by: string): { all: Question[]; open: Question[]; mine: Question[] } {
+  const answers = journal.readAnswers();
+  const answered = new Set(answers.filter(isAnswer).map((a) => a.questionId));
+  const declined = new Set(answers.filter((a) => !isAnswer(a) && a.by === by).map((a) => a.questionId));
+  const all = journal.readPacket().questions;
+  const open = all.filter((q) => !answered.has(q.id));
+  return { all, open, mine: open.filter((q) => !declined.has(q.id)) };
 }
 
-/** Prompts waiting for a typed answer: the bot's message a user replies to → the question and what the text is. */
-const pending = new Map<string, { questionId: string; mode: 'other' | 'fwd' }>();
+/** Prompts waiting for a typed answer: the bot's message a user replies to → the question. */
+const pending = new Map<string, string>();
 
 const bot = new Telegraf(token);
 bot.use(async (ctx, next) => {
@@ -100,62 +104,73 @@ bot.use(async (ctx, next) => {
   else if (ctx.chat?.type === 'private') await ctx.reply('Нет доступа. Попросите добавить вас в список отвечающих.');
 });
 
-const showList = async (ctx: Context): Promise<void> => {
-  const l = list();
-  await ctx.reply(l.text, l.extra);
-};
-bot.start(showList);
-bot.command('list', showList);
+const nameOf = (ctx: Context): string => `@${ctx.from?.username ?? ''}`;
 
-bot.action(/^q\|(.+)$/, async (ctx) => {
-  const q = find(ctx.match[1] ?? '');
-  await ctx.answerCbQuery();
-  if (!q) return void (await ctx.reply('Такого вопроса в пакете уже нет. /list'));
+/** Sends one random question that waits for this user, or says there is none. */
+async function sendNext(ctx: Context): Promise<void> {
+  const { open, mine } = openFor(nameOf(ctx));
+  const q = mine[Math.floor(Math.random() * mine.length)];
+  if (!q) {
+    await ctx.reply(open.length
+      ? `Вопросов для вас больше нет. Без ответа осталось: ${open.length} — вы отметили их «Не ко мне».`
+      : 'Все вопросы отвечены.');
+    return;
+  }
   await ctx.reply(card(q, journal.latest()[q.id]), { parse_mode: 'HTML', ...keyboard(q, ctx.chat?.type === 'private') });
+}
+bot.start(sendNext);
+bot.command('next', sendNext);
+bot.command('stat', async (ctx) => {
+  const { all, open, mine } = openFor(nameOf(ctx));
+  await ctx.reply(`Вопросов: ${all.length}\nОтвечено: ${all.length - open.length}\nБез ответа: ${open.length}\nИз них ждут вас: ${mine.length}`);
 });
 
 bot.action(/^a\|(.+)\|(.+)$/, async (ctx) => {
   const q = find(ctx.match[1] ?? '');
   const option = q?.options.find((o) => o.id === ctx.match[2]);
   if (!q || !option) return void (await ctx.answerCbQuery('Такого вопроса или варианта в пакете уже нет'));
-  const a = journal.append({ questionId: q.id, optionId: option.id, text: '', by: `@${ctx.from.username ?? ''}`, forwardTo: '', via: 'telegram', tgId: ctx.from.id });
+  const a = journal.append({ questionId: q.id, optionId: option.id, text: '', by: nameOf(ctx), forwardTo: '', via: 'telegram', tgId: ctx.from.id });
   await ctx.answerCbQuery('Записано');
   await ctx.editMessageText(card(q, a), { parse_mode: 'HTML', ...keyboard(q, ctx.chat?.type === 'private') });
+  await sendNext(ctx);
 });
 
-bot.action(/^([of])\|(.+)$/, async (ctx) => {
-  const q = find(ctx.match[2] ?? '');
+bot.action(/^n\|(.+)$/, async (ctx) => {
+  const q = find(ctx.match[1] ?? '');
+  if (!q) return void (await ctx.answerCbQuery('Такого вопроса в пакете уже нет'));
+  journal.append({ questionId: q.id, optionId: null, text: '', by: nameOf(ctx), forwardTo: 'не ко мне', via: 'telegram', tgId: ctx.from.id });
+  await ctx.answerCbQuery('Отмечено: не ко мне');
+  await ctx.editMessageReplyMarkup(undefined);
+  await sendNext(ctx);
+});
+
+bot.action(/^o\|(.+)$/, async (ctx) => {
+  const q = find(ctx.match[1] ?? '');
   await ctx.answerCbQuery();
-  if (!q) return void (await ctx.reply('Такого вопроса в пакете уже нет. /list'));
-  const mode = ctx.match[1] === 'o' ? 'other' : 'fwd';
-  const prompt = mode === 'other'
-    ? `Напишите свой ответ на вопрос «${q.title}» ответом на это сообщение.`
-    : `Кому передать вопрос «${q.title}»? Напишите имя (и что передать, если нужно) ответом на это сообщение.`;
-  const sent = await ctx.reply(prompt, Markup.forceReply().selective());
-  pending.set(`${sent.chat.id}:${sent.message_id}`, { questionId: q.id, mode });
+  if (!q) return void (await ctx.reply('Такого вопроса в пакете уже нет. /next'));
+  const sent = await ctx.reply(`Напишите свой ответ на вопрос «${q.title}» ответом на это сообщение.`, Markup.forceReply().selective());
+  pending.set(`${sent.chat.id}:${sent.message_id}`, q.id);
 });
 
 bot.on(message('text'), async (ctx) => {
   const replied = ctx.message.reply_to_message;
   const wait = replied ? pending.get(`${ctx.chat.id}:${replied.message_id}`) : undefined;
-  const q = wait ? find(wait.questionId) : undefined;
+  const q = wait ? find(wait) : undefined;
   if (!wait || !replied || !q) {
-    if (ctx.chat.type === 'private') await ctx.reply('Чтобы ответить, выберите вопрос: /list');
+    if (ctx.chat.type === 'private') await ctx.reply('Следующий вопрос: /next. Статистика: /stat');
     return;
   }
   const text = ctx.message.text.trim().slice(0, 4000);
-  const a = journal.append({
-    questionId: q.id, optionId: null, by: `@${ctx.from.username ?? ''}`, via: 'telegram', tgId: ctx.from.id,
-    text: wait.mode === 'other' ? text : '', forwardTo: wait.mode === 'fwd' ? text.slice(0, 80) : '',
-  });
+  const a = journal.append({ questionId: q.id, optionId: null, text, by: nameOf(ctx), forwardTo: '', via: 'telegram', tgId: ctx.from.id });
   pending.delete(`${ctx.chat.id}:${replied.message_id}`);
   await ctx.reply(`Записано.\n\n<b>${esc(q.title)}</b>\n${answerLine(q, a)}`, { parse_mode: 'HTML' });
+  await sendNext(ctx);
 });
 
 bot.catch((err) => {
   console.error('bot error:', err instanceof Error ? err.message : err);
 });
-await bot.telegram.setMyCommands([{ command: 'list', description: 'Список вопросов' }]);
+await bot.telegram.setMyCommands([{ command: 'next', description: 'Следующий вопрос' }, { command: 'stat', description: 'Сколько вопросов и сколько без ответа' }]);
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
 console.log(`decisions bot: long polling (${journal.packetPath})${pageUrl ? `, page ${pageUrl}` : ''}`);

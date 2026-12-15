@@ -32,6 +32,7 @@ export function openJournal(dir: string) {
   return {
     packetPath,
     readPacket,
+    readAnswers,
     latest(): Record<string, Answer> {
       const out: Record<string, Answer> = {};
       for (const a of readAnswers()) out[a.questionId] = a;
