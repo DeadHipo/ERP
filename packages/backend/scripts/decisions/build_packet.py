@@ -5,7 +5,8 @@ of the store (psql in the postgres container) and the investigations. Pseudonyms
   python3 -I build_packet.py <questions.src.json> <out questions.json> <json dir of case-data.ts> <cash_rows.json> <dir of investigations>
 
 A question of the source: { id, to, stake, nicks, title, subtitle, story, scenarios, options, evidence }, where
-evidence may hold mainRows, highlightRows, mainFilter [{nick, contains}], erpOps [{nick, refs}], isrcs, titleLike,
+evidence may hold tables (ready tabs), mainRows, highlightRows, mainFilter [{nick, contains, limit}], erpOps
+[{nick, refs | '*'}], isrcs, titleLike,
 incomeNick, quotes [{who, when, text}], report. The packet replaces `evidence` with ready tabs
 [{ tab, kind: table | text | quotes, ... }] so that a client only draws them.
 """
@@ -37,7 +38,8 @@ def lit(values):
 def main_tab(ev):
     picked = [by_row[n] for n in ev.get('mainRows', []) if n in by_row]
     for f in ev.get('mainFilter', []):
-        picked += [r for r in rows_all if r['nickname'] == f['nick'] and f['contains'].lower() in (r.get('comment') or '').lower()]
+        found = [r for r in rows_all if r['nickname'] == f['nick'] and f.get('contains', '').lower() in (r.get('comment') or '').lower()]
+        picked += sorted(found, key=lambda r: r['rowNo'])[-f['limit']:] if f.get('limit') else found
     seen, rows, marks = set(), [], []
     hi = set(ev.get('highlightRows', []))
     for r in sorted(picked, key=lambda r: r['rowNo']):
@@ -59,7 +61,7 @@ def ops_tab(ev):
         if not j:
             continue
         for o in j['operations']:
-            if any(ref == (o.get('comment') or '').split(' ')[0] for ref in spec['refs']):
+            if spec['refs'] == '*' or any(ref == (o.get('comment') or '').split(' ')[0] for ref in spec['refs']):
                 rows.append([spec['nick'], o['date'], KIND.get(o['kind'], o['kind']), o['amount'], o.get('area') or '', (o.get('comment') or '')[:120]])
     if not rows:
         return None
@@ -139,7 +141,7 @@ packet = []
 for q in json.load(open(SRC, encoding='utf8')):
     ev = q.pop('evidence', {})
     isrcs = isrcs_of(ev)
-    tabs = [main_tab(ev), ops_tab(ev), splits_tab(isrcs), income_tab(ev.get('incomeNick'), isrcs)]
+    tabs = [*ev.get('tables', []), main_tab(ev), ops_tab(ev), splits_tab(isrcs), income_tab(ev.get('incomeNick'), isrcs)]
     if ev.get('quotes'):
         tabs.append({'tab': 'Чат', 'kind': 'quotes', 'quotes': ev['quotes']})
     tabs.append(report_tab(ev.get('report')))
