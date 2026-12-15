@@ -106,19 +106,24 @@ def income_tab(nick, isrcs):
     return {'tab': 'Доход треков', 'kind': 'table', 'note': f'Книга 0to8. «Доход» — чистый доход трека за период, «Артисту» — что ERP начислил нику {nick}.', 'columns': ['ISRC', 'Трек', 'Первый месяц', 'Последний месяц', 'Доход', 'Артисту'], 'money': [4, 5], 'rows': sorted(rows), 'highlight': []}
 
 
-ID = r"`?\b[0-9a-f]{8}(?:-[0-9a-f]{4}){0,3}(?:-[0-9a-f]{12})?(?:-?…|\.\.\.)?`?"
-nick_by_id = {j['artistId'][:8]: j['pseudonym'] for j in case_by_nick.values() if j.get('artistId')}
+ID = r"`?\b[0-9a-f]{8}(?:(?:-[0-9a-f]{4}){1,3}(?:-[0-9a-f]{12})?(?:-?…|\.\.\.)?|-?…|\.\.\.)`?"
+nick_by_id = {}
 
 
 def readable(text):
     """An investigation for a person: a pseudonym's id becomes the pseudonym, the owner and every other id go."""
-    text = re.sub(r",?\s*владел\w*\s+" + ID, '', text)
-    text = re.sub(r"\s*\(" + ID + r"(?:,\s*)?", lambda m: ' (' if m.group(0).rstrip().endswith(',') else ' (', text)
+    if not nick_by_id:
+        for row in sql("SELECT left(id::text, 8), pseudonym FROM owners.artists"):
+            nick_by_id[row[0]] = row[1]
     def swap(m):
         nick = nick_by_id.get(m.group(0).strip('`')[:8])
         return f'«{nick}»' if nick else ''
+    text = re.sub(r",?\s*владел\w*\s+" + ID, '', text)
+    text = re.sub(r"(Псевдоним\w*)\s+((?:" + ID + r"(?:,\s*)?)+)", lambda m: f"{m.group(1)} {re.sub(ID, swap, m.group(2))}", text)
     text = re.sub(ID, swap, text)
-    text = re.sub(r"\(\s*\)", '', text)
+    text = re.sub(r"Псевдоним\w*[\s,]*(?=[.,;]|$)", '', text, flags=re.M)
+    text = re.sub(r"\(\s*,?\s*\)", '', text)
+    text = re.sub(r"\(\s*,\s*", '(', text)
     text = re.sub(r"[ \t]+([,.;:])", r"\1", text)
     return re.sub(r"[ \t]{2,}", ' ', text)
 
