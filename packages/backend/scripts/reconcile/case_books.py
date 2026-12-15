@@ -1,7 +1,7 @@
 """The managers' case books: one xlsx per pseudonym with what the ERP holds (case-data.ts), what Main holds (its rows)
 and the bridge between the two balances. Read-only on its inputs. Pseudonyms and ISRCs only.
 
-  python3 -I case_books.py <json dir of case-data.ts> <base.json of main-by-nick.ts> <cash_rows.json> <out dir> [verdicts.csv|-] [sellers.txt]
+  python3 -I case_books.py <json dir of case-data.ts> <base.json of main-by-nick.ts> <cash_rows.json> <out dir> [verdicts.csv|-] [sellers.txt|-] [dir of investigations with nicks.json]
 
 The books go to <out dir>/<group>/<pseudonym>.xlsx, the list of all of them to <out dir>/Общий список.xlsx.
 """
@@ -14,7 +14,22 @@ from openpyxl.utils import get_column_letter
 
 JSON_DIR, BASE, ROWS, OUT = sys.argv[1:5]
 VERDICTS = sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] != '-' else None
-SELLERS = set(open(sys.argv[6], encoding='utf8').read().split()) if len(sys.argv) > 6 else set()
+SELLERS = set(open(sys.argv[6], encoding='utf8').read().split()) if len(sys.argv) > 6 and sys.argv[6] != '-' else set()
+CASES = sys.argv[7] if len(sys.argv) > 7 else None
+case_of = json.load(open(os.path.join(CASES, 'nicks.json'), encoding='utf8')) if CASES else {}
+
+
+def clean(t):
+    return re.sub(r'\*\*|`', '', t).strip()
+
+
+def case_text(nick):
+    """The investigation of the pseudonym (markdown) as lines, and its first paragraph for the lists."""
+    if nick not in case_of:
+        return None, ''
+    lines = open(os.path.join(CASES, case_of[nick]), encoding='utf8').read().split('\n')
+    plain = [clean(l) for l in lines if l.strip() and not l.lstrip().startswith(('|', '#'))]
+    return lines, ' '.join(plain)[:600]
 os.makedirs(OUT, exist_ok=True)
 base = {l['key']: l for l in json.load(open(BASE, encoding='utf8'))}
 rows_all = json.load(open(ROWS, encoding='utf8'))
@@ -228,7 +243,33 @@ def build(path):
         r = text(ws, r - 1, 'Жёлтые ячейки заполняет менеджер. Пример заполнения: «как в Main — MC получает долю с июня 2025, договор № …».', merge_to=8) + 1
     else:
         r = text(ws, r, 'Ника нет в сверке с Main: в Main по нему нет строк.', BOLD) + 1
-    if v:
+    case_lines, case_lead = case_text(nick)
+    if case_lines:
+        r = text(ws, r, 'Подробный разбор — на листе «Разбор» (кто не прав, суммы по причинам, что сделать)', BOLD, fill=FILL_IN, merge_to=8)
+        r = text(ws, r, case_lead, merge_to=8, height=90)
+        cs = sheet(wb, 'Разбор', [46, 16, 40, 40, 30, 30])
+        rr = text(cs, 1, 'Разбор случая отдельным следователем (15.12.2026). Выводы — предложения: в базе ничего не менялось, решения принимает владелец. Доли «по договору» взяты из индекса договоров, сами PDF не открывались.', fill=NOTE, merge_to=6, height=32) + 1
+        for line in case_lines:
+            line = line.rstrip()
+            if not line:
+                continue
+            if line.lstrip().startswith('|'):
+                cells = [clean(c) for c in line.strip().strip('|').split('|')]
+                if all(re.fullmatch(r':?-+:?', c) for c in cells):
+                    continue
+                for ci, val in enumerate(cells[:6], 1):
+                    c = cs.cell(rr, ci, val)
+                    c.font = FONT
+                    c.alignment = Alignment(wrap_text=True, vertical='top')
+                    c.border = Border(bottom=THIN)
+                cs.row_dimensions[rr].height = min(15 * max(1, max(len(x) for x in cells) // 38 + 1), 150)
+                rr += 1
+            elif line.startswith('#'):
+                rr = text(cs, rr + 1, clean(line.lstrip('# ')), BOLD, merge_to=6)
+            else:
+                t = clean(line)
+                rr = text(cs, rr, t, merge_to=6, height=min(15 * (len(t) // 150 + 1), 150))
+    elif v:
         r = text(ws, r, 'Что показал наш разбор', BOLD)
         r = text(ws, r, v.get('причина', ''), merge_to=8, height=75)
         r = text(ws, r, f'Предварительный вывод: {v.get("вердикт", "")} (уверенность: {v.get("уверенность", "")}).', BOLD, merge_to=8)
@@ -406,7 +447,7 @@ def build(path):
     TAKEN.add(safe.lower())
     rel_path = f'{group}/{safe}.xlsx'
     wb.save(os.path.join(OUT, rel_path))
-    return {'nick': nick, 'path': rel_path, 'group': group, 'b': b, 'v': v, 'pay': pay, 'hasOwner': j['hasOwner']}
+    return {'nick': nick, 'lead': case_lead, 'path': rel_path, 'group': group, 'b': b, 'v': v, 'pay': pay, 'hasOwner': j['hasOwner']}
 
 
 TAKEN = set()
@@ -429,10 +470,10 @@ for x in sorted(done, key=lambda x: -abs(x['pay'])):
     b, v = x['b'], x['v']
     if not b:
         continue
-    status = (v['вердикт'] if v else None) or STATUS.get(x['group']) or 'не разбирался'
+    status = ('разобран подробно, лист «Разбор»' if x['lead'] else None) or (v['вердикт'] if v else None) or STATUS.get(x['group']) or 'не разбирался'
     if not x['hasOwner']:
         status += '; нет владельца'
-    data.append([x['nick'], x['group'], f2(max(d(b['erp']['position']), D(0))), f2(max(d(b['main']['financeBalance']), D(0))), f2(x['pay']), f2(b['diff']['royalties']), f2(b['diff']['publishing']), f2(b['diff']['expense']), f2(b['diff']['ads']), status, (v or {}).get('причина', ''), (v or {}).get('вопрос владельцу', ''), '', '', x['path']])
+    data.append([x['nick'], x['group'], f2(max(d(b['erp']['position']), D(0))), f2(max(d(b['main']['financeBalance']), D(0))), f2(x['pay']), f2(b['diff']['royalties']), f2(b['diff']['publishing']), f2(b['diff']['expense']), f2(b['diff']['ads']), status, x['lead'] or (v or {}).get('причина', ''), '' if x['lead'] else (v or {}).get('вопрос владельцу', ''), '', '', x['path']])
 top = 4
 table(ws, top, ['Ник', 'Группа', 'К выплате ERP', 'К выплате Main', 'Разница к выплате', 'Роялти', 'Паблишинг', 'Выплаты и авансы', 'Реклама', 'Статус', 'Что показал разбор', 'Вопрос', 'Кто разбирает', 'Решение', 'Книга'], data, money=(3, 4, 5, 6, 7, 8, 9), wrap=(11, 12))
 for i in range(top + 1, top + 1 + len(data)):
