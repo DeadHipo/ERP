@@ -10,7 +10,9 @@ export interface Scenario { label: string; value: string; note?: string }
 export interface Option { id: string; label: string; action: string }
 export interface Question {
   id: string; to: string; stake: string; title: string; subtitle?: string; story: string;
-  scenarios: Scenario[]; options: Option[];
+  /** «Уже известно»: a decision, rule or document about the question; «Не к решению»: what else is in the difference. */
+  known?: string; aside?: string;
+  scenarios?: Scenario[]; options: Option[];
 }
 export interface Packet { builtAt: string; questions: Question[] }
 export interface Answer {
@@ -57,6 +59,13 @@ export function allowedUsers(dir: string): Set<string> {
   const text = privateFile(dir, 'allowed.json', process.env.DECISIONS_ALLOWED_FILE);
   const list = text ? (JSON.parse(text) as string[]) : [];
   return new Set(list.map((u) => u.replace(/^@/, '').toLowerCase()));
+}
+
+/** Who a question is for: the name on the card → the Telegram username, lower case (`addressees.json`). */
+export function addressees(dir: string): Map<string, string> {
+  const text = privateFile(dir, 'addressees.json', process.env.DECISIONS_ADDRESSEES_FILE);
+  const names = text ? (JSON.parse(text) as Record<string, string>) : {};
+  return new Map(Object.entries(names).map(([name, user]) => [name, user.replace(/^@/, '').toLowerCase()]));
 }
 
 /** The user of a mini app's `initData`, when its signature by the bot token holds and it is younger than a day. */

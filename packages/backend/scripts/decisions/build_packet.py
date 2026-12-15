@@ -137,9 +137,39 @@ def report_tab(name):
     return {'tab': 'Разбор', 'kind': 'text', 'note': 'Разбор следователя до сегодняшних правок: цифры в нём могут быть старше карточки.', 'markdown': readable(open(path, encoding='utf8').read())}
 
 
+CODE = re.compile(r"`|\b[\w-]+\.(?:ts|py|json|db)\b|\b[0-9a-f]{8}-[0-9a-f]{4}\b|\b[a-z]+[A-Z]\w*\(|mvp:main")
+ENDS = ('.', '?', '!', '»', ')', '%')
+
+
+def check(q):
+    """What a card must hold before a person reads it: nothing of the kitchen, no cut text, one decision."""
+    bad = []
+    texts = {'title': q['title'], 'story': q['story'], 'known': q.get('known', ''), 'aside': q.get('aside', '')}
+    texts.update({f"option {o['id']}": f"{o['label']} {o['action']}" for o in q['options']})
+    for where, t in texts.items():
+        if CODE.search(t):
+            bad.append(f'{where}: code or an id ({CODE.search(t).group(0)})')
+    for where in ('story', 'known', 'aside'):
+        if texts[where] and not texts[where].rstrip().endswith(ENDS):
+            bad.append(f'{where}: the text is cut')
+    if not q['title'].rstrip().endswith('?'):
+        bad.append('title: not a question')
+    if 'кто прав' in q['title'].lower():
+        bad.append('title: asks who is right, not what to decide')
+    if not 2 <= len(q['options']) <= 3:
+        bad.append(f"{len(q['options'])} options, 2 or 3 are allowed")
+    if len(q['story']) > 700:
+        bad.append(f"story: {len(q['story'])} characters, 700 at most")
+    if float(q['stake']) <= 0:
+        bad.append('stake: nothing at stake')
+    return bad
+
+
+problems = []
 packet = []
 for q in json.load(open(SRC, encoding='utf8')):
     ev = q.pop('evidence', {})
+    problems += [f"{q['id']}: {b}" for b in check(q)]
     isrcs = isrcs_of(ev)
     tabs = [*ev.get('tables', []), main_tab(ev), ops_tab(ev), splits_tab(isrcs), income_tab(ev.get('incomeNick'), isrcs)]
     if ev.get('quotes'):
@@ -147,6 +177,8 @@ for q in json.load(open(SRC, encoding='utf8')):
     tabs.append(report_tab(ev.get('report')))
     q['evidence'] = [t for t in tabs if t]
     packet.append(q)
+if problems:
+    raise SystemExit('the packet is not written, the cards break the rules:\n  ' + '\n  '.join(problems))
 json.dump({'builtAt': datetime.datetime.now().isoformat(timespec='minutes'), 'questions': packet}, open(OUT, 'w', encoding='utf8'), ensure_ascii=False, indent=1)
 for q in packet:
     print(q['id'], [f"{t['tab']}:{len(t.get('rows', []))}" for t in q['evidence']])

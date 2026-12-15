@@ -1,8 +1,9 @@
 /**
  * The Telegram bot of the decision form: the same packet of questions and the same journal of answers as the page.
  * It only records who answered and how; nothing here touches the store.
- * /start (or /next) sends one random question that still has no answer and that this user has not declined; an answer
- * or «Не ко мне» brings the next one. /stat counts the questions and the unanswered ones.
+ * /start (or /next) sends one question that still has no answer: of the ones addressed to this user (`addressees.json`;
+ * a user who is nobody's addressee gets every question), the largest first. An answer, «Не ко мне» or «Позже» brings
+ * the next one; a question its addressee declined goes to everybody else. /stat counts the questions.
  *
  *   npx tsx packages/backend/scripts/decisions/bot.ts <dir with questions.json>
  *
@@ -15,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Markup, Telegraf, type Context } from 'telegraf';
 import { message } from 'telegraf/filters';
-import { allowedUsers, openJournal, privateFile, type Answer, type Question } from './journal.js';
+import { addressees, allowedUsers, openJournal, privateFile, type Answer, type Question } from './journal.js';
 
 const dir = process.argv[2] ?? '';
 if (!dir || !existsSync(join(dir, 'questions.json'))) {
@@ -62,23 +63,21 @@ function answersOf(q: Question): string {
 }
 
 function card(q: Question): string {
-  const scenarios = q.scenarios.map((s) => `• ${esc(s.label)}: <b>${esc(s.value)}</b>${s.note ? ` (${esc(s.note)})` : ''}`).join('\n');
-  const options = q.options.map((o, i) => `<b>${i + 1}.</b> ${esc(o.label)}\n    <i>будет сделано: ${esc(o.action)}</i>`).join('\n');
+  const options = q.options.map((o, i) => `<b>${i + 1}. ${esc(o.label)}</b> — ${esc(o.action)}`).join('\n');
   return [
     `<b>${esc(q.title)}</b>`,
-    q.subtitle ? esc(q.subtitle) : '',
-    `На кону: <b>${esc(money(q.stake))}</b> · кому: ${esc(q.to)}`,
-    '',
-    esc(cut(q.story, 1800)),
-    scenarios ? `\n${scenarios}` : '',
+    `на кону $${esc(money(q.stake))} · ${esc(q.to)}`,
+    `\n<b>Что случилось.</b> ${esc(cut(q.story, 1800))}`,
+    q.known ? `\n<b>Уже известно.</b> ${esc(q.known)}` : '',
     `\n${options}`,
+    q.aside ? `\n<i>${esc(q.aside)}</i>` : '',
     `\n${answersOf(q)}`,
   ].filter((l) => l !== '').join('\n');
 }
 
 function keyboard(q: Question, privateChat: boolean) {
   const rows = q.options.map((o, i) => [Markup.button.callback(cut(`${i + 1}. ${o.label}`, 60), `a|${q.id}|${o.id}`)]);
-  rows.push([Markup.button.callback('Иначе, напишу', `o|${q.id}`), Markup.button.callback('Не ко мне', `n|${q.id}`)]);
+  rows.push([Markup.button.callback('Иначе, напишу', `o|${q.id}`), Markup.button.callback('Не ко мне', `n|${q.id}`), Markup.button.callback('Позже', `l|${q.id}`)]);
   const extra = pageUrl.startsWith('https://') && privateChat
     ? [[Markup.button.webApp('Данные', `${pageUrl}/?q=${encodeURIComponent(q.id)}&single=1`)]]
     : [];
@@ -88,17 +87,35 @@ function keyboard(q: Question, privateChat: boolean) {
 /** A real answer (an option or a text), not «Не ко мне». */
 const isAnswer = (a: Answer): boolean => !a.forwardTo;
 
-/** The questions nobody answered yet, and of them the ones this user has not declined. */
+/** «Позже»: the questions a user put off, until the bot restarts or nothing else is left for that user. */
+const later = new Map<string, Set<string>>();
+
+/**
+ * The questions nobody answered yet, and of them the ones that wait for this user: addressed to the user (every
+ * question for a user who is nobody's addressee), or declined by their addressee; never the ones the user declined.
+ */
 function openFor(by: string): { all: Question[]; open: Question[]; mine: Question[]; several: number } {
   const answers = journal.readAnswers();
   const answered = new Set(answers.filter(isAnswer).map((a) => a.questionId));
-  const declined = new Set(answers.filter((a) => !isAnswer(a) && a.by === by).map((a) => a.questionId));
+  const declinedBy = new Map<string, Set<string>>();
+  for (const a of answers.filter((x) => !isAnswer(x))) {
+    declinedBy.set(a.questionId, (declinedBy.get(a.questionId) ?? new Set<string>()).add(a.by.toLowerCase()));
+  }
+  const to = addressees(dir);
+  const user = by.replace(/^@/, '').toLowerCase();
+  const everything = ![...to.values()].includes(user);
   const all = journal.readPacket().questions;
   const open = all.filter((q) => !answered.has(q.id));
+  const mine = open.filter((q) => {
+    const declined = declinedBy.get(q.id) ?? new Set<string>();
+    const addressee = to.get(q.to);
+    const passedOn = addressee !== undefined && declined.has(`@${addressee}`);
+    return (everything || addressee === undefined || addressee === user || passedOn) && !declined.has(`@${user}`);
+  });
   const people = new Map<string, Set<string>>();
-  for (const a of answers.filter(isAnswer)) people.set(a.questionId, (people.get(a.questionId) ?? new Set()).add(a.by));
+  for (const a of answers.filter(isAnswer)) people.set(a.questionId, (people.get(a.questionId) ?? new Set<string>()).add(a.by));
   const several = all.filter((q) => (people.get(q.id)?.size ?? 0) > 1).length;
-  return { all, open, mine: open.filter((q) => !declined.has(q.id)), several };
+  return { all, open, mine, several };
 }
 
 /** Prompts waiting for a typed answer: the bot's message a user replies to → the question. */
@@ -115,14 +132,18 @@ bot.use(async (ctx, next) => {
 
 const nameOf = (ctx: Context): string => `@${ctx.from?.username ?? ''}`;
 
-/** Sends one random question that waits for this user, or says there is none. */
+/** Sends the largest question that waits for this user, or says there is none. */
 async function sendNext(ctx: Context): Promise<void> {
-  const { open, mine } = openFor(nameOf(ctx));
-  const q = mine[Math.floor(Math.random() * mine.length)];
+  const by = nameOf(ctx);
+  const { open, mine } = openFor(by);
+  let put = later.get(by) ?? new Set<string>();
+  if (mine.length > 0 && mine.every((q) => put.has(q.id))) {
+    later.delete(by);
+    put = new Set<string>();
+  }
+  const q = mine.filter((x) => !put.has(x.id)).sort((a, b) => Number(b.stake) - Number(a.stake))[0];
   if (!q) {
-    await ctx.reply(open.length
-      ? `Вопросов для вас больше нет. Без ответа осталось: ${open.length} — вы отметили их «Не ко мне».`
-      : 'Все вопросы отвечены.');
+    await ctx.reply(open.length ? `Вопросов для вас больше нет. Без ответа у других осталось: ${open.length}.` : 'Все вопросы отвечены.');
     return;
   }
   await ctx.reply(card(q), { parse_mode: 'HTML', ...keyboard(q, ctx.chat?.type === 'private') });
@@ -150,6 +171,13 @@ bot.action(/^n\|(.+)$/, async (ctx) => {
   journal.append({ questionId: q.id, optionId: null, text: '', by: nameOf(ctx), forwardTo: 'не ко мне', via: 'telegram', tgId: ctx.from.id });
   await ctx.answerCbQuery('Отмечено: не ко мне');
   await ctx.editMessageReplyMarkup(undefined);
+  await sendNext(ctx);
+});
+
+bot.action(/^l\|(.+)$/, async (ctx) => {
+  const by = nameOf(ctx);
+  later.set(by, (later.get(by) ?? new Set<string>()).add(ctx.match[1] ?? ''));
+  await ctx.answerCbQuery('Отложено, решением не считается');
   await sendNext(ctx);
 });
 

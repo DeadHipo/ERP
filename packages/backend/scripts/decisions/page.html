@@ -172,9 +172,11 @@ function renderCard() {
     <div class="meta"><span>Вопрос ${n} из ${state.questions.length} · ${esc(q.to)}</span>${Number(q.stake) ? `<span class="stake">на кону $${money(q.stake).replace(/,00$/, '')}</span>` : ''}</div>
     <h2>${esc(q.title)}</h2>${q.subtitle ? `<p class="sub">${esc(q.subtitle)}</p>` : ''}
     <h3>Что случилось</h3><p class="story">${esc(q.story)}</p>
-    <div class="scen">${q.scenarios.map((s) => `<div><div class="l">${esc(s.label)}</div><div class="v">${esc(s.value)}</div><div class="n">${esc(s.note || '')}</div></div>`).join('')}</div>
+    ${q.known ? `<h3>Уже известно</h3><p class="story">${esc(q.known)}</p>` : ''}
+    <div class="scen">${(q.scenarios || []).map((s) => `<div><div class="l">${esc(s.label)}</div><div class="v">${esc(s.value)}</div><div class="n">${esc(s.note || '')}</div></div>`).join('')}</div>
     ${answered}
-    <div class="opts">${q.options.map((o) => `<button class="opt" data-opt="${esc(o.id)}" aria-pressed="${state.mode === 'opt:' + o.id}">${esc(o.label)}<span class="a">Что будет сделано: ${esc(o.action)}</span></button>`).join('')}</div>
+    <div class="opts">${q.options.map((o) => `<button class="opt" data-opt="${esc(o.id)}" aria-pressed="${state.mode === 'opt:' + o.id}">${esc(o.label)}<span class="a">${esc(o.action)}</span></button>`).join('')}</div>
+    ${q.aside ? `<p class="sub"><em>${esc(q.aside)}</em></p>` : ''}
     <div class="row"><button class="ghost" data-mode="other" aria-pressed="${state.mode === 'other'}">Иначе, напишу</button><button class="ghost" data-mode="fwd" aria-pressed="${state.mode === 'fwd'}">Не ко мне</button></div>
     <div id="form"></div>
     <p class="note">Ответ ничего не меняет в базе сам: по нему готовится правка, она прогоняется пробно и вносится отдельно.</p>
