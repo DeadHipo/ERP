@@ -168,11 +168,12 @@ def check(q, by_id):
         bad.append(f"to: {q['to']} is not an addressee ({', '.join(NAMES)})")
     if re.search(r'\b(ваш|твой|твоё|твоя|ваше|ваша)\b', ' '.join(texts.values()), re.I):
         bad.append('a decision is signed by name, not «ваше» / «твоё»')
-    if task:
+    if task or q.get('after'):
         after = q.get('after') or {}
         parent = by_id.get(after.get('question'))
         if not parent or not any(o['id'] == after.get('option') for o in parent['options']):
             bad.append(f'after: no such question and option ({after})')
+    if task:
         if not q.get('steps') or not q.get('done'):
             bad.append('a task needs steps and done')
         if not 1 <= len(q['options']) <= 3:
