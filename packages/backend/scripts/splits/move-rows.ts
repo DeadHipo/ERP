@@ -5,7 +5,8 @@
  *
  *   npx tsx packages/backend/scripts/splits/move-rows.ts <plan.json> [--apply] [--operator <login>] [--org <id>]
  *
- * plan.json: { "documentTitle": "…", "fileRef": "…", "from": "<pseudonym>", "to": "<pseudonym>", "isrcs": ["…"] }.
+ * plan.json: { "documentTitle": "…", "fileRef": "…", "from": "<pseudonym>", "to": "<pseudonym>", "isrcs": ["…"],
+ *              "note": "…" } (the note of the new versions; without it «from → to (D-354)»).
  * The document is a `label_decision` created and approved on the first apply. Dry run by default; `--apply` writes all
  * or nothing. Idempotent: a version without a row of `from` is left alone.
  */
@@ -20,6 +21,7 @@ interface Plan {
   from: string;
   to: string;
   isrcs: string[];
+  note?: string;
 }
 
 const args = process.argv.slice(2);
@@ -64,7 +66,7 @@ try {
       const doc = created.fileRef ? created : await owners.attachFile(created.id, plan.fileRef);
       const approved = doc.status === 'approved' ? doc : await owners.approveDocument(doc.id, operator);
       for (const t of todo)
-        await f.changeSplit({ isrc: t.isrc, from: t.from, shares: t.rows, documentId: approved.id, note: `${plan.from} → ${plan.to} (D-354)` });
+        await f.changeSplit({ isrc: t.isrc, from: t.from, shares: t.rows, documentId: approved.id, note: plan.note ?? `${plan.from} → ${plan.to} (D-354)` });
     });
   }
   console.log(`${apply ? 'APPLIED' : 'dry run'}: ${todo.length} versions, the rows of «${plan.from}» ${apply ? 'handed' : 'to hand'} to «${plan.to}»`);
