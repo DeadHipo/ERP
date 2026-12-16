@@ -439,7 +439,10 @@ def build(path):
     pay = (max(d(b['erp']['position']), D(0)) - max(d(b['main']['financeBalance']), D(0))) if b else D(0)
     # the whole difference, debts included: «к выплате» hides a pseudonym that owes in both systems
     full = (d(b['erp']['position']) - d(b['main']['financeBalance'])) if b else D(0)
-    size = max(abs(pay), abs(full))
+    # an advance not recouped yet is a minus in Main at once and never a minus in the ERP: not a difference
+    adv = max(full - d(b['diff']['total']), D(0)) if b and d(b['erp'].get('advances')) > 0 else D(0)
+    real = full - adv
+    size = max(abs(pay), abs(real))
     if j['id'] in SELLERS:
         group = '2 продавцы каталога'
     elif size > 1000:
@@ -457,7 +460,7 @@ def build(path):
     TAKEN.add(safe.lower())
     rel_path = f'{group}/{safe}.xlsx'
     wb.save(os.path.join(OUT, rel_path))
-    return {'nick': nick, 'lead': case_lead, 'path': rel_path, 'group': group, 'b': b, 'v': v, 'pay': pay, 'full': full, 'hasOwner': j['hasOwner']}
+    return {'nick': nick, 'lead': case_lead, 'path': rel_path, 'group': group, 'b': b, 'v': v, 'pay': pay, 'full': full, 'adv': adv, 'real': real, 'hasOwner': j['hasOwner']}
 
 
 TAKEN = set()
@@ -476,16 +479,16 @@ text(ws, 1, 'Артисты книги 0to8: к выплате по ERP и по 
 text(ws, 2, 'ERP — живая база на ' + TODAY + ', Main — выгрузка от 14.12.2026. Разница = ERP − Main. Только книга 0to8 с обеих сторон. «К выплате» — остаток, где минус считается нулём; «Позиция» и «Полная разница» — с минусами, то есть с долгами артиста. Группа и порядок строк — по большей из двух разниц. Жёлтые колонки заполняет менеджер; книга артиста открывается по ссылке в колонке «Книга». Пример: «Иванов / как в Main / MC с июня 2025, договор № …».', merge_to=18, height=44)
 STATUS = {'5 сходится': 'сходится', '2 продавцы каталога': 'продавец каталога: выкуп закрыт, с Main не сравнивается'}
 data = []
-for x in sorted(done, key=lambda x: -max(abs(x['pay']), abs(x['full']))):
+for x in sorted(done, key=lambda x: -max(abs(x['pay']), abs(x['real']))):
     b, v = x['b'], x['v']
     if not b:
         continue
     status = (after_of[x['nick']].split(':')[0] if x['nick'] in after_of else None) or ('разобран подробно, лист «Разбор»' if x['lead'] else None) or (v['вердикт'] if v else None) or STATUS.get(x['group']) or 'не разбирался'
     if not x['hasOwner']:
         status += '; нет владельца'
-    data.append([x['nick'], x['group'], f2(max(d(b['erp']['position']), D(0))), f2(max(d(b['main']['financeBalance']), D(0))), f2(x['pay']), f2(b['erp']['position']), f2(b['main']['financeBalance']), f2(x['full']), f2(b['diff']['royalties']), f2(b['diff']['publishing']), f2(b['diff']['expense']), f2(b['diff']['ads']), status, (('СЕЙЧАС: ' + after_of[x['nick']] + ' | РАЗБОР ДО ПРАВКИ: ') if x['nick'] in after_of else '') + (x['lead'] or (v or {}).get('причина', '')), '' if x['lead'] else (v or {}).get('вопрос владельцу', ''), '', '', x['path']])
+    data.append([x['nick'], x['group'], f2(max(d(b['erp']['position']), D(0))), f2(max(d(b['main']['financeBalance']), D(0))), f2(x['pay']), f2(b['erp']['position']), f2(b['main']['financeBalance']), f2(x['full']), f2(x['adv']), f2(x['real']), f2(b['diff']['royalties']), f2(b['diff']['publishing']), f2(b['diff']['expense']), f2(b['diff']['ads']), status, (('СЕЙЧАС: ' + after_of[x['nick']] + ' | РАЗБОР ДО ПРАВКИ: ') if x['nick'] in after_of else '') + (x['lead'] or (v or {}).get('причина', '')), '' if x['lead'] else (v or {}).get('вопрос владельцу', ''), '', '', x['path']])
 top = 4
-table(ws, top, ['Ник', 'Группа', 'К выплате ERP', 'К выплате Main', 'Разница к выплате', 'Позиция ERP', 'Баланс Main', 'Полная разница', 'Роялти', 'Паблишинг', 'Выплаты и авансы', 'Реклама', 'Статус', 'Что показал разбор', 'Вопрос', 'Кто разбирает', 'Решение', 'Книга'], data, money=(3, 4, 5, 6, 7, 8, 9, 10, 11, 12), wrap=(14, 15))
+table(ws, top, ['Ник', 'Группа', 'К выплате ERP', 'К выплате Main', 'Разница к выплате', 'Позиция ERP', 'Баланс Main', 'Полная разница', 'Непогашенный аванс', 'Разница без аванса', 'Роялти', 'Паблишинг', 'Выплаты и авансы', 'Реклама', 'Статус', 'Что показал разбор', 'Вопрос', 'Кто разбирает', 'Решение', 'Книга'], data, money=(3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14), wrap=(16, 17))
 for i in range(top + 1, top + 1 + len(data)):
     ws.cell(i, 16).fill = FILL_IN
     ws.cell(i, 17).fill = FILL_IN
@@ -498,7 +501,7 @@ groups = defaultdict(lambda: [0, D(0), D(0)])
 for x in done:
     groups[x['group']][0] += 1
     groups[x['group']][1] += abs(x['pay'])
-    groups[x['group']][2] += abs(x['full'])
+    groups[x['group']][2] += abs(x['real'])
 for g in sorted(groups):
-    print(f'{g}: {groups[g][0]} books, Σ|разница к выплате| {groups[g][1]:,.2f}, Σ|полная разница| {groups[g][2]:,.2f}')
+    print(f'{g}: {groups[g][0]} books, Σ|разница к выплате| {groups[g][1]:,.2f}, Σ|разница без аванса| {groups[g][2]:,.2f}')
 print(f'books: {len(done)} in {OUT}')
