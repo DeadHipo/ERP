@@ -1,6 +1,6 @@
 /**
  * ASCAP accruals of a plan as operations of the publishing book: one `credit` per row (a negative row is an
- * `adjustment`), on the pseudonym, book 0to8, with one approved basis document (made if missing). Idempotent by
+ * `adjustment` that lowers the position), on the pseudonym, book 0to8, with one approved basis document (made if missing). Idempotent by
  * `externalRef`. Dry run by default (writes in a transaction and rolls back); `--apply` writes.
  *
  *   npx tsx packages/backend/scripts/ascap/load-credits.ts <plan.json> [--apply] [--org <id>]
@@ -48,7 +48,8 @@ try {
         await f.createOperation({
           kind: amount.gt(0) ? 'credit' : 'adjustment',
           direction: 'in',
-          amount: amount.gt(0) ? amount.neg().toFixed(2) : amount.toFixed(2),
+          // Both kinds are stored negated: a negative stored amount raises the position (D-378).
+          amount: amount.neg().toFixed(2),
           artistId: r.artistId,
           date: r.date,
           documentId: basis.id,
