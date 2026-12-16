@@ -18,7 +18,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express from 'express';
-import { allowedUsers, openJournal, privateFile, verifyInitData, type TgUser } from './journal.js';
+import { allowedUsers, isLive, openJournal, privateFile, verifyInitData, type TgUser } from './journal.js';
 
 const dir = process.argv[2] ?? '';
 if (!dir || !existsSync(join(dir, 'questions.json'))) {
@@ -75,7 +75,10 @@ app.use('/api', (req, res, next) => {
 app.use(express.json({ limit: '64kb' }));
 app.get('/api/packet', (_req, res) => {
   const tg = res.locals.tg as TgUser | null;
-  res.json({ ...journal.readPacket(), answers: journal.latest(), me: tg ? `@${tg.username}` : null });
+  const packet = journal.readPacket();
+  const answers = journal.readAnswers();
+  // A task shows only once the decision that starts it is given, as in the bot.
+  res.json({ ...packet, questions: packet.questions.filter((q) => isLive(q, answers)), answers: journal.latest(), me: tg ? `@${tg.username}` : null });
 });
 app.post('/api/answers', (req, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;

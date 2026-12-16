@@ -4,7 +4,9 @@ of the store (psql in the postgres container) and the investigations. Pseudonyms
 
   python3 -I build_packet.py <questions.src.json> <out questions.json> <json dir of case-data.ts> <cash_rows.json> <dir of investigations>
 
-A question of the source: { id, to, stake, nicks, title, subtitle, story, scenarios, options, evidence }, where
+A question of the source: { id, to, stake, nicks, title, subtitle, story, known, aside, estimate, parts, scenarios,
+options [{id, label, action, next}], evidence }; a task adds { kind: 'task', after: {question, option}, steps, done }
+(the fields are described in journal.ts);
 evidence may hold tables (ready tabs), mainRows, highlightRows, mainFilter [{nick, contains, limit}], erpOps
 [{nick, refs | '*'}], isrcs, titleLike,
 incomeNick, quotes [{who, when, text}], report. The packet replaces `evidence` with ready tabs
@@ -141,35 +143,65 @@ CODE = re.compile(r"`|\b[\w-]+\.(?:ts|py|json|db)\b|\b[0-9a-f]{8}-[0-9a-f]{4}\b|
 ENDS = ('.', '?', '!', '»', ')', '%')
 
 
-def check(q):
-    """What a card must hold before a person reads it: nothing of the kitchen, no cut text, one decision."""
+NAMES = ('Кирилл', 'Богдан', 'Катя', 'Маша')
+
+
+def check(q, by_id):
+    """What a card must hold before a person reads it: nothing of the kitchen, no cut text, one decision, a known
+    addressee; a task names the answer that starts it."""
     bad = []
-    texts = {'title': q['title'], 'story': q['story'], 'known': q.get('known', ''), 'aside': q.get('aside', '')}
-    texts.update({f"option {o['id']}": f"{o['label']} {o['action']}" for o in q['options']})
+    task = q.get('kind') == 'task'
+    texts = {'title': q['title'], 'story': q['story'], 'known': q.get('known', ''), 'aside': q.get('aside', ''), 'done': q.get('done', '')}
+    texts.update({f"option {o['id']}": f"{o['label']} {o['action']} {o.get('next', '')}" for o in q['options']})
+    texts.update({f'step {i + 1}': t for i, t in enumerate(q.get('steps', []))})
+    texts.update({f'part {i + 1}': f"{p['reason']} {p.get('whose', '')}" for i, p in enumerate(q.get('parts', []))})
     for where, t in texts.items():
         if CODE.search(t):
             bad.append(f'{where}: code or an id ({CODE.search(t).group(0)})')
-    for where in ('story', 'known', 'aside'):
+    for where in ('story', 'aside', 'done'):
         if texts[where] and not texts[where].rstrip().endswith(ENDS):
             bad.append(f'{where}: the text is cut')
-    if not q['title'].rstrip().endswith('?'):
-        bad.append('title: not a question')
-    if 'кто прав' in q['title'].lower():
-        bad.append('title: asks who is right, not what to decide')
-    if not 2 <= len(q['options']) <= 3:
-        bad.append(f"{len(q['options'])} options, 2 or 3 are allowed")
+    for line in texts['known'].split('\n'):
+        if line.strip() and not line.rstrip().endswith(ENDS):
+            bad.append(f'known: the text is cut ({line[-30:]})')
+    if q['to'] not in NAMES:
+        bad.append(f"to: {q['to']} is not an addressee ({', '.join(NAMES)})")
+    if re.search(r'\b(ваш|твой|твоё|твоя|ваше|ваша)\b', ' '.join(texts.values()), re.I):
+        bad.append('a decision is signed by name, not «ваше» / «твоё»')
+    if task:
+        after = q.get('after') or {}
+        parent = by_id.get(after.get('question'))
+        if not parent or not any(o['id'] == after.get('option') for o in parent['options']):
+            bad.append(f'after: no such question and option ({after})')
+        if not q.get('steps') or not q.get('done'):
+            bad.append('a task needs steps and done')
+        if not 1 <= len(q['options']) <= 3:
+            bad.append(f"{len(q['options'])} options, 1 to 3 are allowed")
+    else:
+        if not q['title'].rstrip().endswith('?'):
+            bad.append('title: not a question')
+        if 'кто прав' in q['title'].lower():
+            bad.append('title: asks who is right, not what to decide')
+        if not 2 <= len(q['options']) <= 3:
+            bad.append(f"{len(q['options'])} options, 2 or 3 are allowed")
+        if float(q['stake']) <= 0:
+            bad.append('stake: nothing at stake')
+        if q.get('parts') and abs(sum(float(p['amount']) for p in q['parts'])) < 0.005:
+            bad.append('parts: the causes sum to nothing')
     if len(q['story']) > 700:
         bad.append(f"story: {len(q['story'])} characters, 700 at most")
-    if float(q['stake']) <= 0:
-        bad.append('stake: nothing at stake')
     return bad
 
 
 problems = []
 packet = []
-for q in json.load(open(SRC, encoding='utf8')):
+source = json.load(open(SRC, encoding='utf8'))
+by_id = {q['id']: q for q in source}
+if len(by_id) != len(source):
+    raise SystemExit('two questions share an id')
+for q in source:
     ev = q.pop('evidence', {})
-    problems += [f"{q['id']}: {b}" for b in check(q)]
+    problems += [f"{q['id']}: {b}" for b in check(q, by_id)]
     isrcs = isrcs_of(ev)
     tabs = [*ev.get('tables', []), main_tab(ev), ops_tab(ev), splits_tab(isrcs), income_tab(ev.get('incomeNick'), isrcs)]
     if ev.get('quotes'):

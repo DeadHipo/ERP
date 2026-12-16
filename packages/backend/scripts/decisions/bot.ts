@@ -16,7 +16,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Markup, Telegraf, type Context } from 'telegraf';
 import { message } from 'telegraf/filters';
-import { addressees, allowedUsers, openJournal, privateFile, type Answer, type Question } from './journal.js';
+import { cardHtml } from './card.js';
+import { addressees, allowedUsers, isLive, nameTo, openJournal, privateFile, startedBy, type Answer, type Question } from './journal.js';
 
 const dir = process.argv[2] ?? '';
 if (!dir || !existsSync(join(dir, 'questions.json'))) {
@@ -39,10 +40,6 @@ for (const q of journal.readPacket().questions)
 
 const esc = (s: string): string => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c);
 const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-const money = (v: string): string => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : v;
-};
 const when = (iso: string): string => new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const find = (id: string): Question | undefined => journal.readPacket().questions.find((q) => q.id === id);
 
@@ -62,22 +59,18 @@ function answersOf(q: Question): string {
   return byUser.size ? [...byUser.values()].map((a) => answerLine(q, a)).join('\n') : 'Ответа пока нет.';
 }
 
-function card(q: Question): string {
-  const options = q.options.map((o, i) => `<b>${i + 1}. ${esc(o.label)}</b> — ${esc(o.action)}`).join('\n');
-  return [
-    `<b>${esc(q.title)}</b>`,
-    `на кону $${esc(money(q.stake))} · ${esc(q.to)}`,
-    `\n<b>Что случилось.</b> ${esc(cut(q.story, 1800))}`,
-    q.known ? `\n<b>Уже известно.</b> ${esc(q.known)}` : '',
-    `\n${options}`,
-    q.aside ? `\n<i>${esc(q.aside)}</i>` : '',
-    `\n${answersOf(q)}`,
-  ].filter((l) => l !== '').join('\n');
+/** The name on the cards of a Telegram user («@user» → «Кирилл»), where the addressees know the user. */
+function who(by: string): string {
+  const user = by.replace(/^@/, '').toLowerCase();
+  for (const [name, username] of addressees(dir)) if (username === user) return name;
+  return by;
 }
+
+const card = (q: Question): string => cardHtml(q, journal.readAnswers(), answersOf(q), who);
 
 function keyboard(q: Question, privateChat: boolean) {
   const rows = q.options.map((o, i) => [Markup.button.callback(cut(`${i + 1}. ${o.label}`, 60), `a|${q.id}|${o.id}`)]);
-  rows.push([Markup.button.callback('Иначе, напишу', `o|${q.id}`), Markup.button.callback('Не ко мне', `n|${q.id}`), Markup.button.callback('Позже', `l|${q.id}`)]);
+  rows.push([Markup.button.callback(q.kind === 'task' ? 'Нужна помощь' : 'Иначе, напишу', `o|${q.id}`), Markup.button.callback('Не ко мне', `n|${q.id}`), Markup.button.callback('Позже', `l|${q.id}`)]);
   const extra = pageUrl.startsWith('https://') && privateChat
     ? [[Markup.button.webApp('Данные', `${pageUrl}/?q=${encodeURIComponent(q.id)}&single=1`)]]
     : [];
@@ -104,7 +97,7 @@ function openFor(by: string): { all: Question[]; open: Question[]; mine: Questio
   const to = addressees(dir);
   const user = by.replace(/^@/, '').toLowerCase();
   const everything = ![...to.values()].includes(user);
-  const all = journal.readPacket().questions;
+  const all = journal.readPacket().questions.filter((q) => isLive(q, answers));
   const open = all.filter((q) => !answered.has(q.id));
   const mine = open.filter((q) => {
     const declined = declinedBy.get(q.id) ?? new Set<string>();
@@ -141,12 +134,32 @@ async function sendNext(ctx: Context): Promise<void> {
     later.delete(by);
     put = new Set<string>();
   }
-  const q = mine.filter((x) => !put.has(x.id)).sort((a, b) => Number(b.stake) - Number(a.stake))[0];
+  // A task a decision started comes before the questions: somebody already waits for it.
+  const rank = (x: Question): number => (x.kind === 'task' ? 1 : 0);
+  const q = mine.filter((x) => !put.has(x.id)).sort((a, b) => rank(b) - rank(a) || Number(b.stake) - Number(a.stake))[0];
   if (!q) {
     await ctx.reply(open.length ? `Вопросов для вас больше нет. Без ответа у других осталось: ${open.length}.` : 'Все вопросы отвечены.');
     return;
   }
   await ctx.reply(card(q), { parse_mode: 'HTML', ...keyboard(q, ctx.chat?.type === 'private') });
+}
+
+/**
+ * The next link of the chain: the tasks this answer started. The one who answered is told where the task went; its
+ * addressee gets a note when the bot knows their private chat (they answered something before), else finds it by /next.
+ */
+async function announceTasks(ctx: Context, q: Question, optionId: string): Promise<void> {
+  const answers = journal.readAnswers();
+  const tasks = journal.readPacket().questions.filter((t) => t.after?.question === q.id && t.after.option === optionId && startedBy(t, answers));
+  const to = addressees(dir);
+  for (const t of tasks) {
+    await ctx.reply(`Дальше: задача ${esc(nameTo(t.to))} — «${esc(t.title)}».`, { parse_mode: 'HTML' });
+    const user = to.get(t.to);
+    const chat = user ? answers.findLast((a) => a.by.toLowerCase() === `@${user}` && a.tgId !== undefined)?.tgId : undefined;
+    if (chat !== undefined && chat !== ctx.from?.id) {
+      await bot.telegram.sendMessage(chat, `Новая задача от решения ${esc(who(nameOf(ctx)))}: «${esc(t.title)}». Открыть: /next`, { parse_mode: 'HTML' }).catch(() => undefined);
+    }
+  }
 }
 bot.start(sendNext);
 bot.command('next', sendNext);
@@ -162,6 +175,7 @@ bot.action(/^a\|(.+)\|(.+)$/, async (ctx) => {
   journal.append({ questionId: q.id, optionId: option.id, text: '', by: nameOf(ctx), forwardTo: '', via: 'telegram', tgId: ctx.from.id });
   await ctx.answerCbQuery('Записано');
   await ctx.editMessageText(card(q), { parse_mode: 'HTML', ...keyboard(q, ctx.chat?.type === 'private') });
+  await announceTasks(ctx, q, option.id);
   await sendNext(ctx);
 });
 

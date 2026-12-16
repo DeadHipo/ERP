@@ -169,15 +169,18 @@ function renderCard() {
   const answered = !a ? '' : `<div class="answered ${a.forwardTo ? 'fwd' : ''}">${a.forwardTo ? `Передано: <b>${esc(a.forwardTo)}</b>` : chosen ? `Ответ: <b>${esc(chosen.label)}</b>` : 'Ответ своими словами'}
       ${a.text ? `<div>${esc(a.text)}</div>` : ''}${chosen ? `<small>Что будет сделано: ${esc(chosen.action)}</small>` : ''}<small>${esc(a.by)}, ${new Date(a.at).toLocaleString('ru-RU')}. Можно ответить заново ниже.</small></div>`;
   $('card').innerHTML = `<article class="card">
-    <div class="meta"><span>Вопрос ${n} из ${state.questions.length} · ${esc(q.to)}</span>${Number(q.stake) ? `<span class="stake">на кону $${money(q.stake).replace(/,00$/, '')}</span>` : ''}</div>
+    <div class="meta"><span>${q.kind === 'task' ? 'Задача' : 'Вопрос'} ${n} из ${state.questions.length} · ${esc(q.to)}</span>${Number(q.stake) ? `<span class="stake">на кону ${q.estimate ? '≈ ' : ''}$${money(q.stake).replace(/,00$/, '')}${q.estimate ? ' (оценка)' : ''}</span>` : ''}</div>
     <h2>${esc(q.title)}</h2>${q.subtitle ? `<p class="sub">${esc(q.subtitle)}</p>` : ''}
-    <h3>Что случилось</h3><p class="story">${esc(q.story)}</p>
-    ${q.known ? `<h3>Уже известно</h3><p class="story">${esc(q.known)}</p>` : ''}
+    <h3>${q.kind === 'task' ? 'Решение' : 'Что случилось'}</h3><p class="story">${esc(q.story)}</p>
+    ${q.steps?.length ? `<h3>Что проверить</h3><ol class="story">${q.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+    ${q.done ? `<h3>Готово, когда</h3><p class="story">${esc(q.done)}</p>` : ''}
+    ${q.known ? `<h3>Уже известно</h3><ul class="story">${q.known.split('\n').filter((x) => x.trim()).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${q.parts?.length ? `<h3>Из чего разница (ERP − Main)</h3><ul class="story">${q.parts.map((x) => `<li>${esc(x.reason)}: <b>${Number(x.amount) < 0 ? '−' : '+'}${money(String(Math.abs(Number(x.amount))))}</b>${x.whose ? ` — ${esc(x.whose)}` : ''}</li>`).join('')}</ul>` : ''}
     <div class="scen">${(q.scenarios || []).map((s) => `<div><div class="l">${esc(s.label)}</div><div class="v">${esc(s.value)}</div><div class="n">${esc(s.note || '')}</div></div>`).join('')}</div>
     ${answered}
-    <div class="opts">${q.options.map((o) => `<button class="opt" data-opt="${esc(o.id)}" aria-pressed="${state.mode === 'opt:' + o.id}">${esc(o.label)}<span class="a">${esc(o.action)}</span></button>`).join('')}</div>
+    <div class="opts">${q.options.map((o) => `<button class="opt" data-opt="${esc(o.id)}" aria-pressed="${state.mode === 'opt:' + o.id}">${esc(o.label)}<span class="a">${esc(o.action)}${o.next ? `<br><em>Дальше: ${esc(o.next)}</em>` : ''}</span></button>`).join('')}</div>
     ${q.aside ? `<p class="sub"><em>${esc(q.aside)}</em></p>` : ''}
-    <div class="row"><button class="ghost" data-mode="other" aria-pressed="${state.mode === 'other'}">Иначе, напишу</button><button class="ghost" data-mode="fwd" aria-pressed="${state.mode === 'fwd'}">Не ко мне</button></div>
+    <div class="row"><button class="ghost" data-mode="other" aria-pressed="${state.mode === 'other'}">${q.kind === 'task' ? 'Нужна помощь' : 'Иначе, напишу'}</button><button class="ghost" data-mode="fwd" aria-pressed="${state.mode === 'fwd'}">Не ко мне</button></div>
     <div id="form"></div>
     <p class="note">Ответ ничего не меняет в базе сам: по нему готовится правка, она прогоняется пробно и вносится отдельно.</p>
   </article>`;
