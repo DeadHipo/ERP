@@ -16,6 +16,7 @@ import { EntityPanel } from '../../../components/preview/EntityPanel';
 import { fmt, ru } from '../../../i18n/ru';
 import { formatDateTime } from '../../../lib/datetime';
 import { IsrcTermsDialog } from './IsrcTermsDialog';
+import { sharedTitles } from './shared-isrc';
 import { trackRowsText } from './track-rows';
 
 const t = ru.reference.publishingV2;
@@ -74,7 +75,10 @@ export function SongPanel(props: { song: Song; onClose: () => void; onPrev?: (()
   const list = rows ?? [];
   const run = useAction((body: Body) => api.publishingV2.setSongSource(song.songId, body), {
     invalidate: 'all',
-    success: (r) => fmt(p.saved, { name: song.title, kind: t.source.kind[r.source.kind] }),
+    success: (r) =>
+      r.sharedIsrc.length > 0
+        ? fmt(p.savedShared, { name: song.title, kind: t.source.kind[r.source.kind], titles: sharedTitles(r.sharedIsrc) })
+        : fmt(p.saved, { name: song.title, kind: t.source.kind[r.source.kind] }),
   });
   const change = (key: number, patch: Partial<Row>) => setRows(list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const incomplete = list.length === 0 || list.some((r) => r.artistId === null || r.share.trim() === '');
@@ -106,6 +110,8 @@ export function SongPanel(props: { song: Song; onClose: () => void; onPrev?: (()
     setIsrc(found);
     setPickerKey((k) => k + 1);
   };
+  // D-386: the other songs of this songwriter that already carry the chosen track (the API's list, picked by the ISRC)
+  const sharedOfTrack = kind === 'track' && isrc ? (card.data?.songwriterIsrcs ?? []).filter((x) => x.isrc === isrc) : [];
   const kinds: Kind[] = song.source.registrar ? ['track', 'manual', 'buyout', 'default'] : ['default', 'manual', 'buyout'];
   const kindLabel = (k: Kind) => (k === 'default' ? (song.source.registrar ? t.source.kind.label : t.source.kind.author) : t.source.kind[k]);
   const kindHint = (k: Kind) => (k === 'default' ? (song.source.registrar ? p.hint.label : p.hint.author) : p.hint[k]);
@@ -244,6 +250,12 @@ export function SongPanel(props: { song: Song; onClose: () => void; onPrev?: (()
             </>
           ) : null}
           <TextField name="song-split-note" label={s.note} value={note} onChange={setNote} />
+        </div>
+      ) : null}
+
+      {sharedOfTrack.length > 0 ? (
+        <div className="rounded-lg bg-warning/15 p-2 text-sm text-warning" data-testid="song-shared-isrc-warning" data-isrc={isrc ?? ''} data-count={sharedOfTrack.length}>
+          ⚠ {fmt(p.sharedIsrc, { titles: sharedTitles(sharedOfTrack) })}
         </div>
       ) : null}
 

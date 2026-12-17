@@ -59,7 +59,7 @@ try {
       try {
         await f.setPubV2SongIsrcs(s.songId, [s.isrc], operator);
       } catch (e) {
-        // D-190: the ISRC is already under another song of the same songwriter: the stored split stays
+        // a refusal of the write (before D-386 also an ISRC already under another song of the same songwriter): the stored split stays
         skipped.push({ songId: s.songId, title: s.title, why: e instanceof Error ? e.message : String(e) });
         continue;
       }

@@ -238,6 +238,30 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
     };
   }
 
+  /**
+   * D-386: the other songs of the same songwriter that carry an ISRC (one work spelt two ways in the statements: both
+   * follow the same track). A warning only; under two songwriters it is co-authorship and no warning. `titles` are the
+   * titles already at hand; a missing one is read once.
+   */
+  function sharedIsrcIndex(linked: { songId: string; songwriterId: string; isrc: string }[], titles = new Map<string, string>()) {
+    const on = new Map<string, string[]>();
+    for (const l of linked) {
+      const k = `${l.songwriterId}|${l.isrc}`;
+      on.set(k, [...(on.get(k) ?? []), l.songId]);
+    }
+    const titleOf = async (id: string) => {
+      // a song is never deleted (D-182); a link to an unknown id still names it, without a title
+      if (!titles.has(id)) titles.set(id, await pubv2.getSong(id).then((x) => x.title, (e: unknown) => (e instanceof NotFoundError ? '' : Promise.reject(e))));
+      return titles.get(id) ?? '';
+    };
+    return async (song: { id: string; songwriterId: string }, isrcs: string[]) => {
+      const out: { isrc: string; songId: string; title: string }[] = [];
+      for (const isrc of new Set(isrcs))
+        for (const songId of on.get(`${song.songwriterId}|${isrc}`) ?? []) if (songId !== song.id) out.push({ isrc, songId, title: await titleOf(songId) });
+      return out.sort((a, b) => a.isrc.localeCompare(b.isrc) || a.title.localeCompare(b.title) || a.songId.localeCompare(b.songId));
+    };
+  }
+
   /** D-279: the songs with an owner of their own, the owner resolved through the merges. */
   const ownerOfSongs = async () => {
     const out = new Map<string, { ownerId: string; source: 'recommended' | 'manual'; decidedBy: string; decidedAt: string }>();
@@ -351,6 +375,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       const names = new Map(all.map((o) => [o.id, o.name]));
       const isrcs = new Map<string, string[]>();
       for (const d of decided) isrcs.set(d.songId, [...(isrcs.get(d.songId) ?? []), d.isrc]);
+      const sharedOf = sharedIsrcIndex(decided, new Map(songs.map((s) => [s.id, s.title])));
       // D-287: the split of a song in force this month, with the number of its versions
       const [versions, index] = await Promise.all([links.songSplits(), owners.artistIndex()]);
       const versionsOf = new Map<string, typeof versions>();
@@ -371,6 +396,8 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
             : null,
         };
       };
+      const shared = new Map<string, Awaited<ReturnType<typeof sharedOf>>>();
+      for (const s of songs) shared.set(s.id, await sharedOf({ id: s.id, songwriterId: s.songwriterId }, isrcs.get(s.id) ?? []));
       const rows = songs.map((s) => {
         const view = ownerView({ id: s.id, songwriterId: s.songwriterId }, ownerOf, ofSong, names);
         const ownerId = view.ownerId;
@@ -385,6 +412,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
           split: splitOf(s.id),
           payable: s.payable,
           isrcs: (isrcs.get(s.id) ?? []).sort(),
+          sharedIsrc: shared.get(s.id) ?? [],
           source: sourceOf({ id: s.id, songwriterId: s.songwriterId }),
           candidates: found.length,
           ownerCandidates: found.filter((c) => c.reason === 'owner').length,
@@ -461,8 +489,21 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
           ? { trackRows: source.rows.map((r) => ({ pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: shareText(r.share) })), trackLabelShare: shareText(source.label) }
           : { trackRows: [], trackLabelShare: null };
       };
+      // D-386: the other songs of this songwriter that already carry each ISRC (a warning, never a refusal)
+      const sharedOf = sharedIsrcIndex(all);
+      const shared = new Map<string, Awaited<ReturnType<typeof sharedOf>>>();
+      // every ISRC on the other songs of this songwriter, so a track found in the catalog warns too
+      const others = all.filter((l) => l.songwriterId === song.songwriterId && l.songId !== songId).map((l) => l.isrc);
+      for (const isrc of new Set([...raw.map((c) => c.isrc), ...decided.map((d) => d.isrc), ...others]))
+        shared.set(isrc, await sharedOf({ id: songId, songwriterId: song.songwriterId }, [isrc]));
       const found = raw
-        .map((c) => ({ ...c, releaseDate: released.get(c.isrc) ?? null, ...trackRows(c.isrc), coAuthors: [...(coAuthors.get(c.isrc) ?? [])].filter(Boolean).sort() }))
+        .map((c) => ({
+          ...c,
+          releaseDate: released.get(c.isrc) ?? null,
+          ...trackRows(c.isrc),
+          coAuthors: [...(coAuthors.get(c.isrc) ?? [])].filter(Boolean).sort(),
+          sharedIsrc: shared.get(c.isrc) ?? [],
+        }))
         .sort((a, b) => rank(a) - rank(b) || a.isrc.localeCompare(b.isrc));
       return {
         songId,
@@ -476,7 +517,8 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         terms: states.of(songId, ownerId),
         isrcTerms,
         candidates: found,
-        isrcs: decided.map((d) => ({ isrc: d.isrc, title: titles.get(d.isrc) ?? '', source: d.source, ...trackRows(d.isrc) })),
+        isrcs: decided.map((d) => ({ isrc: d.isrc, title: titles.get(d.isrc) ?? '', source: d.source, ...trackRows(d.isrc), sharedIsrc: shared.get(d.isrc) ?? [] })),
+        songwriterIsrcs: [...new Set(others)].sort().flatMap((isrc) => shared.get(isrc) ?? []),
       };
     },
 
@@ -490,22 +532,15 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       const isrcs = [...new Set(raw.map(assertIsrc))];
       for (const isrc of isrcs) if (!titles.has(isrc)) throw new NotFoundError('Track', isrc);
       return ctx.db.transaction(async () => {
-        // D-190: one ISRC under two songs of one songwriter is a mistake (a double title); under two songwriters it is
-        // co-authorship and stays allowed. The unique index of D-191 keeps it in the database too.
-        const wanted = new Set(isrcs);
-        const clash = (await links.songIsrcs()).filter(
-          (l) => wanted.has(l.isrc) && l.songwriterId === song.songwriterId && l.songId !== songId,
-        );
-        if (clash.length > 0) {
-          const list = [...new Set(clash.map((l) => l.isrc))].sort().join(', ');
-          throw new ConflictError(`Another song of this songwriter already has ${list}`, 'isrc_on_songwriter_song');
-        }
+        // D-386 (supersedes D-190, D-191): one ISRC under two songs of one songwriter is one work spelt two ways in the
+        // statements; both follow the same track. The write goes through and the answer names the other songs.
         const rows = await links.setSongIsrcs(
           { songId, songwriterId: song.songwriterId },
           isrcs.map((isrc) => ({ isrc, source: known.has(isrc) ? ('recommended' as const) : ('manual' as const) })),
           decidedBy,
         );
-        return { songId, isrcs: rows.map((r) => r.isrc).sort() };
+        const sharedOf = sharedIsrcIndex(await links.songIsrcs());
+        return { songId, isrcs: rows.map((r) => r.isrc).sort(), sharedIsrc: await sharedOf({ id: songId, songwriterId: song.songwriterId }, isrcs) };
       });
     },
 
@@ -619,7 +654,15 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
           await dropOwn();
           if (registrar) await this.setPubV2SongIsrcs(songId, [], decidedBy);
         }
-        return { songId, source: (await songSources())({ id: songId, songwriterId: song.songwriterId }) };
+        // D-386: the other songs of this songwriter on the ISRCs the song carries now (a warning)
+        const linked = await links.songIsrcs();
+        const sharedOf = sharedIsrcIndex(linked);
+        const mine = linked.filter((l) => l.songId === songId).map((l) => l.isrc);
+        return {
+          songId,
+          source: (await songSources())({ id: songId, songwriterId: song.songwriterId }),
+          sharedIsrc: await sharedOf({ id: songId, songwriterId: song.songwriterId }, mine),
+        };
       });
     },
 

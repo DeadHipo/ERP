@@ -2,7 +2,7 @@ import { boolean, date, numeric, pgSchema, text } from 'drizzle-orm/pg-core';
 import { isoTimestamp } from '../../shared/pg-db';
 
 // The links between modules (D-183): an operator's decisions that belong to no module, since modules do not know each
-// other. The ids are opaque text with no foreign key (D-121). The DDL is migrations/postgres/0024_links.sql, 0025_song_isrc.sql, 0026_publishing_terms.sql, 0027_terms_cancel.sql, 0029_isrc_terms.sql, 0033_sublabels.sql, 0041_song_owner.sql, 0042_song_splits.sql and 0044_zero_participants.sql: change both.
+// other. The ids are opaque text with no foreign key (D-121). The DDL is migrations/postgres/0024_links.sql, 0025_song_isrc.sql, 0026_publishing_terms.sql, 0027_terms_cancel.sql, 0029_isrc_terms.sql, 0033_sublabels.sql, 0041_song_owner.sql, 0042_song_splits.sql, 0044_zero_participants.sql and 0050_song_isrc_shared.sql: change both.
 
 const s = pgSchema('links');
 
@@ -22,7 +22,8 @@ export const songwriterOwner = s.table('songwriter_owner', {
 export const songIsrc = s.table('song_isrc', {
   orgId: text('org_id').notNull(),
   songId: text('song_id').notNull(),
-  // the songwriter of the song (D-191): one ISRC under one song per songwriter
+  // the songwriter of the song (D-191); since D-386 (0050_song_isrc_shared.sql) one ISRC may stand under two songs of one
+  // songwriter (one work spelt twice): no unique index, the facade warns (`sharedIsrc`)
   songwriterId: text('songwriter_id').notNull(),
   isrc: text('isrc').notNull(),
   source: text('source', { enum: ['recommended', 'manual'] }).notNull(),

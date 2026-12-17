@@ -305,7 +305,7 @@ describe('the links of songs to ISRCs (D-184)', () => {
     await expect(f.setPubV2SongIsrcs('missing', [], 'tester')).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('refuses one ISRC under two songs of one songwriter and allows it under two songwriters (D-190)', async () => {
+  it('allows one ISRC under two songs of one songwriter with a warning, and under two songwriters without one (D-386)', async () => {
     const { f } = await world();
     const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
     await f.modules.pubv2.ingest({
@@ -324,21 +324,50 @@ describe('the links of songs to ISRCs (D-184)', () => {
     const songs = await f.pubV2Songs();
     const idOf = (writer: string, title: string) =>
       songs.find((s) => s.songwriter === writer && s.title === title)?.songId as string;
-    await f.setPubV2SongIsrcs(idOf('Writer Synth One', 'Song A'), [isrcs[0] as string], 'tester');
-    await expect(f.setPubV2SongIsrcs(idOf('Writer Synth One', 'Song A Twice'), [isrcs[0] as string, isrcs[2] as string], 'tester')).rejects.toMatchObject({
-      code: 'isrc_on_songwriter_song',
-    });
-    expect((await f.pubV2SongCandidates(idOf('Writer Synth One', 'Song A Twice'))).isrcs).toEqual([]);
-    const hint = await f.pubV2SongCandidates(idOf('Co Writer', 'Song A'));
-    expect(hint.candidates.map((c) => [c.isrc, c.coAuthors])).toEqual([
-      [isrcs[0], ['Writer Synth One']],
-      [isrcs[1], []],
+    const [a, twice] = [idOf('Writer Synth One', 'Song A'), idOf('Writer Synth One', 'Song A Twice')];
+    const own = 'QZTST2600104';
+    await f.modules.owners.createTrack({ isrc: own, title: 'Song A Twice' });
+    expect((await f.setPubV2SongIsrcs(a, [isrcs[0] as string, own], 'tester')).sharedIsrc).toEqual([]);
+    // the card of the second song warns before the save: its candidate by title is already on «Song A» of this songwriter
+    const before = await f.pubV2SongCandidates(twice);
+    expect(before.candidates.map((c) => [c.isrc, c.sharedIsrc])).toEqual([[own, [{ isrc: own, songId: a, title: 'Song A' }]]]);
+    // a track found in the catalog (not a candidate) is named too: every ISRC of the songwriter's other songs
+    expect(before.songwriterIsrcs).toEqual([
+      { isrc: isrcs[0], songId: a, title: 'Song A' },
+      { isrc: own, songId: a, title: 'Song A' },
     ]);
-    expect((await f.setPubV2SongIsrcs(idOf('Co Writer', 'Song A'), [isrcs[0] as string], 'tester')).isrcs).toEqual([isrcs[0]]);
-    // the database keeps it too, past the facade (D-191)
-    const twice = { songId: idOf('Writer Synth One', 'Song A Twice'), songwriterId: songs.find((s) => s.title === 'Song A Twice')?.songwriterId as string };
-    await expect(f.modules.links.setSongIsrcs(twice, [{ isrc: isrcs[0] as string, source: 'manual' }], 'tester')).rejects.toThrow();
-    await f.setPubV2SongIsrcs(idOf('Writer Synth One', 'Song A'), [isrcs[0] as string], 'tester');
+    // the write goes through and names the other song (once per ISRC it shares)
+    const set = await f.setPubV2SongIsrcs(twice, [isrcs[0] as string, isrcs[2] as string], 'tester');
+    expect([set.isrcs, set.sharedIsrc]).toEqual([[isrcs[0], isrcs[2]], [{ isrc: isrcs[0], songId: a, title: 'Song A' }]]);
+    // the reads mark both songs: the list and the confirmed ISRCs of each card
+    const marks = new Map((await f.pubV2Songs()).map((s) => [s.songId, s.sharedIsrc]));
+    expect(marks.get(a)).toEqual([{ isrc: isrcs[0], songId: twice, title: 'Song A Twice' }]);
+    expect(marks.get(twice)).toEqual([{ isrc: isrcs[0], songId: a, title: 'Song A' }]);
+    expect((await f.pubV2SongCandidates(a)).isrcs.map((x) => [x.isrc, x.sharedIsrc.map((y) => y.songId)])).toEqual([
+      [isrcs[0], [twice]],
+      [own, []],
+    ]);
+    expect((await f.pubV2SongCandidates(twice)).isrcs.map((x) => [x.isrc, x.sharedIsrc.map((y) => y.songId)])).toEqual([
+      [isrcs[0], [a]],
+      [isrcs[2], []],
+    ]);
+    // two songwriters on one ISRC are co-authorship: no warning
+    const co = idOf('Co Writer', 'Song A');
+    const hint = await f.pubV2SongCandidates(co);
+    expect(hint.songwriterIsrcs).toEqual([]);
+    expect(hint.candidates.map((c) => [c.isrc, c.coAuthors, c.sharedIsrc])).toEqual([
+      [isrcs[0], ['Writer Synth One'], []],
+      [isrcs[1], [], []],
+    ]);
+    const coSet = await f.setPubV2SongIsrcs(co, [isrcs[0] as string], 'tester');
+    expect([coSet.isrcs, coSet.sharedIsrc]).toEqual([[isrcs[0]], []]);
+    expect((await f.pubV2Songs()).find((s) => s.songId === co)?.sharedIsrc).toEqual([]);
+    // the database keeps no unique index any more (migration 0050): the module writes it as well
+    const third = { songId: twice, songwriterId: songs.find((s) => s.songId === twice)?.songwriterId as string };
+    await f.modules.links.setSongIsrcs(third, [{ isrc: isrcs[0] as string, source: 'manual' }], 'tester');
+    // taking the ISRC away from one song clears the mark of the other
+    await f.setPubV2SongIsrcs(a, [], 'tester');
+    expect((await f.pubV2Songs()).find((s) => s.songId === twice)?.sharedIsrc).toEqual([]);
   });
 });
 
@@ -1112,7 +1141,7 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
 
   const ISRC = 'QZTST2600611';
   /** A registrar's song «Song L» whose one ISRC has this master split, one B17 line of Q2 2026 (date 2026-06-01). */
-  const world = async (shares: [string, string, boolean?][], payable: number, opts: { noOwner?: string[] } = {}) => {
+  const world = async (shares: [string, string, boolean?][], payable: number, opts: { noOwner?: string[]; twice?: boolean } = {}) => {
     const f = await newFacade();
     const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
     const ids = new Map<string, { artistId: string; ownerId: string }>();
@@ -1131,8 +1160,10 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
     const path = await workbook(`registrar-line-${payable}.xlsx`, {
       'Songwriter Breakdown': [
         ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
-        ['SONGWRITER: Registrar Line', payable, 0, payable],
+        ['SONGWRITER: Registrar Line', opts.twice ? 2 * payable : payable, 0, opts.twice ? 2 * payable : payable],
         ['  Song L', payable, 0, payable],
+        // D-386: the same work spelt another way in the statement, a second song of the registrar
+        ...(opts.twice ? [['  Song L Twice', payable, 0, payable]] : []),
         ['SONGWRITER: Plain Author', payable, 0, payable],
         ['  Song P', payable, 0, payable],
       ],
@@ -1146,11 +1177,11 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
     const plain = links.find((l) => l.name === 'Plain Author') as { songwriterId: string };
     await f.linkSongwriter({ songwriterId: plain.songwriterId, ownerId: id(shares[0]?.[0] ?? '').ownerId }, 'tester');
     for (const s of await f.pubV2Songs()) await f.setPubV2SongIsrcs(s.songId, [ISRC], 'tester');
-    const money = async () => {
+    const money = async (title = 'Song L') => {
       const { owners, splits, labels, sources, publishing, ads, buyouts, adTerms } = f.modules;
       const calc = await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing, buyouts, adTerms });
       const names = new Map([...ids].map(([n, x]) => [x.artistId, n]));
-      const line = calc.publishing.filter((p) => p.workTitle === 'Song L');
+      const line = calc.publishing.filter((p) => p.workTitle === title);
       const authors = Object.fromEntries(line.filter((p) => p.authorAmount.gt(0)).map((p) => [names.get(p.artistId ?? '') ?? '?', p.authorAmount.toFixed()]));
       const labelPart = line.reduce((a, p) => a.add(p.labelAmount), new Decimal(0));
       const total = line.reduce((a, p) => a.add(p.authorAmount).add(p.labelAmount), new Decimal(0));
@@ -1189,6 +1220,21 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
     const m = await w.money();
     expect([m.authors, m.label, m.total]).toEqual([{ A: '100' }, '900', '1000']);
     expect(m.author).toEqual([['1000', '50', '500']]);
+  });
+
+  it('D-386: two songs of the registrar on one track (one work spelt twice) both calculate by the track', async () => {
+    const w = await world([['A', '10'], ['B', '40']], 1000, { twice: true });
+    const one = await w.money('Song L');
+    const twice = await w.money('Song L Twice');
+    expect([one.authors, one.label, one.total]).toEqual([{ A: '100', B: '400' }, '500', '1000']);
+    expect([twice.authors, twice.label, twice.total]).toEqual([{ A: '100', B: '400' }, '500', '1000']);
+    expect(twice.rows).toEqual(one.rows);
+    // both songs carry the ISRC and each names the other
+    const songs = (await w.f.pubV2Songs()).filter((s) => s.title.startsWith('Song L'));
+    expect(songs.sort((x, y) => x.title.localeCompare(y.title)).map((s) => [s.title, s.isrcs, s.source.kind, s.sharedIsrc.map((x) => [x.isrc, x.title])])).toEqual([
+      ['Song L', [ISRC], 'track', [[ISRC, 'Song L Twice']]],
+      ['Song L Twice', [ISRC], 'track', [[ISRC, 'Song L']]],
+    ]);
   });
 
   it('A 50 on 1 000: A 500, the label 500; a buyout acting only from the month of its start date', async () => {

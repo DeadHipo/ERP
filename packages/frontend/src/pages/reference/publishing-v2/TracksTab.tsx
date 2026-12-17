@@ -11,12 +11,13 @@ import { DataGrid } from '../../../components/grid/DataGrid';
 import { SelectField } from '../../../components/fields/SelectField';
 import { TextField } from '../../../components/fields/TextField';
 import { PreviewOverlay } from '../../../components/preview/EntityPanel';
-import { ru } from '../../../i18n/ru';
+import { fmt, ru } from '../../../i18n/ru';
 import { useLabel } from '../../../lib/label';
 import { compareDecimal } from '../../../lib/money';
 import { useUrlParam } from '../../catalog/components/url';
 import { songTermsText } from './IsrcTermsDialog';
 import { SongPanel, sourceText } from './SongPanel';
+import { sharedHint } from './shared-isrc';
 
 const t = ru.reference.publishingV2;
 type Song = z.output<typeof pubV2SongSchema>;
@@ -42,7 +43,30 @@ export function TracksTab() {
   };
   const columns = useMemo<ColDef<Song>[]>(
     () => [
-      { colId: 'title', headerName: t.cols.title, minWidth: 260, flex: 2, valueGetter: (p) => p.data?.title },
+      {
+        colId: 'title',
+        headerName: t.cols.title,
+        minWidth: 260,
+        flex: 2,
+        // D-386: the other songs of the songwriter on the same ISRC are part of the value, so the cell redraws with them
+        valueGetter: (p) => (p.data ? [p.data.title, ...p.data.sharedIsrc.map((x) => `${x.isrc} ${x.title}`)].join(' · ') : ''),
+        cellRenderer: (p: { data?: Song }) =>
+          p.data ? (
+            <span>
+              {p.data.title}
+              {p.data.sharedIsrc.length > 0 ? (
+                <span
+                  data-testid={`song-shared-isrc-${p.data.songId}`}
+                  data-count={p.data.sharedIsrc.length}
+                  title={sharedHint(p.data.sharedIsrc, (isrc, titles) => fmt(t.sharedIsrcHint, { isrc, titles }))}
+                  className="ml-2 rounded-full bg-warning/15 px-2 text-xs text-warning"
+                >
+                  ⚠ {t.sharedIsrcMark}
+                </span>
+              ) : null}
+            </span>
+          ) : null,
+      },
       {
         colId: 'songwriter',
         headerName: t.cols.name,

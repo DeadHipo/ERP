@@ -115,11 +115,11 @@ try {
         else plan.track.push({ songId: s.id, title: s.title, isrc: own[0]!, rows: rows.map((r) => `${r.pseudonym} ${r.share}`).join(', '), was });
         continue;
       }
-      const taken = new Set(allIsrcs.filter((l) => l.songwriterId === s.songwriterId && l.songId !== s.id).map((l) => l.isrc));
+      // D-386: a track already under another song of this songwriter is allowed (one work spelt twice)
       const pick = card.candidates
-        .filter((c) => c.trackRows.length > 0 && !taken.has(c.isrc) && normalizeName(c.title) === normalizeName(s.title))
+        .filter((c) => c.trackRows.length > 0 && normalizeName(c.title) === normalizeName(s.title))
         .sort((a, b) => (a.releaseDate ?? '9999').localeCompare(b.releaseDate ?? '9999'))[0];
-      if (!pick) plan.left.push({ title: s.title, registrar: Boolean(registrarOf.get(s.songwriterId)), why: `no catalog track of exactly this title, free and with a master split (candidates ${card.candidates.length}, own ISRCs ${own.length})` });
+      if (!pick) plan.left.push({ title: s.title, registrar: Boolean(registrarOf.get(s.songwriterId)), why: `no catalog track of exactly this title, with a master split (candidates ${card.candidates.length}, own ISRCs ${own.length})` });
       else plan.track.push({ songId: s.id, title: s.title, isrc: pick.isrc, rows: pick.trackRows.map((r) => `${r.pseudonym} ${r.share}`).join(', '), was });
       continue;
     }
@@ -127,11 +127,11 @@ try {
     const show = (rows: { artistId: string; share: string | Decimal }[]) => rows.map((r) => `${nameOf(r.artistId)} ${new Decimal(r.share).toFixed()}`).join(', ');
     if (registrarOf.get(s.songwriterId)) {
       const card = await f.pubV2SongCandidates(s.id);
-      const taken = new Set(allIsrcs.filter((l) => l.songwriterId === s.songwriterId && l.songId !== s.id).map((l) => l.isrc));
+      // D-386: a track already under another song of this songwriter is allowed (one work spelt twice)
       const giving = card.candidates
-        .filter((c) => c.trackRows.length > 0 && !taken.has(c.isrc) && normalizeName(c.title) === normalizeName(s.title)).sort((a, b) => (a.releaseDate ?? '9999').localeCompare(b.releaseDate ?? '9999'));
+        .filter((c) => c.trackRows.length > 0 && normalizeName(c.title) === normalizeName(s.title)).sort((a, b) => (a.releaseDate ?? '9999').localeCompare(b.releaseDate ?? '9999'));
       const pick = giving[0];
-      if (!pick) plan.left.push({ title: s.title, registrar: true, why: `no catalog track of exactly this title, free and with a master split (candidates ${card.candidates.length})` });
+      if (!pick) plan.left.push({ title: s.title, registrar: true, why: `no catalog track of exactly this title, with a master split (candidates ${card.candidates.length})` });
       else plan.track.push({ songId: s.id, title: s.title, isrc: pick.isrc, rows: pick.trackRows.map((r) => `${r.pseudonym} ${r.share}`).join(', '), was: show(partial.at(-1)!.rows) });
       continue;
     }

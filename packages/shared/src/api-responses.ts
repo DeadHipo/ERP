@@ -874,10 +874,25 @@ const pubV2SongSourceSchema = z
   })
   .describe('D-313: the source of the shares of the song this month');
 
+/**
+ * D-386: the other songs of the same songwriter that carry an ISRC — one work spelt two ways in the statements, so both
+ * follow the same track. A warning only (never a refusal); two songwriters on one ISRC are co-authorship and not listed.
+ */
+const pubV2SharedIsrcSchema = z
+  .array(
+    z.object({
+      isrc: z.string().describe(D.isrc),
+      songId: z.string().describe('Id of the other song of publishing v2 of the same songwriter'),
+      title: z.string().describe('Its title in the reports'),
+    }),
+  )
+  .describe('D-386: the other songs of the same songwriter that carry this ISRC (a warning: both songs are calculated by the same track); empty = none');
+
 /** D-317: the answer of setting the source of a song. */
 export const pubV2SongSourceResultSchema = z.object({
   songId: z.string().describe('Id of the song of publishing v2'),
   source: pubV2SongSourceSchema,
+  sharedIsrc: pubV2SharedIsrcSchema,
 });
 
 /** The links of the songs of publishing v2 to recordings (D-184). */
@@ -910,6 +925,7 @@ export const pubV2SongSchema = z.object({
     .describe('D-287: the split of the song; while a version is in force the money goes to its pseudonyms and the owner fields above do not decide; null = the song has no split'),
   payable: money.describe('Sum payable by the reports over the loaded files, USD: what came in, not what is owed'),
   isrcs: z.array(z.string()).describe('The ISRCs the operator confirmed for the song'),
+  sharedIsrc: pubV2SharedIsrcSchema,
   source: pubV2SongSourceSchema,
   candidates: z.number().int().describe('Tracks of the catalog with this title'),
   ownerCandidates: z.number().int().describe('Of them, tracks whose open split has a pseudonym of the owner of the song'),
@@ -984,6 +1000,7 @@ export const pubV2SongCandidatesSchema = z.object({
         coAuthors: z
           .array(z.string())
           .describe('Other songwriters whose songs the operator already linked to this ISRC (co-authorship, D-191)'),
+        sharedIsrc: pubV2SharedIsrcSchema,
       }),
     )
     .describe('Tracks of the catalog with this title: the linked owner first, then those of a co-author; a suggestion only'),
@@ -1000,12 +1017,16 @@ export const pubV2SongCandidatesSchema = z.object({
           .string()
           .nullable()
           .describe('The label\'s percent of the whole line under those rows (from the exact shares, rounded like the rows; 0 = none); null when the rows are empty'),
+        sharedIsrc: pubV2SharedIsrcSchema,
       }),
     )
     .describe('The ISRCs the operator confirmed'),
+  songwriterIsrcs: pubV2SharedIsrcSchema.describe(
+    'D-386: every ISRC on the other songs of the same songwriter, with the song (by ISRC, then title), so a track found in the catalog is warned about before the save too; empty = none',
+  ),
 });
 
-export const pubV2SongIsrcsResultSchema = z.object({ songId: z.string(), isrcs: z.array(z.string()) });
+export const pubV2SongIsrcsResultSchema = z.object({ songId: z.string(), isrcs: z.array(z.string()), sharedIsrc: pubV2SharedIsrcSchema });
 
 /** D-279: the owner of a song after the decision; all null but `songId` and `decidedBy` when the link was taken away. */
 export const pubV2SongOwnerResultSchema = z.object({

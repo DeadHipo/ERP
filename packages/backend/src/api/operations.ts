@@ -2174,13 +2174,12 @@ const operations: ApiOperation[] = [
     access: 'org',
     ability: { action: 'approve', subject: 'publishing', scope: 'org' },
     tag: 'publishing',
-    summary: 'Publishing v2 (D-184): the operator sets the whole set of ISRCs of a song. Money is not touched',
+    summary: 'Publishing v2 (D-184): the operator sets the whole set of ISRCs of a song. Money is not touched. An ISRC already on another song of the same songwriter is allowed and named in sharedIsrc (D-386)',
     body: S.pubV2SongIsrcsBody,
     response: R.pubV2SongIsrcsResultSchema,
     errors: [
       '404 not_found: song, or an ISRC outside the catalog',
       '400 validation_error: not an ISRC',
-      '409 isrc_on_songwriter_song: another song of the same songwriter has this ISRC (D-190)',
     ],
   },
   {
@@ -2209,7 +2208,7 @@ const operations: ApiOperation[] = [
       '404 not_found: song, track or pseudonym',
       '400 isrc_required | rows_required | valid_from_required | share_invalid | artist_twice | shares_over_100',
       '409 not_registrar_song: a track decides only for a song of a registrar',
-      '409 isrc_on_songwriter_song | song_split_overlap | artist_without_owner | owner_is_label',
+      '409 song_split_overlap | artist_without_owner | owner_is_label',
     ],
   },
   {
