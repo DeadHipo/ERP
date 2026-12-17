@@ -854,7 +854,7 @@ const pubV2SongSourceSchema = z
     kind: z
       .enum(['buyout', 'manual', 'owner', 'track', 'label', 'author', 'none'])
       .describe(
-        'buyout = a song split without rows: the label\'s; manual = a song split with rows; owner = the song\'s own owner; track = a registrar\'s song: the master split of its one ISRC, MC rows out, the pool shared proportionally; label = a registrar\'s song without a source: the label\'s; author = the songwriter\'s link; none = the songwriter has no link: the money waits',
+        'buyout = a song split without rows: the label\'s; manual = a song split with rows; owner = the song\'s own owner; track = a registrar\'s song: the master split of its one ISRC, every artist its master percent of the whole line plus its part of the MC rows in proportion, a seller bought in the registry nothing, the rest the label\'s (rule of 17.12.2026); label = a registrar\'s song without a source: the label\'s; author = the songwriter\'s link; none = the songwriter has no link: the money waits',
       ),
     registrar: z.boolean().describe('The songwriter of the song is a registrar of the label'),
     isrc: z.string().nullable().describe('track: the ISRC whose master split decides; else null'),
@@ -863,10 +863,14 @@ const pubV2SongSourceSchema = z
         z.object({
           artistId: z.string().describe(D.artistId),
           pseudonym: z.string().describe('The pseudonym the share lands on'),
-          share: z.string().describe('The share of the song in percent'),
+          share: z.string().describe('The share of the song in percent (track: of the whole line; the rest is the label\'s)'),
         }),
       )
       .describe('manual and track: the pseudonyms and their shares this month; else empty'),
+    labelShare: z
+      .string()
+      .nullable()
+      .describe('track: the label\'s percent of the whole line (100 − Σ shares, from the exact shares, rounded like the rows; 0 = none); else null'),
   })
   .describe('D-313: the source of the shares of the song this month');
 
@@ -895,7 +899,7 @@ export const pubV2SongSchema = z.object({
             z.object({
               artistId: z.string().describe(D.artistId),
               pseudonym: z.string().describe('The pseudonym the share lands on'),
-              share: z.string().describe('The share of the song in percent'),
+              share: z.string().describe('The share of the song in percent (track: of the whole line; the rest is the label\'s)'),
             }),
           ),
         })
@@ -970,8 +974,12 @@ export const pubV2SongCandidatesSchema = z.object({
         artists: z.array(z.string()).describe('The pseudonyms of the open split of the track'),
         releaseDate: z.string().nullable().describe('The release date of the track (its meta, D-238); null = unknown. The earliest is the original'),
         trackRows: z
-          .array(z.object({ pseudonym: z.string().describe('The pseudonym the share lands on'), share: z.string().describe('The share of the song in percent') }))
-          .describe('D-317: who would share the song by the master split of this track this month (MC rows out, the pool proportionally); empty = nobody: the label'),
+          .array(z.object({ pseudonym: z.string().describe('The pseudonym the share lands on'), share: z.string().describe('The share of the whole line in percent') }))
+          .describe('D-317: who would share the song by the master split of this track this month (each its percent of the whole line, rule of 17.12.2026); empty = nobody: the label'),
+        trackLabelShare: z
+          .string()
+          .nullable()
+          .describe('The label\'s percent of the whole line under those rows (from the exact shares, rounded like the rows; 0 = none); null when the rows are empty'),
         reason: z.enum(['owner', 'title']).describe('owner = a pseudonym of the linked owner is in the split; title = only the title matches'),
         coAuthors: z
           .array(z.string())
@@ -986,8 +994,12 @@ export const pubV2SongCandidatesSchema = z.object({
         title: z.string(),
         source: z.enum(['recommended', 'manual']).describe('recommended = taken from the candidates; manual = entered by the operator'),
         trackRows: z
-          .array(z.object({ pseudonym: z.string().describe('The pseudonym the share lands on'), share: z.string().describe('The share of the song in percent') }))
+          .array(z.object({ pseudonym: z.string().describe('The pseudonym the share lands on'), share: z.string().describe('The share of the whole line in percent') }))
           .describe('D-317: who shares the song by the master split of this track this month; empty = nobody: the label'),
+        trackLabelShare: z
+          .string()
+          .nullable()
+          .describe('The label\'s percent of the whole line under those rows (from the exact shares, rounded like the rows; 0 = none); null when the rows are empty'),
       }),
     )
     .describe('The ISRCs the operator confirmed'),

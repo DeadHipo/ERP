@@ -16,6 +16,7 @@ import { EntityPanel } from '../../../components/preview/EntityPanel';
 import { fmt, ru } from '../../../i18n/ru';
 import { formatDateTime } from '../../../lib/datetime';
 import { IsrcTermsDialog } from './IsrcTermsDialog';
+import { trackRowsText } from './track-rows';
 
 const t = ru.reference.publishingV2;
 const p = t.sourcePanel;
@@ -26,10 +27,14 @@ type Body = z.input<typeof pubV2SongSourceBody>;
 type Kind = Body['kind'];
 type Row = { key: number; artistId: string | null; pseudonym: string; share: string };
 
+/** The rows of a track as text with the label's part of the line after them («лейблу 50 %»). */
+const trackText = (rows: readonly { pseudonym: string; share: string }[], labelShare: string | null): string =>
+  trackRowsText(rows, labelShare, (share) => fmt(s.label, { share }));
+
 /** D-313: the source of the shares of a song as one line: what it gives this month. */
 export function sourceText(source: Song['source']): string {
-  const rows = source.rows.map((r) => `${r.pseudonym} ${r.share} %`).join(' + ');
   if (source.kind === 'track' && source.rows.length === 0) return t.source.trackNoArtists;
+  const rows = source.kind === 'track' ? trackText(source.rows, source.labelShare) : source.rows.map((r) => `${r.pseudonym} ${r.share} %`).join(' + ');
   return fmt(t.source.hint[source.kind], { rows, isrc: source.isrc ?? '' });
 }
 
@@ -163,7 +168,7 @@ export function SongPanel(props: { song: Song; onClose: () => void; onPrev?: (()
                         {original !== null && c.releaseDate === original ? ` · ${t.trackOriginal}` : ''}
                       </span>
                       <span className="block text-xs" data-testid={`track-rows-${c.isrc}`}>
-                        {c.trackRows.length > 0 ? fmt(p.trackGives, { rows: c.trackRows.map((r) => `${r.pseudonym} ${r.share} %`).join(' + ') }) : p.trackGivesNothing}
+                        {c.trackRows.length > 0 ? fmt(p.trackGives, { rows: trackText(c.trackRows, c.trackLabelShare) }) : p.trackGivesNothing}
                       </span>
                     </>,
                   ),
@@ -174,7 +179,7 @@ export function SongPanel(props: { song: Song; onClose: () => void; onPrev?: (()
                     <>
                       <span className="tabular-nums">{x.isrc}</span> · {x.title}
                       <span className="block text-xs" data-testid={`track-rows-${x.isrc}`}>
-                        {x.trackRows.length > 0 ? fmt(p.trackGives, { rows: x.trackRows.map((r) => `${r.pseudonym} ${r.share} %`).join(' + ') }) : p.trackGivesNothing}
+                        {x.trackRows.length > 0 ? fmt(p.trackGives, { rows: trackText(x.trackRows, x.trackLabelShare) }) : p.trackGivesNothing}
                       </span>
                     </>,
                   ),

@@ -1,4 +1,5 @@
 import { Decimal } from '../shared/money';
+import { q, sumOf } from './layers/exact';
 
 /**
  * Where the shares of a song of publishing v2 come from at a report date (D-313), pure. One rule for the calculation
@@ -6,10 +7,13 @@ import { Decimal } from '../shared/money';
  * - `buyout`: a song split in force without rows: the whole song is the label's;
  * - `manual`: a song split in force with rows (D-287): the pseudonyms and their shares as the operator set them;
  * - `owner`: the song has an owner of its own (D-279);
- * - `track`: the rights-holder is a registrar and the song has exactly one ISRC whose master split at the date has
- *   rows that are not MC rows: the pseudonyms of the master split share the line in proportion to their master
- *   percents (the label's part of the master split takes no part); the part of an MC row goes to nobody and stays the
- *   label's (D-348; `total` = the percent of the line the rows cover, 100 without an MC row);
+ * - `track`: the rights-holder is a registrar and the song has exactly one ISRC whose master split at the date gives
+ *   some artist a part of the line (the rule of 17.12.2026, `docs/идеи/паблишинг_деление_строк/SPEC.md` §3; it
+ *   replaces the proportional stretch of D-313, the MC part of D-348 and answer 7 of D-326): every row that is not an
+ *   MC row gets its own master percent **of the whole line** plus its part of the MC rows' percents in proportion to
+ *   the artists' percents; a seller with an acting buyout of the registry on the ISRC at the date gets nothing (its
+ *   whole share, with its part of the MC rows, is the label's; `boughtPoints` is not read); `label` = 100 − Σ shares
+ *   (the label's part of the master split and what was bought). No stretching: participations are not read;
  * - `label`: the rights-holder is a registrar and nothing above applies: the song is the label's;
  * - `author`: the songwriter's own link (D-183), or none (the line waits).
  */
@@ -17,7 +21,8 @@ export type SongSource =
   | { kind: 'buyout'; versionId: string }
   | { kind: 'manual'; versionId: string; rows: SourceRow[] }
   | { kind: 'owner' }
-  | { kind: 'track'; isrc: string; splitId: string; rows: SourceRow[]; total: Decimal }
+  /** `rows[].share` = the percent of the whole line (12 decimals); `label` = 100 − Σ shares, the label's part. */
+  | { kind: 'track'; isrc: string; splitId: string; rows: SourceRow[]; label: Decimal }
   | { kind: 'label' }
   | { kind: 'author' };
 
@@ -56,6 +61,11 @@ export function songSourceOf(input: {
   /** The master split of an ISRC in force at the report date. */
   masterAt: (isrc: string) => MasterSplitAt | undefined;
   survivor: (artistId: string) => string;
+  /**
+   * The seller (any id, merges resolved by the caller through `survivor`) has an acting buyout of the registry on the
+   * ISRC at the report date (`buyoutIndex` of `layers/buyout.ts`, through `boughtAtOf`): its whole share is the label's.
+   */
+  boughtAt: (isrc: string, artistId: string) => boolean;
 }): SongSource {
   const { version } = input;
   if (version) {
@@ -68,13 +78,38 @@ export function songSourceOf(input: {
   const [isrc] = input.isrcs;
   const master = isrc !== undefined && input.isrcs.length === 1 ? input.masterAt(isrc) : undefined;
   if (isrc === undefined || !master) return rest;
-  const share = (mc: boolean) => joined(master.shares.filter((s) => Boolean(s.isMc) === mc).map((s) => ({ artistId: s.artistId, share: new Decimal(s.percent) })), input.survivor);
-  const artists = share(false);
-  const sum = (rows: SourceRow[]) => rows.reduce((a, r) => a.add(r.share), new Decimal(0));
-  const mcTotal = sum(share(true));
-  const all = sum(artists).add(mcTotal);
-  if (artists.length === 0 || sum(artists).isZero()) return rest;
-  // each share is its part of the sum of every pseudonym of the track, in percent of the line; an MC row's part is nobody's
-  const rows = artists.map((r) => ({ artistId: r.artistId, share: r.share.mul(100).div(all) })).sort(largestFirst);
-  return { kind: 'track', isrc, splitId: master.splitId, rows, total: mcTotal.isZero() ? new Decimal(100) : sum(artists).mul(100).div(all) };
+  const parts = (mc: boolean) =>
+    joined(master.shares.filter((s) => Boolean(s.isMc) === mc).map((s) => ({ artistId: s.artistId, share: new Decimal(s.percent) })), input.survivor);
+  const sum = (rows: readonly SourceRow[]) => rows.reduce((a, r) => a.add(r.share), new Decimal(0));
+  const artists = parts(false);
+  const S = sum(artists);
+  if (artists.length === 0 || !S.gt(0)) return rest;
+  const M = sum(parts(true));
+  // gross_i = p_i + M × p_i / S: each MC part quantised to 12 decimals right after its multiplication, the residue
+  // (M − Σ parts, by subtraction) to the largest row (`artists` is largest first), so Σ MC parts = M exactly; shared over
+  // every artist first, then a bought seller's gross (with its MC part) is dropped: the label's
+  const mcParts = artists.map((r) => q(M.mul(r.share).div(S)));
+  mcParts[0] = (mcParts[0] as Decimal).add(M.sub(sumOf(mcParts)));
+  const rows = artists
+    .map((r, i) => ({ artistId: r.artistId, share: r.share.add(mcParts[i] as Decimal) }))
+    .filter((r) => !input.boughtAt(isrc, r.artistId))
+    .filter((r) => r.share.gt(0))
+    .sort(largestFirst);
+  if (rows.length === 0) return rest;
+  return { kind: 'track', isrc, splitId: master.splitId, rows, label: new Decimal(100).sub(sum(rows)) };
+}
+
+/**
+ * The sellers bought on an ISRC at a date as `songSourceOf` reads them: the acting items of `buyoutsAt`
+ * (`buyoutIndex` of `layers/buyout.ts`), the seller and the asked pseudonym resolved through `survivor`.
+ */
+export function boughtAtOf(
+  buyoutsAt: (isrc: string, date: string) => readonly { artistId: string }[],
+  date: string,
+  survivor: (artistId: string) => string,
+): (isrc: string, artistId: string) => boolean {
+  return (isrc, artistId) => {
+    const id = survivor(artistId);
+    return buyoutsAt(isrc, date).some((b) => survivor(b.artistId) === id);
+  };
 }

@@ -8,7 +8,8 @@ import { calculate } from '../src/facade/calculation';
 import { pubV2Source } from '../src/facade/publishing-source';
 import { ownerTermAt } from '../src/facade/pubv2-isrc-terms';
 import { songArtistOf } from '../src/facade/pubv2-song-artist';
-import { songSourceOf } from '../src/facade/pubv2-song-source';
+import { boughtAtOf, songSourceOf } from '../src/facade/pubv2-song-source';
+import { Decimal } from '../src/shared/money';
 import { approvedDoc, confirmedOwner, newFacade, tmpPath } from './helpers/fixtures';
 
 // Publishing v2 (D-182): the summaries of the reports, read by the shape of a sheet. Synthetic names and amounts only.
@@ -431,7 +432,7 @@ describe('the source of the calculation (D-185)', () => {
 
     const { owners, splits, labels, sources, publishing, ads, pubv2, links, buyouts, adTerms } = f.modules;
     const base = { db: f.db, owners, splits, labels, sources, ads, buyouts, adTerms };
-    const v2 = await calculate({ ...base, publishing: pubV2Source(f.db, { pubv2, links, owners, splits }) });
+    const v2 = await calculate({ ...base, publishing: pubV2Source(f.db, { pubv2, links, owners, splits, buyouts }) });
     const parts = v2.publishing
       .map((p) => [p.writerName, p.ownerId, p.payable.toFixed(), p.authorAmount.toFixed(), p.reason])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
@@ -948,25 +949,28 @@ describe('the source of a song (D-313)', () => {
       .sort((a, b) => `${a[0]}${a[2]}`.localeCompare(`${b[0]}${b[2]}`));
   };
 
-  it('a registrar\'s song without a source is the label\'s; with one ISRC its artists share the pool, the part of the MC is the label\'s', async () => {
+  it('a registrar\'s song without a source is the label\'s; with one ISRC each artist gets its percent of the line plus its part of the MC (17.12.2026)', async () => {
     const { f, registrar, owner, guestOwner, main, guest, songA } = await world();
     // no track: nothing to the registrar at its 90 %, the whole line stays with the label
     expect(await songParts(f)).toEqual([['2026-Q2', registrar.id, null, '100', '0', '0', '100']]);
     expect(await songParts(f, 'Song B')).toEqual([['2026-Q2', registrar.id, null, '40', '0', '0', '40']]);
     await f.setPubV2SongIsrcs(songA.songId, [I[0] as string], 'tester');
-    // master split 30 + 10 + MC 10: 60 / 20 of the line at the percent of its own owner, the MC's 20 stays the label's (D-348)
+    // master split 30 + 10 + MC 10: 30 + 10 × 30/40 = 37.5 and 10 + 2.5 = 12.5 of the line, the owner's percent not
+    // multiplied, the label 50 (the rule of 17.12.2026; before: 60 / 20 at the owner's percent, the MC's part the label's)
+    // (round 2: each artist's part is its share of the line at 100 %, the rest one line of the label on the registrar)
     expect(await songParts(f)).toEqual(
       [
-        ['2026-Q2', owner.id, main.id, '75', '40', '30', '45'],
-        ['2026-Q2', guestOwner.id, guest.id, '25', '48', '12', '13'],
-      ].sort((a, b) => String(a[2]).localeCompare(String(b[2]))),
+        ['2026-Q2', owner.id, main.id, '37.5', '100', '37.5', '0'],
+        ['2026-Q2', guestOwner.id, guest.id, '12.5', '100', '12.5', '0'],
+        ['2026-Q2', registrar.id, null, '50', '0', '0', '50'],
+      ].sort((a, b) => `${a[0]}${a[2]}`.localeCompare(`${b[0]}${b[2]}`)),
     );
-    expect((await f.ownerBalance(owner.id)).artists.map((a) => [a.pseudonym, a.position.toString()]).sort()).toEqual([['SYNTH MAIN', '30'], ['SYNTH SECOND', '0']]);
+    expect((await f.ownerBalance(owner.id)).artists.map((a) => [a.pseudonym, a.position.toString()]).sort()).toEqual([['SYNTH MAIN', '37.5'], ['SYNTH SECOND', '0']]);
     // the screens read the same rule (D-314): the list and the card name the source and its rows
     const view = (await f.pubV2Songs()).map((s) => [s.title, s.source.kind, s.source.registrar, s.source.isrc, s.source.rows.map((r) => `${r.pseudonym} ${r.share}`)]);
     expect(view).toEqual(
       expect.arrayContaining([
-        ['Song A', 'track', true, I[0], ['SYNTH MAIN 60', 'SYNTH GUEST 20']],
+        ['Song A', 'track', true, I[0], ['SYNTH MAIN 37.5', 'SYNTH GUEST 12.5']],
         ['Song B', 'label', true, null, []],
       ]),
     );
@@ -978,15 +982,17 @@ describe('the source of a song (D-313)', () => {
   });
 
   it('follows the master split by the report date: a change of the split changes the later quarter only', async () => {
-    const { f, label, owner, guestOwner, main, guest, second, songA } = await world();
+    const { f, label, registrar, owner, guestOwner, main, guest, second, songA } = await world();
     await f.setPubV2SongIsrcs(songA.songId, [I[0] as string], 'tester');
     await f.changeSplit({ isrc: I[0] as string, from: '2026-08-01', shares: [{ artistId: second.id, percent: '50' }], documentId: (await approvedDoc(f, 'appendix')).id });
     await f.modules.pubv2.ingest({ path: await workbookPath('Q32026'), fileName: '0to8_Q32026_Publishing_Statement.xlsx', labelId: label.id });
     expect(await songParts(f)).toEqual(
       [
-        ['2026-Q2', owner.id, main.id, '75', '40', '30', '45'],
-        ['2026-Q2', guestOwner.id, guest.id, '25', '48', '12', '13'],
-        ['2026-Q3', owner.id, second.id, '100', '50', '50', '50'],
+        ['2026-Q2', owner.id, main.id, '37.5', '100', '37.5', '0'],
+        ['2026-Q2', guestOwner.id, guest.id, '12.5', '100', '12.5', '0'],
+        ['2026-Q2', registrar.id, null, '50', '0', '0', '50'],
+        ['2026-Q3', owner.id, second.id, '50', '100', '50', '0'],
+        ['2026-Q3', registrar.id, null, '50', '0', '0', '50'],
       ].sort((a, b) => `${a[0]}${a[2]}`.localeCompare(`${b[0]}${b[2]}`)),
     );
   });
@@ -999,7 +1005,7 @@ describe('the source of a song (D-313)', () => {
     await f.setPubV2SongSplit(songA.songId, { validFrom: '2025-02-01', rows: [] }, 'tester');
     expect(await songParts(f)).toEqual([['2026-Q2', registrar.id, null, '100', '0', '0', '100']]);
     await f.setPubV2SongSplit(songA.songId, { rows: null }, 'tester');
-    expect((await songParts(f)).map((p) => p[2]).sort()).toEqual([guest.id, main.id].sort());
+    expect((await songParts(f)).map((p) => p[2])).toEqual(expect.arrayContaining([guest.id, main.id, null]));
     // only the MC left on the track: nobody shares the pool
     await f.changeSplit({ isrc: I[0] as string, from: '2026-03-01', shares: [{ artistId: mc.id, percent: '10', isMc: true }], documentId: (await approvedDoc(f, 'appendix')).id });
     expect(await songParts(f)).toEqual([['2026-Q2', registrar.id, null, '100', '0', '0', '100']]);
@@ -1032,12 +1038,12 @@ describe('the source of a song (D-313)', () => {
     await f.setPubV2SongSource(songA.songId, { kind: 'manual', validFrom: '2025-01-01', rows: [{ artistId: guest.id, share: '40' }] }, 'tester');
     expect(await songParts(f)).toEqual([['2026-Q2', guestOwner.id, guest.id, '100', '24', '24', '76']]);
     const track = await f.setPubV2SongSource(songA.songId, { kind: 'track', isrc: I[0] as string }, 'tester');
-    expect([track.source.kind, track.source.isrc, track.source.rows.map((r) => `${r.pseudonym} ${r.share}`)]).toEqual(['track', I[0], ['SYNTH MAIN 60', 'SYNTH GUEST 20']]);
+    expect([track.source.kind, track.source.isrc, track.source.rows.map((r) => `${r.pseudonym} ${r.share}`)]).toEqual(['track', I[0], ['SYNTH MAIN 37.5', 'SYNTH GUEST 12.5']]);
     expect((await f.pubV2SongSplit(songA.songId)).versions).toEqual([]);
-    expect((await songParts(f)).map((p) => p[2]).sort()).toEqual([guest.id, main.id].sort());
+    expect((await songParts(f)).map((p) => p[2])).toEqual(expect.arrayContaining([guest.id, main.id, null]));
     // the card names what each candidate would give as the track
     const card = await f.pubV2SongCandidates(songA.songId);
-    expect(card.candidates.map((c) => [c.isrc, c.trackRows.map((r) => `${r.pseudonym} ${r.share}`)])).toEqual([[I[0], ['SYNTH MAIN 60', 'SYNTH GUEST 20']], [I[1], ['SYNTH SECOND 100']]]);
+    expect(card.candidates.map((c) => [c.isrc, c.trackRows.map((r) => `${r.pseudonym} ${r.share}`)])).toEqual([[I[0], ['SYNTH MAIN 37.5', 'SYNTH GUEST 12.5']], [I[1], ['SYNTH SECOND 50']]]);
     // a buyout from a month, then nothing of its own: the label's, the track taken away
     expect((await f.setPubV2SongSource(songA.songId, { kind: 'buyout', validFrom: '2025-03-01' }, 'tester')).source.kind).toBe('buyout');
     const none = await f.setPubV2SongSource(songA.songId, { kind: 'default' }, 'tester');
@@ -1051,16 +1057,216 @@ describe('the source of a song (D-313)', () => {
     await expect(f.setPubV2SongSource(songA.songId, { kind: 'track', isrc: I[0] as string }, 'tester')).rejects.toMatchObject({ code: 'not_registrar_song' });
   });
 
-  it('songSourceOf: thirds keep the whole pool, merged pseudonyms join, the order of the rule', () => {
+  it('songSourceOf: thirds keep their percents of the line (no stretching), merged pseudonyms join, the order of the rule', () => {
     const third = { splitId: 's', shares: [{ artistId: 'a', percent: '16.67' }, { artistId: 'b', percent: '16.67' }, { artistId: 'c', percent: '16.66' }] };
-    const base = { version: undefined, hasOwnOwner: false, registrar: true, isrcs: ['X'], masterAt: () => third, survivor: (id: string) => (id === 'c' ? 'b' : id) };
+    const base = { version: undefined, hasOwnOwner: false, registrar: true, isrcs: ['X'], masterAt: () => third, survivor: (id: string) => (id === 'c' ? 'b' : id), boughtAt: () => false };
     const track = songSourceOf(base);
-    expect(track.kind === 'track' && track.rows.map((r) => [r.artistId, r.share.toFixed(4)])).toEqual([['b', '66.6600'], ['a', '33.3400']]);
+    expect(track.kind === 'track' && [track.rows.map((r) => [r.artistId, r.share.toFixed()]), track.label.toFixed()]).toEqual([[['b', '33.33'], ['a', '16.67']], '50']);
     expect(songSourceOf({ ...base, registrar: false }).kind).toBe('author');
     expect(songSourceOf({ ...base, hasOwnOwner: true }).kind).toBe('owner');
     expect(songSourceOf({ ...base, isrcs: [] }).kind).toBe('label');
     expect(songSourceOf({ ...base, masterAt: () => undefined }).kind).toBe('label');
     expect(songSourceOf({ ...base, version: { id: 'v', rows: [] } }).kind).toBe('buyout');
     expect(songSourceOf({ ...base, hasOwnOwner: true, version: { id: 'v', rows: [{ artistId: 'a', share: '40' }] } }).kind).toBe('manual');
+  });
+});
+
+describe('the line of a registrar by its track (the rule of 17.12.2026)', () => {
+  // SPEC `docs/идеи/паблишинг_деление_строк/SPEC.md` §3: each artist its master percent of the whole line plus its part
+  // of the MC rows in proportion; a seller bought in the registry nothing (its whole share); the rest the label's.
+  const source = (shares: [string, string, boolean?][], bought: string[] = []) =>
+    songSourceOf({
+      version: undefined,
+      hasOwnOwner: false,
+      registrar: true,
+      isrcs: ['QZTST2600601'],
+      masterAt: () => ({ splitId: 's', shares: shares.map(([artistId, percent, isMc]) => ({ artistId, percent, isMc })) }),
+      survivor: (id) => id,
+      boughtAt: (_isrc, id) => bought.includes(id),
+    });
+  const shape = (s: ReturnType<typeof songSourceOf>) =>
+    s.kind === 'track' ? { rows: s.rows.map((r) => [r.artistId, r.share.toFixed()]), label: s.label.toFixed() } : s.kind;
+
+  it('the pure rule: the table of the SPEC', () => {
+    expect(shape(source([['TRX', '10'], ['DJ', '30'], ['Vasya', '5'], ['MC', '5', true]]))).toEqual({
+      rows: [['DJ', '33.333333333333'], ['TRX', '11.111111111111'], ['Vasya', '5.555555555556']],
+      label: '50',
+    });
+    expect(shape(source([['A', '10'], ['B', '40']], ['B']))).toEqual({ rows: [['A', '10']], label: '90' });
+    expect(shape(source([['A', '50']]))).toEqual({ rows: [['A', '50']], label: '50' });
+    expect(shape(source([['MC', '10', true]]))).toBe('label');
+    expect(shape(source([['A', '30'], ['B', '10'], ['MC', '10', true]]))).toEqual({ rows: [['A', '37.5'], ['B', '12.5']], label: '50' });
+    // every artist bought: the whole line (with the MC part) is the label's
+    expect(shape(source([['A', '10'], ['B', '40'], ['MC', '5', true]], ['A', 'B']))).toBe('label');
+    // a bought seller's part of the MC rows is the label's too
+    expect(shape(source([['A', '10'], ['B', '30'], ['MC', '10', true]], ['B']))).toEqual({ rows: [['A', '12.5']], label: '87.5' });
+  });
+
+  it('boughtAtOf: acting items at the date, merged ids joined', () => {
+    const at = (isrc: string, date: string) => (isrc === 'X' && date >= '2026-03-01' ? [{ artistId: 'old' }] : []);
+    const survivor = (id: string) => (id === 'old' ? 'new' : id);
+    expect(boughtAtOf(at, '2026-06-01', survivor)('X', 'new')).toBe(true);
+    expect(boughtAtOf(at, '2026-06-01', survivor)('Y', 'new')).toBe(false);
+    expect(boughtAtOf(at, '2026-02-01', survivor)('X', 'new')).toBe(false);
+  });
+
+  const ISRC = 'QZTST2600611';
+  /** A registrar's song «Song L» whose one ISRC has this master split, one B17 line of Q2 2026 (date 2026-06-01). */
+  const world = async (shares: [string, string, boolean?][], payable: number, opts: { noOwner?: string[] } = {}) => {
+    const f = await newFacade();
+    const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
+    const ids = new Map<string, { artistId: string; ownerId: string }>();
+    for (const [name] of shares) {
+      if (opts.noOwner?.includes(name)) {
+        ids.set(name, { artistId: (await f.modules.owners.createArtist({ pseudonym: name })).id, ownerId: '' });
+        continue;
+      }
+      const o = await confirmedOwner(f, `Owner ${name}`, [name]);
+      await f.setPublishingTerm({ ownerId: o.owner.id, percent: '50', validFrom: '2025-01-01', documentId: o.contractDocId }, 'tester');
+      ids.set(name, { artistId: (o.artists[0] as { id: string }).id, ownerId: o.owner.id });
+    }
+    const id = (name: string) => ids.get(name) as { artistId: string; ownerId: string };
+    await f.modules.owners.createTrack({ isrc: ISRC, title: 'Song L' });
+    await f.createSplit({ isrc: ISRC, validFrom: '2026-01-01', shares: shares.map(([n, percent, isMc]) => ({ artistId: id(n).artistId, percent, isMc })) });
+    const path = await workbook(`registrar-line-${payable}.xlsx`, {
+      'Songwriter Breakdown': [
+        ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
+        ['SONGWRITER: Registrar Line', payable, 0, payable],
+        ['  Song L', payable, 0, payable],
+        ['SONGWRITER: Plain Author', payable, 0, payable],
+        ['  Song P', payable, 0, payable],
+      ],
+    });
+    await f.modules.pubv2.ingest({ path, fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: label.id });
+    const registrar = await f.modules.owners.createOwner({ name: 'Registrar Line Owner', kind: 'person', origin: 'test' });
+    const links = await f.pubV2Links();
+    const writer = links.find((l) => l.name === 'Registrar Line') as { songwriterId: string };
+    await f.linkSongwriter({ songwriterId: writer.songwriterId, ownerId: registrar.id, registrar: true }, 'tester');
+    // an ordinary author of the first artist's owner, its song on the same track: the rule never touches its line
+    const plain = links.find((l) => l.name === 'Plain Author') as { songwriterId: string };
+    await f.linkSongwriter({ songwriterId: plain.songwriterId, ownerId: id(shares[0]?.[0] ?? '').ownerId }, 'tester');
+    for (const s of await f.pubV2Songs()) await f.setPubV2SongIsrcs(s.songId, [ISRC], 'tester');
+    const money = async () => {
+      const { owners, splits, labels, sources, publishing, ads, buyouts, adTerms } = f.modules;
+      const calc = await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing, buyouts, adTerms });
+      const names = new Map([...ids].map(([n, x]) => [x.artistId, n]));
+      const line = calc.publishing.filter((p) => p.workTitle === 'Song L');
+      const authors = Object.fromEntries(line.filter((p) => p.authorAmount.gt(0)).map((p) => [names.get(p.artistId ?? '') ?? '?', p.authorAmount.toFixed()]));
+      const labelPart = line.reduce((a, p) => a.add(p.labelAmount), new Decimal(0));
+      const total = line.reduce((a, p) => a.add(p.authorAmount).add(p.labelAmount), new Decimal(0));
+      const author = calc.publishing.filter((p) => p.workTitle === 'Song P').map((p) => [p.payable.toFixed(), p.percent.toFixed(), p.authorAmount.toFixed()]);
+      // every line of the song: the pseudonym (or «label» for the line of the registrar), payable, author, label, reason
+      const rows = line
+        .map((p) => [p.artistId ? (names.get(p.artistId) ?? '?') : p.ownerId ? 'label' : 'unowned', p.payable.toFixed(), p.authorAmount.toFixed(), p.labelAmount.toFixed(), p.reason])
+        .sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+      return { rows, authors, label: labelPart.toFixed(), total: total.toFixed(), author, reasons: [...new Set(line.map((p) => p.reason))] };
+    };
+    const buy = async (name: string, item: { boughtPoints?: string; buyoutDate?: string; startDate?: string } = {}) => {
+      const deal = await f.modules.buyouts.createDeal({ ownerId: id(name).ownerId, createdBy: 'tester' });
+      await f.modules.buyouts.addItems(deal.id, [{ isrc: ISRC, artistId: id(name).artistId, buyoutDate: item.buyoutDate ?? '2026-01-15', startDate: item.startDate, boughtPoints: item.boughtPoints }], 'tester');
+    };
+    return { f, id, money, buy };
+  };
+
+  it('TRX 10, DJ 30, Vasya 5, MC 5 on a line of 10 000: the MC part to the artists in proportion, the label 5 000', async () => {
+    const w = await world([['TRX', '10'], ['DJ', '30'], ['Vasya', '5'], ['MC', '5', true]], 10000);
+    const m = await w.money();
+    const exact = (p: number) => new Decimal(10000).mul(new Decimal(p).add(new Decimal(5).mul(p).div(45))).div(100);
+    expect(Object.keys(m.authors).sort()).toEqual(['DJ', 'TRX', 'Vasya']);
+    for (const [n, p] of [['TRX', 10], ['DJ', 30], ['Vasya', 5]] as const)
+      expect(new Decimal(m.authors[n] as string).sub(exact(p)).abs().lte('0.000001')).toBe(true);
+    expect(new Decimal(m.label).sub(5000).abs().lte('0.000001')).toBe(true);
+    // the artists' parts are B; the label's line rests on the registrar holder (unconfirmed in this world: C for its 0 %)
+    expect(m.total).toBe('10000');
+    // the ordinary author's line: the whole line at its owner's 50 %
+    expect(m.author).toEqual([['10000', '50', '5000']]);
+  });
+
+  it('A 10, B 40: B bought whole → A 100, the label 900; a part of B\'s share bought is still its whole share; the ordinary author untouched', async () => {
+    const w = await world([['A', '10'], ['B', '40']], 1000);
+    expect((await w.money()).authors).toEqual({ A: '100', B: '400' });
+    await w.buy('B', { boughtPoints: '20' });
+    const m = await w.money();
+    expect([m.authors, m.label, m.total]).toEqual([{ A: '100' }, '900', '1000']);
+    expect(m.author).toEqual([['1000', '50', '500']]);
+  });
+
+  it('A 50 on 1 000: A 500, the label 500; a buyout acting only from the month of its start date', async () => {
+    const w = await world([['A', '50'], ['B', '10']], 1000);
+    // B bought in August: the line of Q2 (2026-06-01) does not see it
+    await w.buy('B', { buyoutDate: '2026-08-15' });
+    expect((await w.money()).authors).toEqual({ A: '500', B: '100' });
+    // A bought from the start of June: acts
+    await w.buy('A', { buyoutDate: '2026-06-20', startDate: '2026-06-03' });
+    expect([(await w.money()).authors, (await w.money()).label]).toEqual([{ B: '100' }, '900']);
+  });
+
+  it('an owner\'s term of 0 % keeps the row at 0 %; the rest is the label\'s', async () => {
+    const w = await world([['A', '10'], ['B', '40']], 1000);
+    await w.f.setPublishingTerm({ ownerId: w.id('A').ownerId, percent: '0', validFrom: '2026-01-01', documentId: (await approvedDoc(w.f, 'contract')).id }, 'tester');
+    const m = await w.money();
+    expect([m.authors, m.label, m.total]).toEqual([{ B: '400' }, '600', '1000']);
+  });
+
+  it('only an MC row: the whole line is the label\'s', async () => {
+    const w = await world([['MC', '10', true]], 1000);
+    const m = await w.money();
+    expect([m.authors, m.label]).toEqual([{}, '1000']);
+  });
+
+  it('round 2: a part that waits never takes the label\'s with it — A 10 without an owner, B 40 bought, line 1 000', async () => {
+    const w = await world([['B', '40'], ['A', '10']], 1000, { noOwner: ['A'] });
+    await w.buy('B');
+    const m = await w.money();
+    // only A's 100 waits (no owner: writer_unmapped); the label's 900 is one line of the registrar at 0 %
+    expect(m.rows.filter((r) => r[0] !== 'label')).toEqual([['unowned', '100', '0', '0', 'writer_unmapped']]);
+    expect(m.rows.filter((r) => r[0] === 'label').map((r) => r.slice(1, 4))).toEqual([['900', '0', '900']]);
+    expect(m.total).toBe('900');
+  });
+
+  it('round 2: a bought seller\'s part of the MC percent is the label\'s — A 10, B 30, MC 10, B bought, line 1 000', async () => {
+    const w = await world([['A', '10'], ['B', '30'], ['MC', '10', true]], 1000);
+    const before = await w.money();
+    expect([before.authors, before.label]).toEqual([{ A: '125', B: '375' }, '500']);
+    await w.buy('B');
+    const m = await w.money();
+    expect([m.authors, m.label, m.total]).toEqual([{ A: '125' }, '875', '1000']);
+  });
+
+  it('round 2: the label part of the API comes from the exact shares (no drift of the rounded rows)', async () => {
+    const w = await world([['A', '1.666667'], ['B', '1.666667'], ['C', '1.666667']], 1000);
+    const song = (await w.f.pubV2Songs()).find((x) => x.title === 'Song L');
+    expect([song?.source.rows.map((r) => r.share), song?.source.labelShare]).toEqual([['1.6667', '1.6667', '1.6667'], '95']);
+    const card = await w.f.pubV2SongCandidates(song?.songId as string);
+    expect(card.isrcs.map((x) => [x.trackRows.map((r) => r.share), x.trackLabelShare])).toEqual([[['1.6667', '1.6667', '1.6667'], '95']]);
+    // an ordinary author's song carries no label part of a track
+    expect((await w.f.pubV2Songs()).find((x) => x.title === 'Song P')?.source.labelShare).toBeNull();
+  });
+
+  it('round 2: an ISRC term on a track line — its percent is not applied, only 0 % and its document count', async () => {
+    const w = await world([['A', '10'], ['B', '40']], 1000);
+    const doc = (await approvedDoc(w.f, 'contract')).id;
+    await w.f.setPublishingTerm({ ownerId: w.id('A').ownerId, percent: '30', validFrom: '2026-01-01', isrc: ISRC, documentId: doc }, 'tester');
+    expect((await w.money()).authors).toEqual({ A: '100', B: '400' });
+    // the same term without a document: A's part waits for it, the rest is untouched
+    await w.f.setPublishingTerm({ ownerId: w.id('A').ownerId, percent: '30', validFrom: '2026-02-01', isrc: ISRC }, 'tester');
+    expect((await w.money()).rows.find((r) => r[0] === 'A')).toEqual(['A', '100', '100', '0', 'publishing_terms_unconfirmed']);
+    // 0 %: A's part is the label's
+    await w.f.setPublishingTerm({ ownerId: w.id('A').ownerId, percent: '0', validFrom: '2026-03-01', isrc: ISRC, documentId: doc }, 'tester');
+    const m = await w.money();
+    expect([m.authors, m.label]).toEqual([{ B: '400' }, '600']);
+  });
+
+  it('round 2: the 12-decimal residue of the MC part goes to the largest row: Σ shares exactly 100, label exactly 0', () => {
+    const six = source([...['a', 'b', 'c', 'd', 'e', 'f'].map((id): [string, string] => [id, '1']), ['MC', '94', true]]);
+    const three = source([['a', '1'], ['b', '1'], ['c', '1'], ['MC', '97', true]]);
+    for (const s of [six, three]) {
+      if (s.kind !== 'track') throw new Error('track expected');
+      expect(s.label.toFixed()).toBe('0');
+      expect(s.rows.reduce((a, r) => a.add(r.share), new Decimal(0)).toFixed()).toBe('100');
+    }
+    // a bought seller takes its MC part (residue included) to the label: Σ of the rest + label = 100
+    const bought = source([['a', '1'], ['b', '1'], ['c', '1'], ['MC', '97', true]], ['a']);
+    expect(bought.kind === 'track' && [bought.rows.map((r) => r.share.toFixed()), bought.label.toFixed()]).toEqual([['33.333333333333', '33.333333333333'], '33.333333333334']);
   });
 });

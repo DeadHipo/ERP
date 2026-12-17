@@ -5,7 +5,9 @@ import type { LinksService } from '../modules/links';
 import type { OwnersService } from '../modules/owners';
 import type { SplitsService } from '../modules/splits';
 import { songArtistOf } from './pubv2-song-artist';
-import { songSourceOf } from './pubv2-song-source';
+import { boughtAtOf, songSourceOf } from './pubv2-song-source';
+import { buyoutIndex, type BuyoutRegistryItem } from './layers/buyout';
+import { q } from './layers/exact';
 import { isrcTermOf, ownerTermAt } from './pubv2-isrc-terms';
 import { DEFAULT_AUTHOR_PERCENT } from './layers/writer-parts';
 import type { PubV2Service } from '../modules/pubv2';
@@ -65,6 +67,20 @@ export interface StatementView {
 /** D-279: the writer key of a song with an owner of its own. */
 export const SONG_WRITER_PREFIX = 'song:';
 
+/** What the publishing reads of the buyout registry (`Modules.buyouts` of `calculate()`). */
+export type BuyoutsRead = { activeItems(): Promise<readonly BuyoutRegistryItem[]> };
+
+/**
+ * The acting items of the buyout registry by ISRC and date, exactly as `calculate()` builds them for the master layer
+ * (`buyoutIndex`: an item acts when its deal has no document or one that confirms, from the month of its start date).
+ */
+export async function readBuyoutsAt(m: { buyouts: BuyoutsRead; owners: Pick<OwnersService, 'documentInfo'> }) {
+  const items = await m.buyouts.activeItems();
+  const ids = [...new Set(items.flatMap((i) => (i.documentId ? [i.documentId] : [])))];
+  const docs = ids.length > 0 ? await m.owners.documentInfo(ids) : new Map<string, { status: string; kind: string }>();
+  return buyoutIndex(items, (id) => docs.get(id));
+}
+
 type Snapshot = { writers: PublishingWriterRow[]; terms: PublishingTermRow[]; lines: PublishingLineRow[] };
 
 /**
@@ -86,10 +102,18 @@ type Snapshot = { writers: PublishingWriterRow[]; terms: PublishingTermRow[]; li
  * the label through the percent of a term of the line (owner's percent × the sum / 100, the owner's document); a
  * version without rows keeps the line with its holder at 0 %. The layers are not changed.
  *
- * `m.splits` are the signed splits (the buyout is a master layer, section C of the buyouts SPEC): a master buyout never
- * moves the publishing of a song whose source is its track (the owner's answer 7 of the buyouts).
+ * A registrar's song whose source is its track (the rule of 17.12.2026, SPEC `docs/идеи/паблишинг_деление_строк/` §3;
+ * it replaces the stretch of D-313, D-348 and answer 7 of D-326): `m.splits` are the signed splits, and the buyout
+ * registry is read here in the same snapshot by the very index of the master layer (`readBuyoutsAt`): a seller with an
+ * acting item on the ISRC at the line's date gets nothing of the line. Each artist gets its percent of the whole line
+ * (`songSourceOf`): a part of payable × share / 100 in whole pico under a term of its own at 100 % (0 % when the owner's
+ * term is 0 %); the rest of the line is one line of the label on the registrar holder at 0 % (`track-label:`), built
+ * like the `registrar-label` line. The owner's percent (or an ISRC term's) is not applied.
  */
-export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksService; owners: OwnersService; splits: SplitsService }) {
+export function pubV2Source(
+  db: Db,
+  m: { pubv2: PubV2Service; links: LinksService; owners: OwnersService; splits: SplitsService; buyouts: BuyoutsRead },
+) {
   const snapshotForCalculation = (o: { lines?: boolean } = {}): Promise<Snapshot> =>
     db.snapshot(async () => {
       const writerLinks = await m.links.songwriterOwners();
@@ -130,6 +154,8 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
         return v ? { splitId: v.id, shares: v.shares } : undefined;
       };
       for (const pa of await m.splits.listParticipations()) put(pa.isrc, pa.artistId);
+      // the rule of 17.12.2026: a seller bought on the track of a registrar's song gets nothing of its line
+      const buyoutsAt = await readBuyoutsAt(m);
       const artistOfSong = new Map<string, string | null>();
       const songArtist = (songId: string, ownerId: string) => {
         const k = `${songId}|${ownerId}`;
@@ -189,22 +215,53 @@ export function pubV2Source(db: Db, m: { pubv2: PubV2Service; links: LinksServic
           isrcs: isrcsOf.get(l.songId) ?? [],
           masterAt: (isrc) => masterAt(isrc, date),
           survivor: (id) => artistIndex.get(id)?.id ?? id,
+          boughtAt: boughtAtOf(buyoutsAt, date, (id) => artistIndex.get(id)?.id ?? id),
         });
-        if (source.kind === 'buyout' || source.kind === 'label') {
-          // the whole song is the label's: the line stays with its holder at 0 % (a holder without an owner waits)
-          if (!linked) return [{ ...base, writerNorm, operationType: null, payablePico: l.payablePico, artistId: null }];
+        /** The whole of a payable is the label's: a line on its holder at 0 % (a holder without an owner waits). */
+        const labelLine = (operationType: string, payablePico: bigint): Line => {
+          if (!linked) return { ...base, writerNorm, operationType: null, payablePico, artistId: null };
           const slot = termSlot(linked, l.songId, l.period);
-          const operationType = source.kind === 'buyout' ? `split-label:${source.versionId}:${l.period}` : `registrar-label:${l.songId}:${l.period}`;
           typed.set(operationType, { id: operationType, ownerId: linked, percent: '0', validFrom: date, validTo: null, documentId: slot.documentId, operationType, createdAt: date });
           if (own !== undefined && !songWriters.has(writerNorm))
             songWriters.set(writerNorm, { writerNorm, displayName: l.songwriter, ownerId: own, resolution: 'manual', role: 'holder' });
-          return [{ ...base, writerNorm, operationType, payablePico: l.payablePico, artistId: null }];
+          return { ...base, writerNorm, operationType, payablePico, artistId: null };
+        };
+        if (source.kind === 'buyout' || source.kind === 'label') {
+          // the whole song is the label's: the line stays with its holder at 0 % (a holder without an owner waits)
+          return [labelLine(source.kind === 'buyout' ? `split-label:${source.versionId}:${l.period}` : `registrar-label:${l.songId}:${l.period}`, l.payablePico)];
         }
-        if (source.kind === 'manual' || source.kind === 'track') {
+        if (source.kind === 'track') {
+          const prefix = `track:${l.songId}`;
+          // the rule of 17.12.2026: a row's share is its percent of the whole line. Each artist's part is
+          // payable × share / 100 in whole pico under a term of 100 % (0 % when its owner's term is 0 %: the part goes to
+          // the label through the percent); the rest of the line (the label's share and the pico residue) is one line of
+          // the label on the registrar holder, like `registrar-label`, so a waiting part never takes the label's with it.
+          const scale = 10n ** 12n;
+          const artistLines = source.rows.map((r): Line => {
+            const share = BigInt(q(r.share).mul(new Decimal(10).pow(12)).toFixed(0));
+            const payablePico = (l.payablePico * share) / (100n * scale);
+            const ownerId = artistIndex.get(r.artistId)?.ownerId ?? null;
+            const key = `${prefix}:${r.artistId}`;
+            if (!songWriters.has(key))
+              songWriters.set(key, { writerNorm: key, displayName: l.songwriter, ownerId, resolution: ownerId ? 'manual' : 'unmapped', role: 'holder' });
+            let operationType: string | null = null;
+            if (ownerId) {
+              // the owner's percent (or an ISRC term's) is not applied; only a term of 0 % keeps the part at 0 %
+              const slot = termSlot(ownerId, l.songId, l.period);
+              operationType = `${prefix}:${r.artistId}:${l.period}`;
+              const percent = new Decimal(slot.percent).isZero() ? '0' : '100';
+              typed.set(operationType, { id: operationType, ownerId, percent, validFrom: date, validTo: null, documentId: slot.documentId, operationType, createdAt: date });
+            }
+            return { ...base, writerNorm: key, operationType, payablePico, artistId: ownerId ? r.artistId : null };
+          });
+          const rest = l.payablePico - artistLines.reduce((a, x) => a + x.payablePico, 0n);
+          return rest === 0n ? artistLines : [...artistLines, labelLine(`track-label:${l.songId}:${l.period}`, rest)];
+        }
+        if (source.kind === 'manual') {
           const { rows } = source;
-          // a track gives the line to its artists but for the part of its MC rows (D-348); a manual split may leave a part of the song to the label
-          const total = source.kind === 'track' ? source.total : rows.reduce((a, r) => a.add(r.share), new Decimal(0));
-          const prefix = source.kind === 'track' ? `track:${l.songId}` : `split:${source.versionId}`;
+          // a manual split may leave a part of the song to the label
+          const total = rows.reduce((a, r) => a.add(r.share), new Decimal(0));
+          const prefix = `split:${source.versionId}`;
           // The payable of the line is divided by the shares in whole pico, the remainder to the largest share; the
           // part of the song without a row (the shares sum to less than 100) stays the label's through the percent:
           // a row's percent is its owner's percent × the sum of the shares / 100.

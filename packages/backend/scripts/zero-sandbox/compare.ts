@@ -301,7 +301,7 @@ try {
   // 1. the ERP itself: the real services over the live database
   const opened = openModules(stack.db, scope, { publishingDir: orgFilesDir(dataDir, stack.orgId, 'publishing') });
   const sources = createSourcesService({ registry, columnar, storageDir: orgFilesDir(dataDir, stack.orgId, 'sources') });
-  const publishing = pubV2Source(stack.db, { pubv2: opened.pubv2, links: opened.links, owners: opened.owners, splits: opened.splits }); // the signed splits, as the API (D-326)
+  const publishing = pubV2Source(stack.db, { pubv2: opened.pubv2, links: opened.links, owners: opened.owners, splits: opened.splits, buyouts: opened.buyouts }); // the signed splits and the registry, as the API
   const erpRuntime: Runtime = { modules: { db: stack.db, owners: opened.owners, splits: opened.splits, labels: opened.labels, sources, publishing, ads: opened.ads, buyouts: opened.buyouts, adTerms: opened.adTerms }, settlements: opened.settlements };
   const erp = await evaluate(erpRuntime, { thresholdCents });
   const A = erp.totals.A;

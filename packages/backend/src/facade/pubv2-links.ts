@@ -7,7 +7,11 @@ import type { FacadeContext } from './context';
 import { assertDate, monthStart, todayIso } from '../shared/dates';
 import { isrcTermOf, ownerTermAt, type IsrcTermState } from './pubv2-isrc-terms';
 import { songArtistOf } from './pubv2-song-artist';
-import { songSourceOf } from './pubv2-song-source';
+import { boughtAtOf, songSourceOf } from './pubv2-song-source';
+import { readBuyoutsAt } from './publishing-source';
+
+/** A percent of a song or of a line as the screens show it: 4 decimals, no trailing zeros. */
+const shareText = (d: Decimal): string => d.toDecimalPlaces(4).toFixed();
 
 export type RecommendationReason = 'songs' | 'exact_name' | 'same_words';
 
@@ -188,14 +192,15 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
    * Read once per answer.
    */
   async function songSources() {
-    const [writerLinks, versions, linked, all, index, ofSong] = await Promise.all([
+    const [writerLinks, versions, linked, all, index, ofSong, buyoutsAt] = await Promise.all([
       links.songwriterOwners(),
       links.songSplits(),
       links.songIsrcs(),
-      // the signed master split, as the money reads it (a master buyout never moves publishing)
+      // the signed master split and the buyout registry, as the money reads them (the rule of 17.12.2026)
       ctx.splits.listSplits(),
       owners.artistIndex(),
       links.songOwners(),
+      readBuyoutsAt({ buyouts: ctx.modules.buyouts, owners }),
     ]);
     const month = monthStart(todayIso().slice(0, 7));
     const registrars = new Set(writerLinks.filter((l) => l.registrar).map((l) => l.songwriterId));
@@ -219,13 +224,16 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
           return m ? { splitId: m.id, shares: m.shares } : undefined;
         },
         survivor: (id) => index.get(id)?.id ?? id,
+        boughtAt: boughtAtOf(buyoutsAt, month, (id) => index.get(id)?.id ?? id),
       });
       const rows = source.kind === 'manual' || source.kind === 'track' ? source.rows : [];
       return {
         kind: source.kind === 'author' && !decided.has(song.songwriterId) ? ('none' as const) : source.kind,
         registrar,
         isrc: source.kind === 'track' ? source.isrc : null,
-        rows: rows.map((r) => ({ artistId: r.artistId, pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: r.share.toDecimalPlaces(4).toFixed() })),
+        rows: rows.map((r) => ({ artistId: r.artistId, pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: shareText(r.share) })),
+        // the label's part of the line, from the exact shares (the screen computes nothing)
+        labelShare: source.kind === 'track' ? shareText(source.label) : null,
       };
     };
   }
@@ -437,6 +445,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
       const month = monthStart(todayIso().slice(0, 7));
       const masters = await ctx.splits.listSplits({ isrcs: [...new Set([...raw.map((c) => c.isrc), ...decided.map((d) => d.isrc)])] });
       const index = await owners.artistIndex();
+      const buyoutsAt = await readBuyoutsAt({ buyouts: ctx.modules.buyouts, owners });
       const trackRows = (isrc: string) => {
         const master = masters.find((x) => x.isrc === isrc && x.validFrom <= month && (x.validTo === null || month < x.validTo));
         const source = songSourceOf({
@@ -446,11 +455,14 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
           isrcs: [isrc],
           masterAt: () => (master ? { splitId: master.id, shares: master.shares } : undefined),
           survivor: (id) => index.get(id)?.id ?? id,
+          boughtAt: boughtAtOf(buyoutsAt, month, (id) => index.get(id)?.id ?? id),
         });
-        return source.kind === 'track' ? source.rows.map((r) => ({ pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: r.share.toDecimalPlaces(4).toFixed() })) : [];
+        return source.kind === 'track'
+          ? { trackRows: source.rows.map((r) => ({ pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: shareText(r.share) })), trackLabelShare: shareText(source.label) }
+          : { trackRows: [], trackLabelShare: null };
       };
       const found = raw
-        .map((c) => ({ ...c, releaseDate: released.get(c.isrc) ?? null, trackRows: trackRows(c.isrc), coAuthors: [...(coAuthors.get(c.isrc) ?? [])].filter(Boolean).sort() }))
+        .map((c) => ({ ...c, releaseDate: released.get(c.isrc) ?? null, ...trackRows(c.isrc), coAuthors: [...(coAuthors.get(c.isrc) ?? [])].filter(Boolean).sort() }))
         .sort((a, b) => rank(a) - rank(b) || a.isrc.localeCompare(b.isrc));
       return {
         songId,
@@ -464,7 +476,7 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         terms: states.of(songId, ownerId),
         isrcTerms,
         candidates: found,
-        isrcs: decided.map((d) => ({ isrc: d.isrc, title: titles.get(d.isrc) ?? '', source: d.source, trackRows: trackRows(d.isrc) })),
+        isrcs: decided.map((d) => ({ isrc: d.isrc, title: titles.get(d.isrc) ?? '', source: d.source, ...trackRows(d.isrc) })),
       };
     },
 

@@ -154,7 +154,10 @@ describe('module boundaries (README 4)', () => {
       .filter((f) => /\.activeItems\(/.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(join(SRC, 'facade').length + 1))
       .sort();
-    expect(callers).toEqual(['buyout-closing.ts', 'buyouts-api.ts', 'calculation.ts', 'modules.ts']);
+    // D-385: publishing-source.ts reads the live items in the snapshot of the publishing source (a registrar's line by
+    // its track gives a bought seller's share to the label); it knows the registry only through the shape it is handed
+    // and the pure helpers of layers/buyout.ts, without importing the module
+    expect(callers).toEqual(['buyout-closing.ts', 'buyouts-api.ts', 'calculation.ts', 'modules.ts', 'publishing-source.ts']);
     const calc = [
       ...filesOf(join(SRC, 'facade', 'layers')),
       ...['calculation.ts', 'balance.ts', 'scope.ts', 'owner-scope.ts', 'label-scope.ts', 'ads.ts'].map((f) => join(SRC, 'facade', f)),

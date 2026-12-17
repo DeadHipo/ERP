@@ -5,7 +5,8 @@ import { picoToString } from '../shared/money';
 import type { LinksService } from '../modules/links';
 import type { PubV2Service } from '../modules/pubv2';
 import type { FacadeContext } from './context';
-import { songSourceOf } from './pubv2-song-source';
+import { boughtAtOf, songSourceOf } from './pubv2-song-source';
+import { readBuyoutsAt } from './publishing-source';
 
 export type PubV2PreviewView = z.output<typeof pubV2PreviewSchema>;
 
@@ -26,8 +27,9 @@ export function pubV2PreviewApi(ctx: FacadeContext, m: { pubv2: PubV2Service; li
         const registrars = new Set(writerLinks.filter((l) => l.registrar).map((l) => l.songwriterId));
         const isrcsOf = new Map<string, string[]>();
         for (const l of await m.links.songIsrcs()) isrcsOf.set(l.songId, [...(isrcsOf.get(l.songId) ?? []), l.isrc]);
-        // the signed master split, as the money reads it (a master buyout never moves publishing)
+        // the signed master split and the buyout registry, as the money reads them (the rule of 17.12.2026)
         const masters = registrars.size > 0 ? await ctx.splits.listSplits() : [];
+        const buyoutsAt = registrars.size > 0 ? await readBuyoutsAt({ buyouts: ctx.modules.buyouts, owners: ctx.owners }) : () => [];
         const index = await ctx.owners.artistIndex();
         const songOwner = new Map((await m.links.songOwners()).map((s) => [s.songId, s.ownerId]));
         const splitsOf = new Map<string, Awaited<ReturnType<LinksService['songSplits']>>>();
@@ -47,6 +49,7 @@ export function pubV2PreviewApi(ctx: FacadeContext, m: { pubv2: PubV2Service; li
               return v ? { splitId: v.id, shares: v.shares } : undefined;
             },
             survivor: (id) => index.get(id)?.id ?? id,
+            boughtAt: boughtAtOf(buyoutsAt, date, (id) => index.get(id)?.id ?? id),
           });
           // a buyout of a songwriter without a link still waits; the rest has a holder or its pseudonyms
           if (source.kind === 'buyout') return songOwner.has(songId) || decided.has(songwriterId);

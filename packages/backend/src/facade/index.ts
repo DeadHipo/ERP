@@ -75,9 +75,9 @@ export function openFacade(config: FacadeConfig) {
   const ads: AdsService = opened.ads;
   const adTerms = opened.adTerms;
   // D-234: the publishing of the money is the report summaries of v2 and the links (the old module is gone).
-  // A song whose source is its track (D-313) follows the signed master split: a master buyout never moves publishing
-  // (the owner's answer 7 of the buyouts; the buyout is a master layer, section C, and the splits are read as signed).
-  const publishing = pubV2Source(db, { pubv2, links, owners, splits });
+  // A song whose source is its track (D-313) follows the signed master split and, by the rule of 17.12.2026, the buyout
+  // registry: a seller bought on the track gets nothing of the line (the same items the master layer reads).
+  const publishing = pubV2Source(db, { pubv2, links, owners, splits, buyouts });
   const ctx = createFacadeContext(config, {
     db,
     owners,

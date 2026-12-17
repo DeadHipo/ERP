@@ -366,7 +366,7 @@ describe('the buyouts module (D-321)', () => {
 });
 
 describe('the owner\'s answers 7 and 8 of the buyouts', () => {
-  it('answer 7: a registrar\'s song whose source is its track keeps its publishing byte for byte when the seller is bought on the track; the master money changes', async () => {
+  it('answer 7 replaced by the rule of 17.12.2026: a seller bought on the track of a registrar\'s song gets nothing of its line, the other keeps its percent of the line; the master money changes', async () => {
     const c = await world(async (c) => {
       await c.person('Registrar');
       await c.split(I(1), [['A', '25'], ['B', '25']], { from: '2025-01-01' });
@@ -386,21 +386,23 @@ describe('the owner\'s answers 7 and 8 of the buyouts', () => {
     const m = c.f.modules;
     // the publishing of the facade (`m.publishing`, over the signed splits)
     const publishing = async () => (await calculate({ ...m, db: c.f.db })).publishing;
-    const parts = (p: Calculation['publishing']) => p.map((x) => [x.artistId ? c.names.get(x.artistId) : null, x.payable.toFixed()]).sort();
+    const parts = (p: Calculation['publishing']) => p.map((x) => [x.artistId ? c.names.get(x.artistId) : null, x.payable.toFixed(), x.percent.toFixed(), x.authorAmount.toFixed()]).sort();
     const before = await publishing();
-    expect(parts(before)).toEqual([['A', '50'], ['B', '50']]);
+    // each artist its master percent of the whole line: A 25, B 25, the label 50
+    expect(parts(before)).toEqual([[null, '50', '0', '0'], ['A', '25', '100', '25'], ['B', '25', '100', '25']]);
+    expect((await c.f.pubV2Songs()).find((x) => x.songId === song.songId)?.source.rows.map((r) => `${r.pseudonym} ${r.share}`).sort()).toEqual(['A 25', 'B 25']);
     expect((await c.amounts(I(1), '2026-02')).amounts).toEqual({ A: '25', B: '25' });
 
     await buy(c, 'A', [{ isrc: I(1), buyoutDate: '2026-03-01', startDate: BUYOUT_FROM_START }]);
     // the master money: A 0 in every month, the label takes A's 25
     expect(await perMonth(c)).toEqual({ '2026-02': { B: '25' }, '2026-03': { B: '25' }, '2026-04': { B: '25' } });
     expect((await c.row('2026-02')).ours).toBe('75');
-    // the publishing of the song: byte for byte the one before the buyout (the source reads the signed split)
+    // the publishing of the song: A bought (its whole share) gets nothing, B keeps 25 % of the line, no stretching
     const after = await publishing();
-    expect(text(after)).toBe(text(before));
-    expect((await c.f.pubV2Songs()).find((x) => x.songId === song.songId)?.source.rows.map((r) => `${r.pseudonym} ${r.share}`).sort()).toEqual(['A 50', 'B 50']);
-    // the facade's publishing is the source over the module's splits, which are the signed ones (section C)
-    expect(text((await calculate({ ...m, db: c.f.db, publishing: pubV2Source(c.f.db, { ...m, splits: m.splits }) })).publishing)).toBe(text(before));
+    expect(parts(after)).toEqual([[null, '75', '0', '0'], ['B', '25', '100', '25']]);
+    expect((await c.f.pubV2Songs()).find((x) => x.songId === song.songId)?.source.rows.map((r) => `${r.pseudonym} ${r.share}`).sort()).toEqual(['B 25']);
+    // the facade's publishing is the source over the module's splits and the registry (the same items as the master layer)
+    expect(text((await calculate({ ...m, db: c.f.db, publishing: pubV2Source(c.f.db, { ...m, splits: m.splits }) })).publishing)).toBe(text(after));
     await c.verify();
   });
 

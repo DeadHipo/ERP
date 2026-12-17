@@ -74,7 +74,7 @@ test('S62 a registrar\'s song: the label\'s without a track, its artists\' by th
   await toastOk(page, '«T-A-181»: источник — Трек');
   await expect(source(page)).toHaveAttribute('data-kind', 'track');
   await expect(source(page)).toHaveAttribute('data-isrc', TRACK);
-  await expect(source(page)).toContainText(`${ARTIST} 100 %`);
+  await expect(source(page)).toContainText(`${ARTIST} 50 %`);
   // the artist of the track gets the song at its own percent (no term: the default 50 waits)
   await openAs(page, `/owners/${sc(11).owners.A ?? ''}?tab=balance&label=`);
   await settled(page);
@@ -84,7 +84,7 @@ test('S62 a registrar\'s song: the label\'s without a track, its artists\' by th
   await openSongs(page);
   await openPanel(page);
   await expect(page.getByTestId('source-kind-track')).toBeChecked();
-  await expect(page.getByTestId(`track-rows-${TRACK}`)).toContainText(`${ARTIST} 100 %`);
+  await expect(page.getByTestId(`track-rows-${TRACK}`)).toContainText(`${ARTIST} 50 %`);
   await page.getByTestId('source-kind-default').check();
   await page.getByTestId('action-song-source-submit').click();
   await toastOk(page, '«T-A-181»: источник — Лейбл');

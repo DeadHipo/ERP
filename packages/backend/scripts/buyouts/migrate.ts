@@ -432,7 +432,7 @@ async function comparePublishing(plan: Plan) {
       publishingOf(await calculate({ db: stack.db, owners: m.owners, splits: m.splits, labels: m.labels, sources: m.sources, publishing, ads: m.ads, buyouts: m.buyouts, adTerms: m.adTerms }));
     const t0 = Date.now();
     const nw = await run(m.publishing);
-    const old = await run(pubV2Source(stack.db, { pubv2: m.pubv2, links: m.links, owners: m.owners, splits: m.splits }));
+    const old = await run(pubV2Source(stack.db, { pubv2: m.pubv2, links: m.links, owners: m.owners, splits: m.splits, buyouts: m.buyouts }));
     console.log(`publishing ${name}: ${Math.round((Date.now() - t0) / 1000)} s`);
     index = await m.owners.artistIndex();
     after.set(name, nw);

@@ -312,8 +312,10 @@ export function runtimeOver(input: CoreInput, columnar: BelieveColumnar, orgId: 
     linesForCalculation: () => Promise.resolve(p.accruals),
   } as unknown as PubV2Service;
   const ads = { list: () => Promise.resolve(input.ads.filter((a) => a.active)) } as unknown as AdsService;
-  const publishing = pubV2Source(memoryDb, { pubv2, links, owners, splits });
-  return { modules: { db: memoryDb, owners, splits, labels, sources, publishing, ads, buyouts: { activeItems: () => Promise.resolve([]) }, adTerms: { activeTerms: () => Promise.resolve([]) } }, settlements: settlementsOver(input) };
+  // the sandbox has no buyout registry: the master layer and the publishing read none
+  const buyouts = { activeItems: () => Promise.resolve([]) };
+  const publishing = pubV2Source(memoryDb, { pubv2, links, owners, splits, buyouts });
+  return { modules: { db: memoryDb, owners, splits, labels, sources, publishing, ads, buyouts, adTerms: { activeTerms: () => Promise.resolve([]) } }, settlements: settlementsOver(input) };
 }
 
 /** A columnar whose `units` reads are remembered: the two sides of a comparison read the same files once. */
