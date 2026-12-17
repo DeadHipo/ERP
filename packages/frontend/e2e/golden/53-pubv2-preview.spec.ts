@@ -11,7 +11,10 @@ test.describe.configure({ mode: 'serial' });
 
 const NAME = '0to8_Q42031_Publishing_Statement.xlsx';
 
+// built once: the bytes of a workbook written again differ (the time inside the archive), and the duplicate is found by the bytes
+let built: { name: string; mimeType: string; buffer: Buffer } | undefined;
 async function report() {
+  if (built) return built;
   const wb = new ExcelJS.Workbook();
   wb.addWorksheet('Songwriter Breakdown').addRows([
     ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
@@ -19,7 +22,8 @@ async function report() {
     ['  Preview Song 53A', 10, 1, 9],
     ['  Preview Song 53B', 3, 0, 3.5],
   ]);
-  return { name: NAME, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(await wb.xlsx.writeBuffer()) };
+  built = { name: NAME, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(await wb.xlsx.writeBuffer()) };
+  return built;
 }
 
 async function check(page: Page) {
