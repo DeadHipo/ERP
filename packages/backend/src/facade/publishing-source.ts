@@ -108,7 +108,8 @@ type Snapshot = { writers: PublishingWriterRow[]; terms: PublishingTermRow[]; li
  * acting item on the ISRC at the line's date gets nothing of the line. Each artist gets its percent of the whole line
  * (`songSourceOf`): a part of payable × share / 100 in whole pico under a term of its own at 100 % (0 % when the owner's
  * term is 0 %); the rest of the line is one line of the label on the registrar holder at 0 % (`track-label:`), built
- * like the `registrar-label` line. The owner's percent (or an ISRC term's) is not applied.
+ * like the `registrar-label` line. The owner's percent (or an ISRC term's) is not applied. D-387: a track that gives
+ * nobody anything is still `track` for the screens; its line is the `registrar-label` line itself (same key).
  */
 export function pubV2Source(
   db: Db,
@@ -229,6 +230,11 @@ export function pubV2Source(
         if (source.kind === 'buyout' || source.kind === 'label') {
           // the whole song is the label's: the line stays with its holder at 0 % (a holder without an owner waits)
           return [labelLine(source.kind === 'buyout' ? `split-label:${source.versionId}:${l.period}` : `registrar-label:${l.songId}:${l.period}`, l.payablePico)];
+        }
+        if (source.kind === 'track' && source.rows.length === 0) {
+          // D-387: a track that gives nobody anything (no split, only MC / zero rows, every artist bought) is the very
+          // line of a registrar's song without a track: the same key, so the money is byte for byte the label branch's
+          return [labelLine(`registrar-label:${l.songId}:${l.period}`, l.payablePico)];
         }
         if (source.kind === 'track') {
           const prefix = `track:${l.songId}`;

@@ -848,13 +848,21 @@ const pubV2SongArtistSchema = z
   })
   .describe('D-280: where the money of the song lands within its owner');
 
+/** D-387: why a track gives nobody anything (the whole line is the label's). */
+const trackEmptySchema = z
+  .enum(['no_split', 'no_artists', 'all_bought'])
+  .nullable()
+  .describe(
+    'D-387: why nobody receives by the track this month (the whole line the label\'s): no_split = the track has no master split at the date; no_artists = the split has no artist row that receives (only MC or zero rows); all_bought = every artist is bought out by the buyout registry; null = some row receives (or not a track)',
+  );
+
 /** D-313: where the shares of a song come from this month (the rule of the calculation, `pubv2-song-source.ts`). */
 const pubV2SongSourceSchema = z
   .object({
     kind: z
       .enum(['buyout', 'manual', 'owner', 'track', 'label', 'author', 'none'])
       .describe(
-        'buyout = a song split without rows: the label\'s; manual = a song split with rows; owner = the song\'s own owner; track = a registrar\'s song: the master split of its one ISRC, every artist its master percent of the whole line plus its part of the MC rows in proportion, a seller bought in the registry nothing, the rest the label\'s (rule of 17.12.2026); label = a registrar\'s song without a source: the label\'s; author = the songwriter\'s link; none = the songwriter has no link: the money waits',
+        'buyout = a song split without rows: the label\'s; manual = a song split with rows; owner = the song\'s own owner; track = a registrar\'s song with one ISRC: the master split of that ISRC, every artist its master percent of the whole line plus its part of the MC rows in proportion, a seller bought in the registry nothing, the rest the label\'s (rule of 17.12.2026); when nobody receives it stays track with no rows, label 100 and the reason in empty (D-387); label = a registrar\'s song without a track (no ISRC or several): the label\'s; author = the songwriter\'s link; none = the songwriter has no link: the money waits',
       ),
     registrar: z.boolean().describe('The songwriter of the song is a registrar of the label'),
     isrc: z.string().nullable().describe('track: the ISRC whose master split decides; else null'),
@@ -870,7 +878,8 @@ const pubV2SongSourceSchema = z
     labelShare: z
       .string()
       .nullable()
-      .describe('track: the label\'s percent of the whole line (100 − Σ shares, from the exact shares, rounded like the rows; 0 = none); else null'),
+      .describe('track: the label\'s percent of the whole line (100 − Σ shares, from the exact shares, rounded like the rows; 0 = none, 100 = nobody receives); else null'),
+    empty: trackEmptySchema,
   })
   .describe('D-313: the source of the shares of the song this month');
 
@@ -991,11 +1000,12 @@ export const pubV2SongCandidatesSchema = z.object({
         releaseDate: z.string().nullable().describe('The release date of the track (its meta, D-238); null = unknown. The earliest is the original'),
         trackRows: z
           .array(z.object({ pseudonym: z.string().describe('The pseudonym the share lands on'), share: z.string().describe('The share of the whole line in percent') }))
-          .describe('D-317: who would share the song by the master split of this track this month (each its percent of the whole line, rule of 17.12.2026); empty = nobody: the label'),
+          .describe('D-317: who would share the song by the master split of this track this month (each its percent of the whole line, rule of 17.12.2026); empty = nobody: the label (the reason in trackEmpty)'),
         trackLabelShare: z
           .string()
           .nullable()
-          .describe('The label\'s percent of the whole line under those rows (from the exact shares, rounded like the rows; 0 = none); null when the rows are empty'),
+          .describe('The label\'s percent of the whole line under those rows (from the exact shares, rounded like the rows; 0 = none, 100 = nobody receives)'),
+        trackEmpty: trackEmptySchema,
         reason: z.enum(['owner', 'title']).describe('owner = a pseudonym of the linked owner is in the split; title = only the title matches'),
         coAuthors: z
           .array(z.string())
@@ -1012,11 +1022,12 @@ export const pubV2SongCandidatesSchema = z.object({
         source: z.enum(['recommended', 'manual']).describe('recommended = taken from the candidates; manual = entered by the operator'),
         trackRows: z
           .array(z.object({ pseudonym: z.string().describe('The pseudonym the share lands on'), share: z.string().describe('The share of the whole line in percent') }))
-          .describe('D-317: who shares the song by the master split of this track this month; empty = nobody: the label'),
+          .describe('D-317: who shares the song by the master split of this track this month; empty = nobody: the label (the reason in trackEmpty)'),
         trackLabelShare: z
           .string()
           .nullable()
-          .describe('The label\'s percent of the whole line under those rows (from the exact shares, rounded like the rows; 0 = none); null when the rows are empty'),
+          .describe('The label\'s percent of the whole line under those rows (from the exact shares, rounded like the rows; 0 = none, 100 = nobody receives)'),
+        trackEmpty: trackEmptySchema,
         sharedIsrc: pubV2SharedIsrcSchema,
       }),
     )

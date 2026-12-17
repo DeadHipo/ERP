@@ -1094,7 +1094,9 @@ describe('the source of a song (D-313)', () => {
     expect(songSourceOf({ ...base, registrar: false }).kind).toBe('author');
     expect(songSourceOf({ ...base, hasOwnOwner: true }).kind).toBe('owner');
     expect(songSourceOf({ ...base, isrcs: [] }).kind).toBe('label');
-    expect(songSourceOf({ ...base, masterAt: () => undefined }).kind).toBe('label');
+    // D-387: one ISRC without a master split at the date is still the track (nobody receives), several ISRCs the label's
+    expect(songSourceOf({ ...base, masterAt: () => undefined })).toMatchObject({ kind: 'track', isrc: 'X', splitId: null, rows: [], empty: 'no_split' });
+    expect(songSourceOf({ ...base, isrcs: ['X', 'Y'] }).kind).toBe('label');
     expect(songSourceOf({ ...base, version: { id: 'v', rows: [] } }).kind).toBe('buyout');
     expect(songSourceOf({ ...base, hasOwnOwner: true, version: { id: 'v', rows: [{ artistId: 'a', share: '40' }] } }).kind).toBe('manual');
   });
@@ -1114,7 +1116,7 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
       boughtAt: (_isrc, id) => bought.includes(id),
     });
   const shape = (s: ReturnType<typeof songSourceOf>) =>
-    s.kind === 'track' ? { rows: s.rows.map((r) => [r.artistId, r.share.toFixed()]), label: s.label.toFixed() } : s.kind;
+    s.kind === 'track' ? { rows: s.rows.map((r) => [r.artistId, r.share.toFixed()]), label: s.label.toFixed(), ...(s.empty ? { empty: s.empty } : {}) } : s.kind;
 
   it('the pure rule: the table of the SPEC', () => {
     expect(shape(source([['TRX', '10'], ['DJ', '30'], ['Vasya', '5'], ['MC', '5', true]]))).toEqual({
@@ -1123,10 +1125,12 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
     });
     expect(shape(source([['A', '10'], ['B', '40']], ['B']))).toEqual({ rows: [['A', '10']], label: '90' });
     expect(shape(source([['A', '50']]))).toEqual({ rows: [['A', '50']], label: '50' });
-    expect(shape(source([['MC', '10', true]]))).toBe('label');
+    // D-387: nobody receives, still the track: the whole line the label's, with the reason
+    expect(shape(source([['MC', '10', true]]))).toEqual({ rows: [], label: '100', empty: 'no_artists' });
+    expect(shape(source([['A', '0'], ['MC', '10', true]]))).toEqual({ rows: [], label: '100', empty: 'no_artists' });
     expect(shape(source([['A', '30'], ['B', '10'], ['MC', '10', true]]))).toEqual({ rows: [['A', '37.5'], ['B', '12.5']], label: '50' });
     // every artist bought: the whole line (with the MC part) is the label's
-    expect(shape(source([['A', '10'], ['B', '40'], ['MC', '5', true]], ['A', 'B']))).toBe('label');
+    expect(shape(source([['A', '10'], ['B', '40'], ['MC', '5', true]], ['A', 'B']))).toEqual({ rows: [], label: '100', empty: 'all_bought' });
     // a bought seller's part of the MC rows is the label's too
     expect(shape(source([['A', '10'], ['B', '30'], ['MC', '10', true]], ['B']))).toEqual({ rows: [['A', '12.5']], label: '87.5' });
   });
@@ -1141,7 +1145,7 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
 
   const ISRC = 'QZTST2600611';
   /** A registrar's song «Song L» whose one ISRC has this master split, one B17 line of Q2 2026 (date 2026-06-01). */
-  const world = async (shares: [string, string, boolean?][], payable: number, opts: { noOwner?: string[]; twice?: boolean } = {}) => {
+  const world = async (shares: [string, string, boolean?][], payable: number, opts: { noOwner?: string[]; twice?: boolean; splitFrom?: string } = {}) => {
     const f = await newFacade();
     const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
     const ids = new Map<string, { artistId: string; ownerId: string }>();
@@ -1156,7 +1160,7 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
     }
     const id = (name: string) => ids.get(name) as { artistId: string; ownerId: string };
     await f.modules.owners.createTrack({ isrc: ISRC, title: 'Song L' });
-    await f.createSplit({ isrc: ISRC, validFrom: '2026-01-01', shares: shares.map(([n, percent, isMc]) => ({ artistId: id(n).artistId, percent, isMc })) });
+    await f.createSplit({ isrc: ISRC, validFrom: opts.splitFrom ?? '2026-01-01', shares: shares.map(([n, percent, isMc]) => ({ artistId: id(n).artistId, percent, isMc })) });
     const path = await workbook(`registrar-line-${payable}.xlsx`, {
       'Songwriter Breakdown': [
         ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
@@ -1196,7 +1200,13 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
       const deal = await f.modules.buyouts.createDeal({ ownerId: id(name).ownerId, createdBy: 'tester' });
       await f.modules.buyouts.addItems(deal.id, [{ isrc: ISRC, artistId: id(name).artistId, buyoutDate: item.buyoutDate ?? '2026-01-15', startDate: item.startDate, boughtPoints: item.boughtPoints }], 'tester');
     };
-    return { f, id, money, buy };
+    /** Every publishing result of a song, whole (amounts, category, reason, holder, keys), as text. */
+    const results = async (title = 'Song L') => {
+      const { owners, splits, labels, sources, publishing, ads, buyouts, adTerms } = f.modules;
+      const calc = await calculate({ db: f.db, owners, splits, labels, sources, ads, publishing, buyouts, adTerms });
+      return JSON.stringify(calc.publishing.filter((p) => p.workTitle === title));
+    };
+    return { f, id, money, buy, results };
   };
 
   it('TRX 10, DJ 30, Vasya 5, MC 5 on a line of 10 000: the MC part to the artists in proportion, the label 5 000', async () => {
@@ -1253,6 +1263,34 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
     const m = await w.money();
     expect([m.authors, m.label, m.total]).toEqual([{ B: '400' }, '600', '1000']);
   });
+
+  // D-387: a registrar's song bound to its track where nobody receives is `track` with the reason; the money is byte for
+  // byte the one of the same world with the song's ISRC removed (a registrar's song without a track, `label`)
+  for (const [empty, shares, setup] of [
+    ['no_split', [['A', '10'], ['B', '40']], { splitFrom: '2099-01-01' }], // no split at the line's date nor today (the screens read this month)
+    ['no_artists', [['MC', '10', true]], {}],
+    ['all_bought', [['A', '10'], ['B', '40'], ['MC', '5', true]], {}],
+  ] as const) {
+    it(`D-387 ${empty}: the source stays the track with its ISRC and the reason, the money equals the song without a track`, async () => {
+      const w = await world(shares.map((x) => [...x] as [string, string, boolean?]), 1000, { ...setup });
+      if (empty === 'all_bought') for (const [n] of shares.filter((x) => x.length === 2)) await w.buy(n);
+      const song = (await w.f.pubV2Songs()).find((x) => x.title === 'Song L') as { songId: string; source: unknown; isrcs: string[] };
+      expect(song.source).toEqual({ kind: 'track', registrar: true, isrc: ISRC, rows: [], labelShare: '100', empty });
+      const card = await w.f.pubV2SongCandidates(song.songId);
+      expect([card.source, card.isrcs.map((x) => [x.isrc, x.trackRows, x.trackLabelShare, x.trackEmpty])]).toEqual([song.source, [[ISRC, [], '100', empty]]]);
+      // the source write answers the track with its ISRC (not `isrc: null`)
+      const set = await w.f.setPubV2SongSource(song.songId, { kind: 'track', isrc: ISRC }, 'tester');
+      expect(set.source).toEqual(song.source);
+      const m = await w.money();
+      expect([m.authors, m.label, m.total]).toEqual([{}, '1000', '1000']);
+      const bound = await w.results();
+      // the same world, the song without its ISRC: the label's, the very same publishing results
+      await w.f.setPubV2SongIsrcs(song.songId, [], 'tester');
+      expect((await w.f.pubV2Songs()).find((x) => x.songId === song.songId)?.source).toEqual({ kind: 'label', registrar: true, isrc: null, rows: [], labelShare: null, empty: null });
+      expect(await w.results()).toBe(bound);
+      expect(JSON.parse(bound)).toHaveLength(1);
+    });
+  }
 
   it('only an MC row: the whole line is the label\'s', async () => {
     const w = await world([['MC', '10', true]], 1000);

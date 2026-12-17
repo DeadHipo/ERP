@@ -234,6 +234,8 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
         rows: rows.map((r) => ({ artistId: r.artistId, pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: shareText(r.share) })),
         // the label's part of the line, from the exact shares (the screen computes nothing)
         labelShare: source.kind === 'track' ? shareText(source.label) : null,
+        // D-387: why a track gives nobody anything (the whole line the label's); null otherwise
+        empty: source.kind === 'track' ? source.empty : null,
       };
     };
   }
@@ -485,9 +487,14 @@ export function pubV2LinksApi(ctx: FacadeContext, m: { pubv2: PubV2Service; link
           survivor: (id) => index.get(id)?.id ?? id,
           boughtAt: boughtAtOf(buyoutsAt, month, (id) => index.get(id)?.id ?? id),
         });
+        // a candidate is always one ISRC of a registrar's song: `track` (D-387: with `trackEmpty` when nobody receives)
         return source.kind === 'track'
-          ? { trackRows: source.rows.map((r) => ({ pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: shareText(r.share) })), trackLabelShare: shareText(source.label) }
-          : { trackRows: [], trackLabelShare: null };
+          ? {
+              trackRows: source.rows.map((r) => ({ pseudonym: index.get(r.artistId)?.pseudonym ?? '?', share: shareText(r.share) })),
+              trackLabelShare: shareText(source.label),
+              trackEmpty: source.empty,
+            }
+          : { trackRows: [], trackLabelShare: null, trackEmpty: null };
       };
       // D-386: the other songs of this songwriter that already carry each ISRC (a warning, never a refusal)
       const sharedOf = sharedIsrcIndex(all);
