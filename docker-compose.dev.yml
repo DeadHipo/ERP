@@ -32,6 +32,7 @@ services:
     volumes:
       - pgadmin_data:/var/lib/pgadmin
       - ./packages/backend/config/pgadmin/servers.json:/pgadmin4/servers.json:ro
+      - ~/.ssh/0to8_backend:/var/lib/pgadmin/storage/pgadmin4_pgadmin.org/0to8_backend:ro
     depends_on:
       postgres:
         condition: service_healthy
