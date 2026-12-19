@@ -476,3 +476,4 @@ D-083 (writer merge), D-087 (equal parts), D-096 (company payee). Cross-module o
 - D-398 Duduzinho 10 % on mandragora (DGA072563178…181) for 2026-04…05 as a participation from the artist pool, as Main paid; 2025-11…2026-03 is a question to the analyst. In force
 - D-399 LUNAR MEDIA: the remaining 29 participations of D-135 deleted (in no zero-erp split, never paid in Main; eight doubled the MC row); the money returns to the artists' rows. In force
 - D-400 MONTAGEM MEXILO ESTRAHNO (FR59R2556823…825): the rows DJ Zynx 20 / RSFI 20 returned from the start; supersedes the MEXILO part of D-374 (Main does have rows for 2025-03…07). In force
+- D-401 Horizonte de Diamante (seven ISRC): SoulFusi 25 / ASKL hon 25 until 2025-08-01 (the months of the 0to8 cabinet), no rows after; entered before the manager's answer, the way back is in the entry. In force
