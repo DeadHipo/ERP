@@ -474,3 +474,4 @@ D-083 (writer merge), D-087 (equal parts), D-096 (company payee). Cross-module o
 - D-396 DECAPITEKK (FRX452676295…298): the split acts from 1970-01-01 (a version before the one of 2026-10-01); the advertising of 2026-08…09 falls on the rows (accepted, advertising is reconciled later). In force
 - D-397 Duduzinho 3 % on FUNK TONTO (FRX202616039…043) from the start: the participations of 2026-09 repeated for the months before, the three Main deductions of dexdmoon, Raiden and XENO XID deactivated; mandragora 2026-04…05 not done. In force
 - D-398 Duduzinho 10 % on mandragora (DGA072563178…181) for 2026-04…05 as a participation from the artist pool, as Main paid; 2025-11…2026-03 is a question to the analyst. In force
+- D-399 LUNAR MEDIA: the remaining 29 participations of D-135 deleted (in no zero-erp split, never paid in Main; eight doubled the MC row); the money returns to the artists' rows. In force
