@@ -91,11 +91,11 @@ try {
     if (m) opByRow.set(Number(m[1]), [...(opByRow.get(Number(m[1])) ?? []), o]);
     // the closing of a buyout (D-335, D-350) is the seller's master money of the closed history: its own bucket
     const closing = o.kind === 'adjustment' && (o.externalRef ?? '').startsWith('buyout-closing:');
-    // advertising of Main loaded as deductions (D-351) belongs to the ads column; a credit of the master book is not
+    // advertising of Main loaded as deductions (D-351) and the levelling with Main (D-406, credits too) belongs to the ads column; a credit of the master book is not
     // publishing; a signed ASCAP adjustment is publishing
     const ref = o.externalRef ?? '';
     const kind = closing ? 'buyoutClosing' : !inBook(o.labelId) ? 'otherBook'
-      : o.kind === 'deduction' && ref.startsWith('main-ads:') ? 'adsDeduction'
+      : (o.kind === 'deduction' || o.kind === 'credit') && ref.startsWith('main-ads:') ? 'adsDeduction'
       // a debt moved to the publishing (`move-debt-to-publishing.ts`): Main enters it as an Income / Royalties row, the
       // ERP as an adjustment of the master (counted with the royalties) and a non-cash advance (no expense of Main)
       : ref.startsWith('main-row:') && ref.endsWith(':publishing') ? 'debtMoved'
