@@ -207,6 +207,8 @@ bypasses: `normalise-dates` updates split dates by SQL (D-131), the two splits-m
    `scripts/reconcile/carry-deactivations.ts`). Run the whole chain first on a copy restored from the dump
    (`DB_DATABASE=<copy>`): the old markers `mvp:main:<row>` name other rows in a newer Main, so a dry run on the live
    store counts them as done.
+   Since D-408 also deactivate the operations `main-2026-12-22:*` (the newer Main holds these rows itself), except rows
+   7644 and 7651 (the reduced holds of DJ Raulipues).
 3. `scripts/mvp/reset-operations-from-main.sql` (deletes only the `mvp:main:*` operations and their orphan documents;
    the buyouts, the ASCAP credits and the buyout closings stay; it replaces `reset-operations-keep-credits.sql`), then
    `MVP_NO_NEW_NICKS=1 MVP_MAIN_XLSX=… MVP_LOAD_DIR=<abs dir> npm run mvp:load -w @erp/backend -- main --apply`
