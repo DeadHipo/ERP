@@ -38,7 +38,7 @@ interface Item {
 const plan = JSON.parse(readFileSync(file, 'utf8')) as Item[];
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const { owners } = f.modules;
   const counts = { created: 0, skipped: 0, otherOwners: 0, failed: 0 };

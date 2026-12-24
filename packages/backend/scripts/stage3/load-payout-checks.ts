@@ -38,7 +38,7 @@ const checkedDay = (doc.checked_at ?? doc.built_at ?? '2026-10-20').slice(0, 10)
 const CHANNELS = new Set(['tipalti', 'easystaff']);
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const { labels, owners } = f.modules;
   const zero = (await labels.index()).ownLabels().find((l) => l.name === '0to8');

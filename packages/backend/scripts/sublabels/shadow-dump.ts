@@ -62,7 +62,7 @@ if (!out) {
 const root = resolve(import.meta.dirname, '..', '..', '..', '..');
 const dataDir = resolve(dataDirArg ?? join(root, 'data'));
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const dump: Dump = { rows: {}, owners: {}, sublabels: {}, totals: {} };
   const text = (v: unknown): string | null =>

@@ -46,7 +46,7 @@ const askedArtist = flag('--artist');
 const dumpTo = flag('--dump');
 const compareWith = flag('--compare');
 const stack = await connectOrg({ dataDir: dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources, defaultBook: stack.book });
 
 const text = (x: unknown) => JSON.stringify(x, (k, v: unknown) => (k === 'calculatedAt' ? undefined : v));
 const sum = (xs: Decimal[]) => xs.reduce((s, x) => s.add(x), ZERO).toFixed();

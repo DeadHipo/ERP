@@ -34,7 +34,7 @@ const names = readdirSync(dir)
   .sort((a, b) => Number(/Updated/i.test(a)) - Number(/Updated/i.test(b)) || quarterKey(a).localeCompare(quarterKey(b)));
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 const label = (await f.modules.labels.listLabels()).find((l) => l.name === labelName);
 if (!label) {
   console.error(`No label ${labelName}`);

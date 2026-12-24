@@ -244,6 +244,7 @@ export class Ctx {
       dataDir: LOAD_DIR,
       payoutThresholdCents: 0,
       sources: this.stack.sources,
+      defaultBook: this.stack.book, // D-428: `ERP_BOOK` for a label of several books
     });
     // Performance only: the facade reads the whole artist index (~25k rows) several times per write; the loader keeps
     // it for the run and drops it when it creates an artist or an owner itself (the facade write paths never use its status).

@@ -26,7 +26,7 @@ const operator = operatorAt >= 0 ? (args[operatorAt + 1] as string) : 'loader';
 const dataDir = join(resolve(import.meta.dirname, '..', '..', '..', '..'), 'data');
 const outDir = join(dataDir, 'mvp-load', 'song-splits');
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 /** The split acts for every report: before the first quarter of any of them. */
 const FROM = '2000-01-01';
 

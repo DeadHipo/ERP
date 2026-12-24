@@ -21,7 +21,7 @@ const apply = args.includes('--apply');
 const root = resolve(import.meta.dirname, '..', '..', '..');
 const dataDir = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, 'data'));
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources, defaultBook: stack.book });
 
 try {
   const names = new Map((await f.modules.labels.listLabels()).map((l) => [l.id, l.name]));

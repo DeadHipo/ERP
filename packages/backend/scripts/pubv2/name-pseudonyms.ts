@@ -33,7 +33,7 @@ const plan = JSON.parse(readFileSync(planPath, 'utf8')) as Plan;
 const operator = 'script:name-pseudonyms';
 const dataDir = join(resolve(import.meta.dirname, '..', '..', '..', '..'), 'data');
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources, defaultBook: stack.book });
 class Rollback extends Error {}
 try {
   await stack.db.transaction(async () => {

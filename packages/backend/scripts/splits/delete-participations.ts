@@ -23,7 +23,7 @@ if (!planPath) {
 const plan = JSON.parse(readFileSync(planPath, 'utf8')) as { reason: string; ids: string[] };
 const dataDir = join(resolve(import.meta.dirname, '..', '..', '..', '..'), 'data');
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources, defaultBook: stack.book });
 try {
   const wanted = new Set(plan.ids);
   const found = (await f.modules.splits.listParticipations()).filter((p) => wanted.has(p.id));

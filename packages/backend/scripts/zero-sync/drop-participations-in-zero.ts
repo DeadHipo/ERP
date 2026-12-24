@@ -61,7 +61,7 @@ for (const l of readFileSync(resolve(file), 'utf8').split('\n')) {
 
 const dataDir = join(resolve(import.meta.dirname, '..', '..', '..', '..'), 'data');
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const index = await f.modules.owners.artistIndex();
   const res = (id: string) => index.get(id)?.id ?? id;

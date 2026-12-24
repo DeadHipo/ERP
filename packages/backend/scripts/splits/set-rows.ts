@@ -33,7 +33,7 @@ if (!planPath) {
 const plan = JSON.parse(readFileSync(planPath, 'utf8')) as Item[];
 const dataDir = join(resolve(import.meta.dirname, '..', '..', '..', '..'), 'data');
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources, defaultBook: stack.book });
 const key = (rows: { artistId: string; percent: string; isMc?: boolean }[]) =>
   rows.map((r) => `${r.artistId}=${Number(r.percent)}${r.isMc ? '*' : ''}`).sort().join(';');
 try {

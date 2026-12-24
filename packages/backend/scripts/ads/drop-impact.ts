@@ -31,7 +31,7 @@ const today = new Date().toISOString().slice(0, 10);
 const outDir = resolve(outAt >= 0 ? (args[outAt + 1] as string) : join(root, 'data', 'mvp-load', 'ads', today));
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources, defaultBook: stack.book });
 
 interface Row {
   ownerId: string | null;

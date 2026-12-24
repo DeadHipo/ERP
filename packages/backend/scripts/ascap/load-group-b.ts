@@ -37,7 +37,7 @@ const MARK = 'Группа Б списка 2026-11-06';
 const squash = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\W_]+/gu, '');
 const dataDir = join(resolve(import.meta.dirname, '..', '..', '..', '..'), 'data');
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 class Rollback extends Error {}
 
 try {

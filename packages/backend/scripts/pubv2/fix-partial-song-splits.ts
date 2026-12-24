@@ -44,7 +44,7 @@ const root = resolve(import.meta.dirname, '..', '..', '..', '..');
 const dataDir = join(root, 'data');
 const outDir = join(dataDir, 'mvp-load', 'song-splits-partial', new Date().toISOString().slice(0, 10));
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources, defaultBook: stack.book });
 
 type Bucket = { old: Decimal; q3: Decimal };
 async function table(withLines: boolean) {

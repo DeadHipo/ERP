@@ -103,3 +103,5 @@ Use this table to grep both sides. "Doc" is the file where the term is defined.
 | правило начала месяца (M52) | month-start rule | `shared/dates.ts` `monthStart` | Rule dates (split, participation, label rule, also end dates and closes) are floored to the first day of the month |
 | строка или участие | row-or-participation rule | `modules/splits` | A pseudonym is a split row or a participation on an ISRC and date, never both |
 | точность (12 знаков) | exactness (12 decimals) | `facade/layers/exact.ts` | Quantise each allocation to pico-USD, remainders by subtraction, residue to the largest |
+
+Added 2026-12-24 (D-425…D-428): **книга (book)** = all the finances of a label (accruals, operations, payouts, advertising, holds, cuts), an entity of its own under the label; the main book is named like the label; nothing nets between books. **кабинет (cabinet)** = a Believe account attached to a book: its reports may be loaded into that book. Before D-425 «книга лейбла» in the code and docs meant the money of a label as a whole (`byLabel`, D-168); now each entry of `byLabel` is a book.

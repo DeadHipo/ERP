@@ -21,7 +21,7 @@ if (!file || !args.includes('--label') || !labelName) {
 }
 const dataDir = join(resolve(import.meta.dirname, '..', '..', '..'), 'data');
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources, defaultBook: stack.book });
 try {
   const label = (await f.modules.labels.listLabels()).find((l) => l.name === labelName);
   if (!label) throw new Error(`no own label ${labelName}`);

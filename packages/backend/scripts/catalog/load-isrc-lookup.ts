@@ -89,7 +89,7 @@ const upcRows = withReleases
 src.close();
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 const stats = { mode: apply ? 'apply' : 'dry-run', since: since ? new Date(since).toISOString() : null, rows: rows.length, found: 0, notFound: 0, notInCatalog: 0, withVersion: 0, withDuration: 0, withReleaseDate: 0, skippedManual: 0, metaWritten: 0, platformAdded: 0, platformUpdated: 0 };
 const releaseStats = { rows: upcRows.length, found: 0, notFound: 0, badUpc: 0, notKnown: 0, withDate: 0, skippedManual: 0, metaWritten: 0, platformAdded: 0, platformUpdated: 0 };
 const RELEASE_TYPES = new Set(['single', 'album', 'compilation']);

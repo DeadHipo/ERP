@@ -575,3 +575,14 @@ Plan and answers: `docs/идеи/реклама_рекуп/SPEC.md`; the executi
 3. **No-recoup rules (administrators, `approve`):** a pseudonym that does not return (part of) the advertising of a track from a month: the track card «Реклама» (click the percent) or the pseudonym card «Реклама» → «Добавить» (several tracks); every change goes through `POST /ads/recoup-terms/preview` → `/apply` (a later start replaces the open rule from its month; `close` with the last month; `cancel` recalculates the past, a negative position afterwards is expected, §8-7).
 4. **Who bears the rest:** `POST /money/ads/query` with `grain: bearer`, the sublabel report (P37) and the expense card list the pieces (a bought part on the payer label, a rule's part on its bearer sublabel, else the ISRC's sublabel, else the payer). The money is the label's whatever the bearer.
 5. **Checks:** Σ `charged` of `POST /money/ads/query` (`grain: artist`, `artistIds: [id]`, no `isrcs`) = `adsCharged` of the pseudonym's balance; Σ `bearer` = Σ `unrecovered`.
+
+## 23. The books of a label (D-425…D-428)
+
+A label (brand, artists, contracts, catalog) has books; a book is all the finances and starts at zero; nothing nets between the books of a label. Spec `docs/идеи/книги_лейбла/`.
+
+1. A new book: the page of the label → «Книги» → «Создать книгу» (name, optionally a cabinet = a Believe account of the label), or `POST /labels/:id/books { name, cabinets }`. One account may be a cabinet of several books.
+2. Load a report into it: choose the label and the book in the header, then upload on «Отчёты» (`POST /sources/believe?label=&book=`), or `npx tsx packages/backend/scripts/load-believe.ts --label 0to8 --book "0to8 new" <file>`; then `derive-track-labels.ts --apply`. The book is the one chosen, never guessed from the account number; a wrong load is undone by removing the file.
+3. Operations, holds, advertising, cuts: the form names the book (default: the book of the header, else the main one). B17 always goes to the main book unless `?book=` says otherwise.
+4. Scripts: under a label of several books a write without a book is `book_required`. Give the book with `ERP_BOOK=<main | book name>` in the environment of the run (every loader passes it to the facade as `defaultBook`), or `--book` where the script has it (`load-believe.ts`, `import-operations-file.ts`). The reload of the operations from Main (recipe 9a) is the main book: `ERP_BOOK=main`. Never put `ERP_BOOK` into `.env`: the API must ask for the book.
+5. Read: `?book=` on the balances, payables, operations, payroll, cuts; without it a label answers every book apart (`byLabel` by book name with `bookId`) and what is payable is Σ of the positive books. The payroll and a payout are of one book.
+6. Before / after a change of the money per book: `npx tsx packages/backend/scripts/books/snapshot.ts --out <dir> [--compare <dir>]` (read-only; `DB_DATABASE=` for a copy).

@@ -17,7 +17,7 @@ const FILE_REF = 'zero-erp:/api/splits';
 const dataDir = join(resolve(import.meta.dirname, '..', '..', '..', '..'), 'data');
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const owners = f.modules.owners;
   const found = (await owners.listDocuments({ kind: 'label_decision', q: ZERO_SPLITS_DOCUMENT_TITLE })).find((d) => d.title === ZERO_SPLITS_DOCUMENT_TITLE);

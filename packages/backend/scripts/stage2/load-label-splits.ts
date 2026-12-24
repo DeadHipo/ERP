@@ -40,7 +40,7 @@ const groupOf = (it: Item) => /^Р-сентябрь (A\d)/.exec(it.basis)?.[1] ?
 const quote = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const { labels, owners } = f.modules;
   const zero = (await labels.index()).ownLabels().find((l) => l.name === '0to8');

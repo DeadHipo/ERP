@@ -85,7 +85,7 @@ let adsBlock: Record<string, unknown> | null = null;
 
 const stack = await connectOrg({ dataDir, org: ORG });
 const facadeWith = (modules: Parameters<typeof openFacade>[0]['modules']) =>
-  openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 0, sources: stack.sources, modules });
+  openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 0, sources: stack.sources, defaultBook: stack.book, modules });
 
 try {
   // the ERP's own versions: no download of zero-erp, no registry items

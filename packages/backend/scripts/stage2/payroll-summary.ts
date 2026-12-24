@@ -19,7 +19,7 @@ const dataDir = resolve(dataDirArg ?? join(root, 'data'));
 const sum = (xs: Decimal[]) => xs.reduce((s, x) => s.add(x), ZERO);
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const zero = (await f.modules.labels.index()).ownLabels().find((l) => l.name === '0to8');
   if (!zero) throw new Error('no own label named 0to8');

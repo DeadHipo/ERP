@@ -38,7 +38,7 @@ interface Answer { party_id: number | string; nick: string; due: number; decisio
 const HOLD_KINDS: Record<string, 'decision' | 'artist_request' | 'question'> = { решение: 'decision', 'просьба артиста': 'artist_request', вопрос: 'question' };
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const { labels, owners } = f.modules;
   const zero = (await labels.index()).ownLabels().find((l) => l.name === '0to8');

@@ -117,7 +117,21 @@ export async function resolveOrg(
  * `ERP_ORG` or `ERP_DEFAULT_ORG`, in that order; none or an unknown one ends the process with 1 and the list of
  * organizations. Open the facade with `openFacade({ db, orgId, sources, dataDir, … })` of the result.
  */
-export async function connectOrg(opts: { dataDir: string; org?: string; env?: NodeJS.ProcessEnv }) {
+/**
+ * Removes `--book <name>` / `--book=<name>` from `process.argv` and returns it (D-428): the book the writes of a script
+ * take under a label of several books (`main` or the name of a book); pass it to `connectOrg`.
+ */
+export function takeBookArgument(): string | undefined {
+  const argv = process.argv;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (a === '--book') return argv.splice(i, 2)[1];
+    if (a.startsWith('--book=')) return argv.splice(i, 1)[0]?.slice('--book='.length);
+  }
+  return undefined;
+}
+
+export async function connectOrg(opts: { dataDir: string; org?: string | undefined; book?: string | undefined; env?: NodeJS.ProcessEnv }) {
   const env = opts.env ?? process.env;
   const stores = connectStores(env);
   const found = await resolveOrg(stores, [opts.org, orgArgument(), env.ERP_ORG, env.ERP_DEFAULT_ORG]);
@@ -131,6 +145,8 @@ export async function connectOrg(opts: { dataDir: string; org?: string; env?: No
     ...stores,
     orgId,
     orgName: found.org.name,
+    /** D-428: `ERP_BOOK=<main | book name>`, the book a script's writes take under a label of several books (`defaultBook` of the facade). */
+    book: opts.book?.trim() || env.ERP_BOOK?.trim() || undefined,
     sources: sourcesFor(stores, orgId, opts.dataDir),
   };
 }

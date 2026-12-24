@@ -59,7 +59,7 @@ async function readCsv(path: string): Promise<{ line: number; row: Record<string
 const quote = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const input = await readCsv(resolve(file));
   const register = await f.listSublabels();

@@ -87,7 +87,7 @@ if (overridesFile) {
 // the map is matched against the module's own splits, never against the splits read from zero-erp (D-303)
 process.env.ZERO_SPLITS_FILE = '';
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 5000, sources: stack.sources, defaultBook: stack.book });
 try {
   const index = await f.modules.owners.artistIndex();
   const artists = [...index].filter(([id, a]) => a.id === id).map(([, a]) => ({ id: a.id, pseudonym: a.pseudonym }));

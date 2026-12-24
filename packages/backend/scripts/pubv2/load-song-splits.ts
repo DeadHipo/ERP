@@ -60,7 +60,7 @@ const root = resolve(import.meta.dirname, '..', '..', '..', '..');
 const dataDir = join(root, 'data');
 const outDir = join(dataDir, 'mvp-load', 'song-splits');
 const stack = await connectOrg({ dataDir, org: ORG });
-const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources });
+const f = openFacade({ db: stack.db, orgId: stack.orgId, dataDir, payoutThresholdCents: 10000, sources: stack.sources, defaultBook: stack.book });
 
 class Rollback extends Error {}
 
