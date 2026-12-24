@@ -216,6 +216,25 @@ export function createFacadeContext(
     return labels.getLabel(labelId);
   }
 
+  /**
+   * The book a record goes into (D-425). A named book must be a book of the named label (`400 book_not_of_label`); a
+   * label alone means its only book, and with several books the record must name one (`400 book_required`): a record
+   * never falls silently into the main book. Nothing named = nothing (a record without a label, the old shape).
+   */
+  async function bookOfWrite(input: { labelId?: string | null | undefined; bookId?: string | null | undefined }): Promise<{ labelId: string; bookId: string } | null> {
+    if (input.bookId) {
+      const b = await labels.getBook(input.bookId);
+      if (input.labelId && input.labelId !== b.labelId)
+        throw new ValidationError('The book belongs to another label', { bookId: b.id, labelId: b.labelId }, 'book_not_of_label');
+      return { labelId: b.labelId, bookId: b.id };
+    }
+    if (!input.labelId) return null;
+    const label = await assertOwnLabel(input.labelId);
+    if (label.books.length !== 1)
+      throw new ValidationError(`The label «${label.name}» has several books: name the book (bookId)`, { books: label.books.map((b) => ({ id: b.id, name: b.name })) }, 'book_required');
+    return { labelId: label.id, bookId: (label.books[0] as { id: string }).id };
+  }
+
   /** The book of an own label and who is visible under it (D-168), or nothing when no label is asked. */
   async function labelContext(labelId: string | undefined): Promise<{ book: LabelBook; visible: Awaited<ReturnType<typeof labelVisibility>> } | undefined> {
     if (labelId === undefined) return undefined;
@@ -457,6 +476,7 @@ export function createFacadeContext(
     artistBalanceWithReach,
     gateOf,
     assertOwnLabel,
+    bookOfWrite,
     labelContext,
     viewOf,
     scopeOf,

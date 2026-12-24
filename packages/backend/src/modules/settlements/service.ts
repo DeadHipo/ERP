@@ -47,6 +47,8 @@ export interface OperationView {
   meaning: Meaning;
   /** The own label of the operation (D-168); null = without a label. */
   labelId: string | null;
+  /** The book of the operation (D-425): a book of `labelId`; null only without a label. */
+  bookId: string | null;
   /** Who set the label (D-173); null until `assign-operation-labels.ts --mark-source`. */
   labelSource: LabelSource | null;
   channel: string | null;
@@ -62,6 +64,8 @@ export interface OperationView {
 export interface CutView {
   id: string;
   labelId: string;
+  /** The book the cut is a state of (D-425). */
+  bookId: string;
   name: string;
   cutDate: string;
   masterTo: string;
@@ -74,6 +78,7 @@ export interface CutView {
 
 export interface CutInput {
   labelId: string;
+  bookId: string;
   name: string;
   cutDate: string;
   masterTo?: string;
@@ -113,6 +118,8 @@ export interface HoldView {
   /** D-292: the pseudonym the hold is on; null = every pseudonym of the owner. */
   artistId: string | null;
   labelId: string | null;
+  /** The book the hold closes (D-425); null = every book (the old shape, never written any more). */
+  bookId: string | null;
   kind: HoldKind;
   blocks: boolean;
   reason: string;
@@ -135,6 +142,7 @@ export interface PayoutAnswerView {
   /** D-362: the pseudonym whose payout the answer lets through. */
   artistId: string;
   labelId: string | null;
+  bookId: string | null;
   dueCents: number;
   decision: AnswerDecision;
   why: string;
@@ -164,6 +172,8 @@ export interface OperationInput {
   comment: string;
   externalRef?: string | null;
   labelId?: string | null;
+  /** The book (D-425): required with `labelId`, a book of it (the facade resolves and checks it). */
+  bookId?: string | null;
   labelSource?: LabelSource | null;
   channel?: string | null;
   /** A payout of the button (D-181): what it takes from which position (cents by pseudonym id, '' = the owner's own); Σ = amountCents. */
@@ -216,6 +226,7 @@ function view(o: OperationRow): OperationView {
     deactivatedReason: o.deactivatedReason,
     meaning: meaningOfKind(o),
     labelId: o.labelId,
+    bookId: o.bookId,
     labelSource: o.labelSource,
     channel: o.channel,
     area: o.area,
@@ -225,6 +236,14 @@ function view(o: OperationRow): OperationView {
 }
 
 const cutView = (r: CutRow): CutView => ({ ...r });
+
+/**
+ * A record with a label names a book of it, a record without a label none (D-425, the CHECKs of migration 0051). The
+ * module cannot see the labels: the facade resolves the book and checks that it is the label's.
+ */
+function assertBookOfLabel(labelId: string | null | undefined, bookId: string | null | undefined): void {
+  if (!labelId !== !bookId) throw new ValidationError('A record under a label names its book, and only then', undefined, 'book_required');
+}
 
 /** The first day of the month of a date (YYYY-MM-DD). */
 const firstOf = (d: string): string => `${d.slice(0, 7)}-01`;
@@ -259,6 +278,7 @@ const holdView = (r: HoldRow): HoldView => ({
   ownerId: r.ownerId,
   artistId: r.artistId,
   labelId: r.labelId,
+  bookId: r.bookId,
   kind: r.kind,
   blocks: r.blocks,
   reason: r.reason,
@@ -278,6 +298,7 @@ const answerView = (r: PayoutAnswerRow): PayoutAnswerView => ({
   ownerId: r.ownerId,
   artistId: r.artistId,
   labelId: r.labelId,
+  bookId: r.bookId,
   dueCents: r.dueCents,
   decision: r.decision,
   why: r.why,
@@ -419,9 +440,12 @@ export function createSettlementsService(db: Db, org: OrgScope) {
               throw new ValidationError('Returns cannot exceed the payout');
             // a return belongs to the label (and the area) of its payout
             // D-362: a return belongs to the pseudonym of its payout too
-            input = { ...input, ownerId: ref.ownerId, artistId: ref.artistId, labelId: input.labelId ?? ref.labelId };
+            // D-425: and to its book; another label or book in the request would move money between wallets
+            if ((input.labelId && input.labelId !== ref.labelId) || (input.bookId && input.bookId !== ref.bookId))
+              throw new ValidationError('A return belongs to the book of its payout', { labelId: ref.labelId, bookId: ref.bookId }, 'book_mismatch');
+            input = { ...input, ownerId: ref.ownerId, artistId: ref.artistId, labelId: ref.labelId, bookId: ref.bookId };
             needArtist();
-            if (input.labelId === ref.labelId) labelSource = 'payout';
+            labelSource = 'payout';
             area = ref.area;
             break;
           }
@@ -433,7 +457,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
               throw new RuleViolationError('A forgiveness refers to an active advance', 'operation_ref_not_advance');
             needDocument();
             // a forgiveness belongs to the owner, pseudonym, label and area of its advance
-            input = { ...input, ownerId: ref.ownerId, artistId: ref.artistId, labelId: ref.labelId };
+            input = { ...input, ownerId: ref.ownerId, artistId: ref.artistId, labelId: ref.labelId, bookId: ref.bookId };
             labelSource = 'payout';
             area = ref.area;
             break;
@@ -441,6 +465,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
         }
         // D-362: every operation names its pseudonym (a return and a forgiveness took it from their operation)
         if (!input.artistId) throw new ValidationError(`A ${kind} is tied to an artist`, undefined, 'artist_required');
+        assertBookOfLabel(input.labelId, input.bookId);
         const id = newId();
         await repo.insertOperation({
           id,
@@ -463,6 +488,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
           deactivatedAt: null,
           deactivatedReason: null,
           labelId: input.labelId ?? null,
+          bookId: input.bookId ?? null,
           labelSource: input.labelId ? labelSource : null,
           channel: input.channel ?? null,
           area,
@@ -566,11 +592,12 @@ export function createSettlementsService(db: Db, org: OrgScope) {
      * The label of an operation (D-168) and who set it (D-173): the operator on the history (`operator`), or the marking
      * script (`one`, `default`, `payout`).
      */
-    async setLabel(id: string, labelId: string | null, source: LabelSource | null): Promise<OperationView> {
+    async setLabel(id: string, labelId: string | null, bookId: string | null, source: LabelSource | null): Promise<OperationView> {
       return repo.transaction(async () => {
         const o = await get(id);
         if (o.deactivatedAt) throw new ValidationError('The operation is inactive');
-        await repo.setLabel(id, labelId, labelId === null ? null : source);
+        assertBookOfLabel(labelId, bookId);
+        await repo.setLabel(id, labelId, bookId, labelId === null ? null : source);
         return view(await get(id));
       });
     },
@@ -596,6 +623,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       comment: string;
       externalRef?: string | null;
       labelId?: string | null;
+      bookId?: string | null;
       /** The book area paid (D-173): master by default. */
       area?: 'master' | 'publishing';
       /** What the payout takes from which position (D-181): cents by pseudonym id, '' = the owner's own; Σ = amountCents. */
@@ -621,6 +649,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
           externalRef: input.externalRef ?? null,
           deferred: true,
           labelId: input.labelId ?? null,
+          bookId: input.bookId ?? null,
           labelSource: 'operator',
           area: input.area ?? 'master',
           ...(input.allocation ? { allocation: input.allocation } : {}),
@@ -673,19 +702,21 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       });
     },
 
-    async createHold(input: { ownerId: string; artistId: string; labelId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amountCents?: number | null; period?: string | null; reviewOn?: string | null; since: string; source?: string | null }): Promise<HoldView> {
+    async createHold(input: { ownerId: string; artistId: string; labelId?: string | null; bookId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amountCents?: number | null; period?: string | null; reviewOn?: string | null; since: string; source?: string | null }): Promise<HoldView> {
       return repo.transaction(async () => {
         if (!input.artistId) throw new ValidationError('A hold names its pseudonym', undefined, 'artist_required');
         if (!['decision', 'artist_request', 'question', 'dispute'].includes(input.kind)) throw new ValidationError(`Unknown hold kind ${String(input.kind)}`, undefined, 'kind_unknown');
         const reason = input.reason.trim();
         if (reason.length < 1 || reason.length > 4000) throw new ValidationError('A hold names its reason (1-4000 characters)', undefined, 'reason_required');
         if (input.amountCents !== undefined && input.amountCents !== null && !Number.isInteger(input.amountCents)) throw new ValidationError('The amount of a hold is whole cents', undefined, 'amount_invalid');
+        assertBookOfLabel(input.labelId, input.bookId);
         const id = newId();
         await repo.insertHold({
           id,
           ownerId: input.ownerId,
           artistId: input.artistId,
           labelId: input.labelId ?? null,
+          bookId: input.bookId ?? null,
           kind: input.kind,
           blocks: input.blocks ?? input.kind !== 'dispute',
           reason,
@@ -732,7 +763,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       });
     },
 
-    async createAnswer(input: { ownerId: string; artistId: string; labelId?: string | null; dueCents: number; decision: AnswerDecision; why: string; about: string; answeredBy: string; source?: string | null }): Promise<PayoutAnswerView> {
+    async createAnswer(input: { ownerId: string; artistId: string; labelId?: string | null; bookId?: string | null; dueCents: number; decision: AnswerDecision; why: string; about: string; answeredBy: string; source?: string | null }): Promise<PayoutAnswerView> {
       return repo.transaction(async () => {
         if (!input.artistId) throw new ValidationError('An answer names its pseudonym', undefined, 'artist_required');
         if (!['pay', 'pay_task'].includes(input.decision)) throw new ValidationError(`Unknown decision ${String(input.decision)}`, undefined, 'decision_unknown');
@@ -741,7 +772,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
         if (why.length < 1 || why.length > 4000) throw new ValidationError('An answer names its reason (1-4000 characters)', undefined, 'reason_required');
         if (!input.answeredBy.trim()) throw new ValidationError('An answer names who gave it', undefined, 'answered_by_required');
         const id = newId();
-        await repo.insertAnswer({ id, ownerId: input.ownerId, artistId: input.artistId, labelId: input.labelId ?? null, dueCents: input.dueCents, decision: input.decision, why, about: input.about.trim(), answeredBy: input.answeredBy.trim(), source: input.source ?? null, createdAt: nowIso(), deactivatedAt: null, deactivatedReason: null });
+        await repo.insertAnswer({ id, ownerId: input.ownerId, artistId: input.artistId, labelId: input.labelId ?? null, bookId: input.bookId ?? null, dueCents: input.dueCents, decision: input.decision, why, about: input.about.trim(), answeredBy: input.answeredBy.trim(), source: input.source ?? null, createdAt: nowIso(), deactivatedAt: null, deactivatedReason: null });
         return answerView((await repo.getAnswer(id)) as PayoutAnswerRow);
       });
     },
@@ -760,7 +791,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
     },
 
     // ---- the cuts (D-198): a label's book at a moment; the facade checks the label ----
-    async listCuts(f: { labelId?: string } = {}): Promise<CutView[]> {
+    async listCuts(f: { labelId?: string; bookId?: string } = {}): Promise<CutView[]> {
       return (await repo.listCuts(f)).map(cutView);
     },
     async getCut(id: string): Promise<CutView> {
@@ -778,6 +809,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
         const row = {
           id: newId(),
           labelId: input.labelId,
+          bookId: input.bookId,
           name,
           cutDate,
           masterTo: bound(input.masterTo),
@@ -787,8 +819,9 @@ export function createSettlementsService(db: Db, org: OrgScope) {
           createdAt: nowIso(),
           createdBy: input.createdBy,
         };
-        const others = (await repo.listCuts({ labelId: input.labelId })).map(cutView);
-        if (others.some((c) => c.name === name)) throw new ConflictError(`The label already has a cut «${name}»`, 'cut_name_taken');
+        // a cut is a state of one book (D-425): the name and the order are those of the book
+        const others = (await repo.listCuts({ bookId: input.bookId })).map(cutView);
+        if (others.some((c) => c.name === name)) throw new ConflictError(`The book already has a cut «${name}»`, 'cut_name_taken');
         assertCutOrder([...others, row]);
         await repo.insertCut(row);
         return cutView(row);
@@ -813,8 +846,8 @@ export function createSettlementsService(db: Db, org: OrgScope) {
           const n = await repo.countCutOperations(id);
           if (n > 0) throw new ConflictError(`${n} operation(s) are attributed to the cut: its date stays`, 'cut_in_use', { operations: n });
         }
-        const others = (await repo.listCuts({ labelId: cur.labelId })).map(cutView).filter((c) => c.id !== id);
-        if (others.some((c) => c.name === next.name)) throw new ConflictError(`The label already has a cut «${next.name}»`, 'cut_name_taken');
+        const others = (await repo.listCuts({ bookId: cur.bookId })).map(cutView).filter((c) => c.id !== id);
+        if (others.some((c) => c.name === next.name)) throw new ConflictError(`The book already has a cut «${next.name}»`, 'cut_name_taken');
         assertCutOrder([...others, next]);
         const { name, cutDate, masterTo, publishingTo, adsTo, comment } = next;
         await repo.updateCut(id, { name, cutDate, masterTo, publishingTo, adsTo, comment });

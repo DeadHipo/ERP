@@ -15,6 +15,8 @@ export interface ExpenseFilter {
   active?: boolean;
   /** The payer (D-169): an own label id. */
   labelId?: string;
+  /** The book charged (D-425). */
+  bookId?: string;
 }
 
 export interface TermFilter {
@@ -53,6 +55,7 @@ export function createAdsRepository(db: Db, org: OrgScope) {
             f.from ? gte(expenses.month, f.from) : undefined,
             f.to ? lte(expenses.month, f.to) : undefined,
             f.labelId === undefined ? undefined : eq(expenses.labelId, f.labelId),
+            f.bookId === undefined ? undefined : eq(expenses.bookId, f.bookId),
             f.active === undefined
               ? undefined
               : f.active
@@ -61,7 +64,7 @@ export function createAdsRepository(db: Db, org: OrgScope) {
           ),
         )
         .orderBy(desc(expenses.month), desc(expenses.createdAt), expenses.id),
-    update: async (id: string, set: Partial<Pick<ExpenseRow, 'deactivatedAt' | 'deactivatedReason' | 'labelId' | 'comment'>>) => {
+    update: async (id: string, set: Partial<Pick<ExpenseRow, 'deactivatedAt' | 'deactivatedReason' | 'labelId' | 'bookId' | 'comment'>>) => {
       await orm().update(expenses).set(set).where(orgWhere(org, expenses, eq(expenses.id, id)));
     },
 

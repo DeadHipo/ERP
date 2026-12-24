@@ -2,7 +2,7 @@ import { Router } from 'express';
 import * as S from '@erp/shared/api-schemas';
 import type { Facade } from '../../facade';
 import { param, parse } from '../http';
-import { receiveUpload, uploadLabel } from '../upload';
+import { receiveUpload, uploadBook, uploadLabel } from '../upload';
 
 /** Publishing v2 (D-182): the report summaries as a list of files, songwriters and songs; no owner, no money rule. */
 export function publishingV2Router(facade: Facade, opts: { tmpDir: string }) {
@@ -11,15 +11,16 @@ export function publishingV2Router(facade: Facade, opts: { tmpDir: string }) {
 
   r.get('/publishing-v2/files', async (req, res) => res.json(await pubv2.listFiles(parse(S.labelQuery, req.query).label)));
   r.post('/publishing-v2/files', async (req, res) => {
-    const labelId = await uploadLabel(facade, req); // before the body is received (D-169)
+    const { labelId, bookId } = await uploadBook(facade, req); // before the body is received (D-169, D-425)
     const { replace, expectReplaces } = parse(S.pubV2UploadQuery, req.query);
     const up = await receiveUpload(req, opts.tmpDir);
     try {
       res.status(201).json(
-        await pubv2.ingest({
+        await facade.ingestPubV2File({
           path: up.path,
           fileName: up.fileName,
           labelId,
+          bookId,
           replace: replace === '1',
           expectReplaces: expectReplaces === undefined ? undefined : expectReplaces.split(',').map((x) => x.trim()).filter(Boolean),
         }),

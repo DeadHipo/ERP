@@ -122,7 +122,7 @@ export async function unsettledCuts(ctx: Ctx, labelId?: string, calc?: Calculati
 }
 
 export function cutsApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payoutsApi>, 'createOperation'>) {
-  const { db, owners, settlements, assertOwnLabel, scopeOf } = ctx;
+  const { db, owners, settlements, assertOwnLabel, bookOfWrite, scopeOf } = ctx;
 
   return {
     async listCuts(labelId?: string) {
@@ -130,9 +130,11 @@ export function cutsApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payou
       return settlements.listCuts(labelId === undefined ? {} : { labelId });
     },
     getCut: (id: string) => settlements.getCut(id),
-    async createCut(input: { labelId: string; name: string; cutDate: string; masterTo?: string; publishingTo?: string; adsTo?: string; comment?: string }, operator: string) {
-      await assertOwnLabel(input.labelId);
-      return settlements.createCut({ ...input, createdBy: operator });
+    async createCut(input: { labelId?: string; bookId?: string; name: string; cutDate: string; masterTo?: string; publishingTo?: string; adsTo?: string; comment?: string }, operator: string) {
+      // D-425: a cut is a state of one book
+      const book = await bookOfWrite(input);
+      if (!book) throw new ValidationError('A cut is made in a book of a label (labelId or bookId)', undefined, 'label_required');
+      return settlements.createCut({ ...input, ...book, createdBy: operator });
     },
     updateCut: (id: string, patch: { name?: string; cutDate?: string; masterTo?: string; publishingTo?: string; adsTo?: string; comment?: string }) =>
       settlements.updateCut(id, patch),
@@ -165,6 +167,7 @@ export function cutsApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payou
           date,
           comment,
           labelId: cut.labelId,
+          bookId: cut.bookId,
           externalRef,
           cutId: atCut ? cut.id : null,
         });

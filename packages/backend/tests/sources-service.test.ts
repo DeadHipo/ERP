@@ -80,6 +80,7 @@ describe.runIf(postgresUp && clickhouseUp)('sources service on PostgreSQL + Clic
         ),
       ),
       labelId: 'label-b', // opaque text for the module (D-169)
+      bookId: 'book-b',
     });
     const units = await s.units();
     expect(units.map((u) => ({ ...u }))).toEqual(
@@ -93,6 +94,7 @@ describe.runIf(postgresUp && clickhouseUp)('sources service on PostgreSQL + Clic
           salesMonth: '2026-06',
           labelName: 'Test Label',
           labelId: null,
+          bookId: null,
           netPico: pico('0.3'),
         },
         {
@@ -104,6 +106,7 @@ describe.runIf(postgresUp && clickhouseUp)('sources service on PostgreSQL + Clic
           salesMonth: '2026-05',
           labelName: 'Test Label',
           labelId: null,
+          bookId: null,
           netPico: pico('0.5'),
         },
         {
@@ -115,6 +118,7 @@ describe.runIf(postgresUp && clickhouseUp)('sources service on PostgreSQL + Clic
           salesMonth: '2026-07',
           labelName: 'Test Label',
           labelId: null,
+          bookId: null,
           netPico: pico('1'),
         },
         {
@@ -126,6 +130,7 @@ describe.runIf(postgresUp && clickhouseUp)('sources service on PostgreSQL + Clic
           salesMonth: '2026-07',
           labelName: 'Test Label',
           labelId: 'label-b',
+          bookId: 'book-b',
           netPico: pico('0.3'),
         },
         {
@@ -137,6 +142,7 @@ describe.runIf(postgresUp && clickhouseUp)('sources service on PostgreSQL + Clic
           salesMonth: '2026-06',
           labelName: 'Test Label',
           labelId: 'label-b',
+          bookId: 'book-b',
           netPico: pico('2'),
         },
       ]),
@@ -171,12 +177,12 @@ describe.runIf(postgresUp && clickhouseUp)('sources service on PostgreSQL + Clic
     expect(await s.isrcsOfUpcs(files.map((f) => f.id), ['3617380000003'])).toEqual([{ upc: '3617380000003', isrcs: [I3], lastMonth: '2026-08' }]); // D-196: the last reporting month of the UPC
     expect([await s.isrcsOfUpcs([]), await s.isrcsOfUpcs(files.map((f) => f.id), [])]).toEqual([[], []]);
     const fileA = (await s.listFiles()).find((f) => f.account === A) as { id: string };
-    expect(await s.assignFileLabel(files[0]?.id as string, 'label-x')).toBe(false); // a label is never changed
-    expect(await s.assignFileLabel(fileA.id, 'label-a')).toBe(true);
-    expect(await s.assignFileLabel(fileA.id, 'label-x')).toBe(false);
+    expect(await s.assignFileLabel(files[0]?.id as string, 'label-x', 'book-x')).toBe(false); // a label is never changed
+    expect(await s.assignFileLabel(fileA.id, 'label-a', 'book-a')).toBe(true);
+    expect(await s.assignFileLabel(fileA.id, 'label-x', 'book-x')).toBe(false);
     expect((await s.units({ labelIds: ['label-a'] })).every((u) => u.account === A && u.labelId === 'label-a')).toBe(true);
     // back as it was for the tests below
-    await iso.pg.pool.query(`UPDATE source_files SET label_id = NULL WHERE id = $1`, [fileA.id]);
+    await iso.pg.pool.query(`UPDATE source_files SET label_id = NULL, book_id = NULL WHERE id = $1`, [fileA.id]);
   });
 
   it('filters units by report month and by sales month', async () => {

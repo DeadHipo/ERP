@@ -90,12 +90,7 @@ export async function admissionIndex(
 }
 
 export function admissionApi(ctx: FacadeContext) {
-  const { db, owners, settlements, assertOwnLabel, labelContext } = ctx;
-
-  async function labelOf(labelId: string | null | undefined): Promise<string | null> {
-    if (labelId === undefined || labelId === null) return null;
-    return (await assertOwnLabel(labelId)).id;
-  }
+  const { db, owners, settlements, labelContext, bookOfWrite } = ctx;
 
   /** D-362: the pseudonym a hold or an answer names: required, a pseudonym of the owner (its surviving record). */
   async function artistOfOwner(artistId: string | null | undefined, ownerId: string, what: string): Promise<string> {
@@ -154,26 +149,31 @@ export function admissionApi(ctx: FacadeContext) {
      * pseudonym (its owner must be `ownerId`); D-362: it is required (`artist_required`), a hold on every pseudonym of
      * an owner is no longer made.
      */
-    async createHold(input: { ownerId: string; artistId?: string | null; labelId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amount?: string | null; period?: string | null; reviewOn?: string | null; since?: string; source?: string | null }) {
+    async createHold(input: { ownerId: string; artistId?: string | null; labelId?: string | null; bookId?: string | null; kind: HoldKind; blocks?: boolean; reason: string; releaseWhen?: string | null; amount?: string | null; period?: string | null; reviewOn?: string | null; since?: string; source?: string | null }) {
       const ownerId = await owners.resolveOwnerId(input.ownerId);
       await owners.getOwner(ownerId);
-      const labelId = await labelOf(input.labelId);
+      // D-425: a hold is put on a book; without a label it closes every book (the old shape)
+      const book = await bookOfWrite(input);
+      const labelId = book?.labelId ?? null;
+      const bookId = book?.bookId ?? null;
       const amountCents = input.amount ? decimalToCents(parseUsd(input.amount)) : null;
       const artistId = await artistOfOwner(input.artistId, ownerId, 'A hold');
-      return settlements.createHold({ ...input, ownerId, artistId, labelId, amountCents, since: input.since ?? new Date().toISOString().slice(0, 10) });
+      return settlements.createHold({ ...input, ownerId, artistId, labelId, bookId, amountCents, since: input.since ?? new Date().toISOString().slice(0, 10) });
     },
     async releaseHold(id: string, reason: string) {
       return settlements.releaseHold(id, reason);
     },
 
     /** An answer «pay» to the check of a payout of a pseudonym (D-362: `artistId` required): valid for exactly the amount `due`. */
-    async createAnswer(input: { ownerId: string; artistId?: string | null; labelId?: string | null; due: string; decision: AnswerDecision; why: string; about: string; answeredBy: string; source?: string | null }) {
+    async createAnswer(input: { ownerId: string; artistId?: string | null; labelId?: string | null; bookId?: string | null; due: string; decision: AnswerDecision; why: string; about: string; answeredBy: string; source?: string | null }) {
       const ownerId = await owners.resolveOwnerId(input.ownerId);
       await owners.getOwner(ownerId);
-      const labelId = await labelOf(input.labelId);
+      const book = await bookOfWrite(input);
+      const labelId = book?.labelId ?? null;
+      const bookId = book?.bookId ?? null;
       const dueCents = decimalToCents(parseUsd(input.due));
       const artistId = await artistOfOwner(input.artistId, ownerId, 'An answer');
-      return settlements.createAnswer({ ...input, ownerId, artistId, labelId, dueCents });
+      return settlements.createAnswer({ ...input, ownerId, artistId, labelId, bookId, dueCents });
     },
     async deactivateAnswer(id: string, reason: string) {
       return settlements.deactivateAnswer(id, reason);

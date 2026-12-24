@@ -10,6 +10,8 @@ export const files = s.table('files', {
   orgId: text('org_id').notNull(),
   id: text('id').primaryKey(),
   labelId: text('label_id').notNull(),
+  /** The book the report was loaded into (D-425): a book of `labelId`. */
+  bookId: text('book_id').notNull(),
   fileName: text('file_name').notNull(),
   sha256: text('sha256').notNull(),
   source: text('source', { enum: ['b17'] }).notNull(),

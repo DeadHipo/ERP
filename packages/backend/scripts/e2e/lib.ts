@@ -135,7 +135,7 @@ export class Seed {
       for (const r of this.b17Lines.filter((l) => l.period === period)) ws.addRow([r.writer, r.title, Number(r.payable), 0, Number(r.payable)]);
       const path = join(this.tmpDir, fileName);
       await wb.xlsx.writeFile(path);
-      await this.f.modules.pubv2.ingest({ path, fileName, labelId: this.label('0to8'), replace: false });
+      await this.f.ingestPubV2File({ path, fileName, labelId: this.label('0to8'), replace: false });
     }
     const writers = await this.f.modules.pubv2.listSongwriters();
     for (const l of this.b17Lines) {

@@ -279,13 +279,13 @@ try {
       scope: r.recoup_scope ? (JSON.parse(r.recoup_scope) as Scope) : null,
       // zero-erp holds neither document; a loaded operation is the history of the ERP and counts as such
       documentId: null, paymentProofId: null, operationRef: r.ref_operation_id ?? null, deferred: false, migration: true, comment: '', externalRef: null, createdAt: '', active: true, deactivatedReason: null,
-      meaning: kind === 'advance' ? 'recoupable_payout' : (kind as OperationView['meaning']), labelId: erpLabel, labelSource: null, channel: null, area: 'master', allocation, cutId: null,
+      meaning: kind === 'advance' ? 'recoupable_payout' : (kind as OperationView['meaning']), labelId: erpLabel, bookId: erpLabel, labelSource: null, channel: null, area: 'master', allocation, cutId: null,
     };
   };
   const holdOf = (r: Row, erpLabel: string): HoldView => {
     const artist = artistId(text(r, 'participant_id'));
     return {
-      id: r.id, ownerId: holderOf(artist), artistId: artist, labelId: erpLabel, kind: text(r, 'kind') as HoldView['kind'], blocks: text(r, 'blocks') === 'true', reason: '', releaseWhen: null, amountCents: null, period: null,
+      id: r.id, ownerId: holderOf(artist), artistId: artist, labelId: erpLabel, bookId: erpLabel, kind: text(r, 'kind') as HoldView['kind'], blocks: text(r, 'blocks') === 'true', reason: '', releaseWhen: null, amountCents: null, period: null,
       reviewOn: null, since: text(r, 'since'), source: null, status: r.released_at === null ? 'active' : 'released', releasedAt: r.released_at ?? null, releasedReason: null, createdAt: '',
     };
   };
@@ -294,13 +294,13 @@ try {
     createdAt: '', active: r.deactivated_at === null, deactivatedReason: null,
   });
   const answerOf = (r: Row, erpLabel: string): PayoutAnswerView => ({
-    id: r.id, ownerId: holderOf(artistId(text(r, 'participant_id'))), artistId: artistId(text(r, 'participant_id')), labelId: erpLabel, dueCents: wholeCents(r, 'due_cents'), decision: text(r, 'decision') as PayoutAnswerView['decision'], why: '', about: '', answeredBy: '',
+    id: r.id, ownerId: holderOf(artistId(text(r, 'participant_id'))), artistId: artistId(text(r, 'participant_id')), labelId: erpLabel, bookId: erpLabel, dueCents: wholeCents(r, 'due_cents'), decision: text(r, 'decision') as PayoutAnswerView['decision'], why: '', about: '', answeredBy: '',
     source: null, createdAt: '', active: r.deactivated_at === null, deactivatedReason: null,
   });
   // D-340: an expense is only a fact of an ISRC (a row on a pseudonym, without an ISRC, is not carried over)
   const adOf = (r: Row, erpLabel: string): AdExpense | null =>
     r.isrc
-      ? { id: r.id, isrc: r.isrc, month: text(r, 'month').slice(0, 7), amount: new Decimal(wholeCents(r, 'amount_cents')).div(100).toFixed(), labelId: erpLabel, comment: '', createdAt: '', active: true, deactivatedReason: null }
+      ? { id: r.id, isrc: r.isrc, month: text(r, 'month').slice(0, 7), amount: new Decimal(wholeCents(r, 'amount_cents')).div(100).toFixed(), labelId: erpLabel, bookId: erpLabel, comment: '', createdAt: '', active: true, deactivatedReason: null }
       : null;
   console.log(`rows of the plan of the loader: operations ${plans.operations.rows.length}, holds ${plans.holds.rows.length}, payees ${plans.payees.rows.length}, answers ${plans.answers.rows.length}, advertising expenses ${plans.ads.rows.length}; participations beside ${sidecar.length} of ${erpInput.participations.length}`);
 

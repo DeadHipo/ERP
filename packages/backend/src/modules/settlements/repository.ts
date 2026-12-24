@@ -26,6 +26,8 @@ export interface OperationFilter {
   to?: string;
   /** Operations of one own label (D-168); `null` = the operations without a label. */
   labelId?: string | null;
+  /** Operations of one book (D-425). */
+  bookId?: string;
 }
 
 /** All SQL of the settlements module lives here (schema `settlements`); every statement is of the organization `org` (D-170). */
@@ -125,6 +127,7 @@ export function createSettlementsRepository(db: Db, org: OrgScope) {
             f.from ? gte(operations.date, f.from) : undefined,
             f.to ? lte(operations.date, f.to) : undefined,
             f.labelId === undefined ? undefined : f.labelId === null ? isNull(operations.labelId) : eq(operations.labelId, f.labelId),
+            f.bookId ? eq(operations.bookId, f.bookId) : undefined,
           ),
         )
         .orderBy(desc(operations.date), desc(operations.createdAt));
@@ -157,8 +160,8 @@ export function createSettlementsRepository(db: Db, org: OrgScope) {
     setExternalRef: async (id: string, externalRef: string) => {
       await orm().update(operations).set({ externalRef }).where(orgWhere(org, operations, eq(operations.id, id)));
     },
-    setLabel: async (id: string, labelId: string | null, labelSource: LabelSource | null) => {
-      await orm().update(operations).set({ labelId, labelSource }).where(orgWhere(org, operations, eq(operations.id, id)));
+    setLabel: async (id: string, labelId: string | null, bookId: string | null, labelSource: LabelSource | null) => {
+      await orm().update(operations).set({ labelId, bookId, labelSource }).where(orgWhere(org, operations, eq(operations.id, id)));
     },
     setCut: async (id: string, cutId: string | null) => {
       await orm().update(operations).set({ cutId }).where(orgWhere(org, operations, eq(operations.id, id)));
@@ -174,12 +177,12 @@ export function createSettlementsRepository(db: Db, org: OrgScope) {
     },
     getCut: async (id: string): Promise<CutRow | undefined> => (await orm().select(C.cuts).from(cuts).where(orgWhere(org, cuts, eq(cuts.id, id))))[0],
     /** By label, then date. */
-    listCuts: (f: { labelId?: string } = {}): Promise<CutRow[]> =>
+    listCuts: (f: { labelId?: string; bookId?: string } = {}): Promise<CutRow[]> =>
       orm()
         .select(C.cuts)
         .from(cuts)
-        .where(orgWhere(org, cuts, f.labelId ? eq(cuts.labelId, f.labelId) : undefined))
-        .orderBy(cuts.labelId, cuts.cutDate, cuts.id),
+        .where(orgWhere(org, cuts, f.labelId ? eq(cuts.labelId, f.labelId) : undefined, f.bookId ? eq(cuts.bookId, f.bookId) : undefined))
+        .orderBy(cuts.labelId, cuts.bookId, cuts.cutDate, cuts.id),
     updateCut: async (id: string, set: Partial<Pick<CutRow, 'name' | 'cutDate' | 'masterTo' | 'publishingTo' | 'adsTo' | 'comment'>>) => {
       await orm().update(cuts).set(set).where(orgWhere(org, cuts, eq(cuts.id, id)));
     },

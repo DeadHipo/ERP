@@ -171,7 +171,7 @@ export function planPromo(
     // D-340: the percent is a rule, not a field: a sublabel's row recovers 0 % from every artist (a term per artist)
     const zero = (artistId: string) => ({ id: `promo-0:${artistId}`, artistId, isrc: g.isrc, recoveryPercent: '0', from: g.month, to: null, validFrom: `${g.month}-01`, validTo: null, bearerSublabelId: null, comment: '', createdAt: '', createdBy: '', closedAt: null, closedBy: null, cancelledAt: null, cancelledBy: null, cancelReason: null });
     const r = allocateAd(
-      { id: '', isrc: g.isrc, month: g.month, amount: new Decimal(g.cents.toString()).div(100).toFixed(), comment: '', createdAt: '', active: true, deactivatedReason: null, labelId: opts.tenantLabelId },
+      { id: '', isrc: g.isrc, month: g.month, amount: new Decimal(g.cents.toString()).div(100).toFixed(), comment: '', createdAt: '', active: true, deactivatedReason: null, labelId: opts.tenantLabelId , bookId: opts.tenantLabelId},
       { ...adCtx, ...(g.sublabel ? { termAt: (artistId: string) => zero(artistId) } : {}) },
     );
     allocation[r.status] = (allocation[r.status] ?? 0) + 1;

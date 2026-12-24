@@ -16,6 +16,8 @@ export interface AdExpense {
   amount: string;
   /** The payer (D-169, R9): the own label whose book the expense charges. */
   labelId: string;
+  /** The book the expense charges (D-425): a book of the payer. */
+  bookId: string;
   comment: string;
   createdAt: string;
   active: boolean;
@@ -30,6 +32,8 @@ export interface AdExpenseInput {
   amount: string;
   /** Required (400 `label_required`); optional in the type so the module answers it. */
   labelId?: string;
+  /** The book of the payer (D-425), required (400 `book_required`): the facade resolves it. */
+  bookId?: string;
   comment?: string;
 }
 
@@ -47,6 +51,8 @@ export interface AdExpenseFilter {
   active?: boolean;
   /** The payer (D-169): an own label id. */
   labelId?: string;
+  /** The expenses of one book (D-425). */
+  bookId?: string;
 }
 
 /** A no-recoup rule (D-340): how much of its part of the expenses of an ISRC a pseudonym recovers in a period. */
@@ -170,6 +176,7 @@ const view = (r: ExpenseRow): AdExpense => ({
   month: r.month.slice(0, 7),
   amount: picoToString(r.amountPico),
   labelId: r.labelId,
+  bookId: r.bookId,
   comment: r.comment,
   createdAt: r.createdAt,
   active: r.deactivatedAt === null,
@@ -203,6 +210,7 @@ const toRepoFilter = (f: AdExpenseFilter): ExpenseFilter => ({
   to: f.to ? monthStart(assertMonth(f.to)) : undefined,
   active: f.active,
   labelId: f.labelId,
+  bookId: f.bookId,
 });
 
 /** [from, to) of two terms overlap (null = open). */
@@ -224,6 +232,8 @@ export function createAdsService(db: Db, org: OrgScope) {
     const amountPico = parseAdAmount(input.amount);
     const labelId = input.labelId?.trim() || null;
     if (!labelId) throw new ValidationError('An expense needs the own label that pays it (labelId)', undefined, 'label_required');
+    const bookId = input.bookId?.trim() || null;
+    if (!bookId) throw new ValidationError('An expense needs the book it charges (bookId)', undefined, 'book_required');
     return {
       id: newId(),
       isrc,
@@ -234,6 +244,7 @@ export function createAdsService(db: Db, org: OrgScope) {
       deactivatedAt: null,
       deactivatedReason: null,
       labelId,
+      bookId,
     };
   }
 
@@ -400,9 +411,9 @@ export function createAdsService(db: Db, org: OrgScope) {
       });
     },
     /** Checks one input without writing (the preview); throws the ValidationError of the row. */
-    check(input: AdExpenseInput): { isrc: string; month: string; amount: string; labelId: string; comment: string } {
+    check(input: AdExpenseInput): { isrc: string; month: string; amount: string; labelId: string; bookId: string; comment: string } {
       const r = validate(input, nowIso());
-      return { isrc: r.isrc, month: r.month.slice(0, 7), amount: picoToString(r.amountPico), labelId: r.labelId, comment: r.comment };
+      return { isrc: r.isrc, month: r.month.slice(0, 7), amount: picoToString(r.amountPico), labelId: r.labelId, bookId: r.bookId, comment: r.comment };
     },
     async get(id: string): Promise<AdExpense> {
       const r = await repo.get(id);
@@ -414,7 +425,7 @@ export function createAdsService(db: Db, org: OrgScope) {
       return (await repo.list(toRepoFilter(f))).map(view);
     },
     /** The only fields that change: the payer (the facade checks it is an own label) and the comment. */
-    async update(id: string, patch: { labelId?: string; comment?: string }): Promise<AdExpense> {
+    async update(id: string, patch: { labelId?: string; bookId?: string; comment?: string }): Promise<AdExpense> {
       return repo.transaction(async () => {
         const cur = await this.get(id);
         if (!cur.active) throw new ValidationError(`Ad expense ${id} is deactivated`);
@@ -422,8 +433,11 @@ export function createAdsService(db: Db, org: OrgScope) {
         const labelId = patch.labelId?.trim();
         if (patch.labelId !== undefined && !labelId)
           throw new ValidationError('An expense needs the own label that pays it (labelId)', undefined, 'label_required');
+        // the payer changes together with its book (D-425)
+        const bookId = patch.bookId?.trim();
+        if (labelId && !bookId) throw new ValidationError('An expense needs the book it charges (bookId)', undefined, 'book_required');
         await repo.update(id, {
-          ...(labelId ? { labelId } : {}),
+          ...(labelId ? { labelId, bookId } : {}),
           ...(patch.comment === undefined ? {} : { comment: patch.comment.trim() }),
         });
         return this.get(id);

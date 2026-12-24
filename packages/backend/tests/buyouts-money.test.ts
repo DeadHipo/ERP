@@ -377,7 +377,7 @@ describe('the owner\'s answers 7 and 8 of the buyouts', () => {
     for (const r of [['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'], ['SONGWRITER: Owner Registrar', 100, 0, 100], ['  Song A', 100, 0, 100]]) ws.addRow(r);
     const path = tmpPath('buyouts-answer-7.xlsx');
     await wb.xlsx.writeFile(path);
-    await c.f.modules.pubv2.ingest({ path, fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: c.f.testLabels['0to8'] });
+    await c.f.ingestPubV2File({ path, fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: c.f.testLabels['0to8'] });
     const writer = (await c.f.pubV2Links()).find((l) => l.name === 'Owner Registrar') as { songwriterId: string };
     await c.f.linkSongwriter({ songwriterId: writer.songwriterId, ownerId: c.owners.get('Registrar') as string, registrar: true }, 'tester');
     const song = (await c.f.pubV2Songs()).find((x) => x.title === 'Song A') as { songId: string };

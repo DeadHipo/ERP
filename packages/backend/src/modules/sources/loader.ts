@@ -26,6 +26,8 @@ export interface LoadInput {
   uploadedBy?: string;
   /** The own label the file is loaded under (D-169): stored as is, the facade has checked it. */
   labelId?: string | null;
+  /** The book of that label the file is loaded into (D-425): required with the label, the facade has checked it. */
+  bookId?: string | null;
 }
 
 export interface BelieveLoaderDeps {
@@ -96,6 +98,7 @@ export function createBelieveLoader(deps: BelieveLoaderDeps) {
       sha256,
       uploadedBy: input.uploadedBy ?? 'operator',
       labelId: input.labelId ?? null,
+      bookId: input.bookId ?? null,
     });
 
     let attached = false;

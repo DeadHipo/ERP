@@ -98,16 +98,16 @@ describe.runIf(postgresUp && clickhouseUp)('long lists to ClickHouse go in chunk
       { isrc: '', upc: upc(0), net: '9.000000000001', salesType: 'Download' },
       { isrc: '', upc: upc(1), net: '3.3', salesType: 'Download' },
     ];
-    await s.ingestBelieve({ ...writeReport(dir, A, '2026-07', believeReport(rows(7, 0), { month: '2026-07' })), labelId: 'label-a' });
-    await s.ingestBelieve({ ...writeReport(dir, A, '2026-08', believeReport(rows(8, 3), { month: '2026-08' })), labelId: 'label-a' });
-    await s.ingestBelieve({ ...writeReport(dir, B, '2026-08', believeReport(rows(8, 11).slice(0, 30), { month: '2026-08' })), labelId: 'label-b' });
+    await s.ingestBelieve({ ...writeReport(dir, A, '2026-07', believeReport(rows(7, 0), { month: '2026-07' })), labelId: 'label-a', bookId: 'book-a' });
+    await s.ingestBelieve({ ...writeReport(dir, A, '2026-08', believeReport(rows(8, 3), { month: '2026-08' })), labelId: 'label-a', bookId: 'book-a' });
+    await s.ingestBelieve({ ...writeReport(dir, B, '2026-08', believeReport(rows(8, 11).slice(0, 30), { month: '2026-08' })), labelId: 'label-b', bookId: 'book-b' });
     // the bulk file: 9 000 tracks, each on its own release, and 8 000 album lines: 200 on releases of those tracks,
     // the rest on releases without a track
     const bulk: Spec[] = [
       ...Array.from({ length: BULK }, (_, n): Spec => ({ isrc: bulkIsrc(n), upc: bulkUpc(n), net: `0.${String(n + 1).padStart(6, '0')}` })),
       ...Array.from({ length: ALBUMS }, (_, n): Spec => ({ isrc: '', upc: n < 200 ? bulkUpc(n) : albumUpc(n), net: '1.5', salesType: 'Download' })),
     ];
-    await s.ingestBelieve({ ...writeReport(dir, A, '2026-09', believeReport(bulk, { month: '2026-09' })), labelId: 'label-a' });
+    await s.ingestBelieve({ ...writeReport(dir, A, '2026-09', believeReport(bulk, { month: '2026-09' })), labelId: 'label-a', bookId: 'book-a' });
     ids = (await iso.registry.loaded()).map((f) => f.id);
     const counting = new Proxy(iso.ch, {
       get(target, name) {

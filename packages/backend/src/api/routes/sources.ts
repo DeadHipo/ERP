@@ -2,7 +2,7 @@ import { Router } from 'express';
 import * as S from '@erp/shared/api-schemas';
 import type { Facade } from '../../facade';
 import { parse } from '../http';
-import { receiveUpload, uploadLabel } from '../upload';
+import { receiveUpload, uploadBook } from '../upload';
 
 /** Sources (Believe): the file registry of both sources, report lines and their facets, Believe upload. */
 export function sourcesRouter(facade: Facade, opts: { tmpDir: string }) {
@@ -33,12 +33,13 @@ export function sourcesRouter(facade: Facade, opts: { tmpDir: string }) {
     );
   });
   r.post('/sources/believe', async (req, res) => {
-    const labelId = await uploadLabel(facade, req);
+    const { labelId, bookId } = await uploadBook(facade, req);
     const up = await receiveUpload(req, opts.tmpDir);
     try {
       const file = await facade.ingestBelieve(
         { path: up.path, fileName: up.fileName, uploadedBy: res.locals.operator as string },
         labelId,
+        bookId,
       );
       res.status(201).json({ ...file, storedPath: undefined }); // the server path is not part of the response
     } finally {

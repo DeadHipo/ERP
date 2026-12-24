@@ -234,7 +234,7 @@ const MAX_PROBE_MONTHS = 600;
 
 /** Advertising expenses (D-155, D-156, D-340, D-342): records in the ads module, allocation recalculated from scratch. */
 export function adsApi(ctx: FacadeContext, m: { links: LinksService }) {
-  const { ads, modules, assertOwnLabel, db, labels, owners, splits } = ctx;
+  const { ads, modules, assertOwnLabel, bookOfWrite, db, labels, owners, splits } = ctx;
   const { links } = m;
 
   /** The bearer pieces and names of the expenses of a calculation over `isrcs` (D-341): one read. */
@@ -264,11 +264,41 @@ export function adsApi(ctx: FacadeContext, m: { links: LinksService }) {
     };
   }
 
+  /**
+   * The book of every expense (D-425): the named one, else the only book of the payer; a payer with several books
+   * needs it named (`book_required`, kept as the row's error so a preview shows it on its row).
+   */
+  async function withBooks(items: readonly AdExpenseInput[]): Promise<(AdExpenseInput & { bookError?: ValidationError })[]> {
+    const known = new Map<string, { labelId: string; bookId: string } | ValidationError>();
+    const out: (AdExpenseInput & { bookError?: ValidationError })[] = [];
+    for (const i of items) {
+      const labelId = i.labelId?.trim() || undefined;
+      const bookId = i.bookId?.trim() || undefined;
+      if (!labelId && !bookId) {
+        out.push(i);
+        continue;
+      }
+      const key = `${labelId ?? ''}|${bookId ?? ''}`;
+      if (!known.has(key)) {
+        try {
+          known.set(key, (await bookOfWrite({ labelId, bookId })) as { labelId: string; bookId: string });
+        } catch (e) {
+          if (!(e instanceof ValidationError) || !['book_required', 'book_not_of_label'].includes(e.code ?? '')) throw e;
+          known.set(key, e);
+        }
+      }
+      const b = known.get(key) as { labelId: string; bookId: string } | ValidationError;
+      out.push(b instanceof ValidationError ? { ...i, bookError: b } : { ...i, ...b });
+    }
+    return out;
+  }
+
   /** Every check of a batch of expenses, without writing: the normalized row or its error. */
-  async function checkExpenses(items: readonly AdExpenseInput[]) {
-    for (const id of new Set(items.map((i) => i.labelId).filter((x): x is string => !!x))) await assertOwnLabel(id);
+  async function checkExpenses(itemsIn: readonly AdExpenseInput[]) {
+    const items = await withBooks(itemsIn);
     return items.map((input, index) => {
       try {
+        if (input.bookError) throw input.bookError;
         return { index, input, row: ads.check(input), error: null };
       } catch (e) {
         const err = rowError(e);
@@ -340,8 +370,9 @@ export function adsApi(ctx: FacadeContext, m: { links: LinksService }) {
      * A batch of expenses written as is (all or nothing; a bad item = its 400). The API writes through
      * `previewAds` / `applyAds` (D-342); this stays for the scripts and the tests.
      */
-    async createAds(items: AdExpenseInput[]) {
-      for (const id of new Set(items.map((i) => i.labelId).filter((x): x is string => !!x))) await assertOwnLabel(id);
+    async createAds(itemsIn: AdExpenseInput[]) {
+      const items = await withBooks(itemsIn);
+      for (const i of items) if (i.bookError) throw i.bookError;
       return { created: await ads.create(items) };
     },
 
@@ -415,7 +446,7 @@ export function adsApi(ctx: FacadeContext, m: { links: LinksService }) {
         const checked = await checkExpenses(items);
         const bad = checked.filter((c) => c.error !== null).map((c) => ({ index: c.index, error: c.error }));
         if (bad.length > 0) throw new RuleViolationError(`${bad.length} of ${items.length} expenses are invalid: preview them again`, 'ads_invalid', { rows: bad });
-        return { created: await ads.create(items) };
+        return { created: await ads.create(checked.map((c) => c.input)) };
       });
     },
 
@@ -423,13 +454,17 @@ export function adsApi(ctx: FacadeContext, m: { links: LinksService }) {
      * The payer (D-169: an own label) and the comment: the only changes of a fact. A viewer of some labels (D-171): a
      * record its labels pay (else 403 `label_forbidden`); moving it to another payer is the administrator's (403 `forbidden`).
      */
-    async updateAd(id: string, patch: { labelId?: string; comment?: string }, viewer: Viewer = ALL_VIEWER) {
+    async updateAd(id: string, patch: { labelId?: string; bookId?: string; comment?: string }, viewer: Viewer = ALL_VIEWER) {
       if (viewer.kind !== 'all') {
         assertViewerHolds(viewer, (await ads.get(id)).labelId);
-        if (patch.labelId !== undefined)
+        if (patch.labelId !== undefined || patch.bookId !== undefined)
           throw new ForbiddenError('Moving an expense to another payer is for the organization administrator', 'forbidden');
       }
-      if (patch.labelId !== undefined) await assertOwnLabel(patch.labelId);
+      // D-425: an expense moves to a book; a payer alone is its only book (`400 book_required` with several)
+      if (patch.labelId !== undefined || patch.bookId !== undefined) {
+        const book = (await bookOfWrite(patch)) as { labelId: string; bookId: string };
+        patch = { ...patch, ...book };
+      }
       return ads.update(id, patch);
     },
 
@@ -735,7 +770,7 @@ export function adsApi(ctx: FacadeContext, m: { links: LinksService }) {
         for (let n = 0; m <= last && n < MAX_PROBE_MONTHS; n += 1, m = nextMonthStart(m).slice(0, 7)) {
           const id = `probe:${r.index}:${m}`;
           probeOf.set(id, { index: r.index, month: m });
-          probes.push({ id, isrc: r.isrc, month: m, amount: '1', labelId: '', comment: '', createdAt: now, active: true, deactivatedReason: null });
+          probes.push({ id, isrc: r.isrc, month: m, amount: '1', labelId: '', bookId: '', comment: '', createdAt: now, active: true, deactivatedReason: null });
         }
       }
       const before = isrcs.length > 0 ? await timed('calculate before', () => calculate(draftModules(isrcs, expenses, live))) : undefined;

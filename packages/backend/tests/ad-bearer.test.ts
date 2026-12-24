@@ -38,6 +38,7 @@ const ad = (amount: string, month = '2026-03'): AdExpense => ({
   month,
   amount,
   labelId: PAYER,
+  bookId: PAYER,
   comment: '',
   createdAt: '2026-03-01T00:00:00Z',
   active: true,

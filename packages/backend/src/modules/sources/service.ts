@@ -21,6 +21,8 @@ export interface SourceUnit {
   labelName: string;
   /** The own label the file of the unit was loaded under (`source_files.label_id`, D-169): the book; null = none. */
   labelId: string | null;
+  /** The book the file of the unit was loaded into (`source_files.book_id`, D-425): the wallet; null = none. */
+  bookId: string | null;
   netPico: bigint;
 }
 
@@ -33,6 +35,8 @@ export interface SnapshotFilter extends UnitsFilter {
   accounts?: string[];
   /** Only the units of the files loaded under one of these labels (`source_files.label_id`, D-169); [] = nothing. */
   labelIds?: string[];
+  /** Only the units of the files loaded into one of these books (`source_files.book_id`, D-425); [] = nothing. */
+  bookIds?: string[];
 }
 
 /** The part of a snapshot filter ClickHouse applies to the units (the accounts and labels choose the files). */
@@ -43,11 +47,12 @@ function unitsOf(filter: SnapshotFilter): UnitsFilter {
 
 /** The files a filtered read takes: the loaded files of the accounts and labels asked for (D-161, D-169). */
 function filesOfFilter(files: SourceFileRecord[], filter: SnapshotFilter): SourceFileRecord[] {
-  const { accounts, labelIds } = filter;
+  const { accounts, labelIds, bookIds } = filter;
   return files.filter(
     (f) =>
       (!accounts || accounts.includes(f.account)) &&
-      (!labelIds || (f.labelId !== null && labelIds.includes(f.labelId))),
+      (!labelIds || (f.labelId !== null && labelIds.includes(f.labelId))) &&
+      (!bookIds || (f.bookId !== null && bookIds.includes(f.bookId))),
   );
 }
 
@@ -194,6 +199,7 @@ export function createSourcesService(deps: SourcesDeps) {
       );
       const accountOf = new Map(files.map((f) => [f.id, f.account]));
       const labelOf = new Map(files.map((f) => [f.id, f.labelId]));
+      const bookOf = new Map(files.map((f) => [f.id, f.bookId]));
       // The unit scope (D-161) narrows the units read, never the list of files in force.
       const unitsFilter = unitsOf(filter);
       const read = filesOfFilter(files, filter);
@@ -215,6 +221,7 @@ export function createSourcesService(deps: SourcesDeps) {
         salesMonth: r.salesMonth,
         labelName: r.labelName,
         labelId: labelOf.get(r.fileId) ?? null,
+        bookId: bookOf.get(r.fileId) ?? null,
         netPico: parsePico(r.net),
       });
       let units = timedSync('map units (parsePico)', () => rows.map(toUnit));
@@ -302,7 +309,7 @@ export function createSourcesService(deps: SourcesDeps) {
      * Marks the label of a file that has none (D-169, the script `assign-label-books` only): the label of a file is never
      * changed. Returns whether the row changed.
      */
-    assignFileLabel: (fileId: string, labelId: string): Promise<boolean> => registry.assignLabel(fileId, labelId),
+    assignFileLabel: (fileId: string, labelId: string, bookId: string): Promise<boolean> => registry.assignLabel(fileId, labelId, bookId),
 
     /** Explanation of one ISRC: platforms, countries, subscription and sales types per month. */
     async breakdown(isrc: string, reportingMonth?: string) {

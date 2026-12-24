@@ -130,7 +130,8 @@ try {
     if (apply) {
       let n = 0;
       for (const [id, d] of decided) {
-        await settlements.setLabel(id, d.labelId, sourceOf(d.why));
+        // D-425: the history goes into the main book of its label
+        await settlements.setLabel(id, d.labelId, (await f.modules.labels.mainBook(d.labelId)).id, sourceOf(d.why));
         if (++n % 500 === 0) console.log(`  applied ${n}/${decided.size}`);
       }
       console.log(`applied ${n} labels`);

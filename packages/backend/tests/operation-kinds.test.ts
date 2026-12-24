@@ -126,7 +126,7 @@ async function world(f: TestFacade) {
   const adjust = (await approvedDoc(f, 'adjustment_basis', owner.id)).id;
   const label = f.testLabels['0to8'];
   const base = { amount: '10', date: '2026-03-01', comment: 'synthetic', labelId: label };
-  return { owner, artistId, basis, adjust, label, base };
+  return { owner, artistId, basis, adjust, label, book: f.testBooks['0to8'], base };
 }
 
 describe('operation kinds in the facade and the module (D-173)', () => {
@@ -213,7 +213,7 @@ describe('operation kinds in the facade and the module (D-173)', () => {
     const w = await world(f);
     const s = f.modules.settlements;
     const buyoutDoc = (await approvedDoc(f, 'buyout', w.owner.id)).id;
-    const common = { amountCents: 1000, date: '2026-04-01', comment: 'synthetic', labelId: w.label, labelSource: 'operator' as const };
+    const common = { amountCents: 1000, date: '2026-04-01', comment: 'synthetic', labelId: w.label, bookId: w.book, labelSource: 'operator' as const };
     const buyout = await s.createOperation({ ...common, kind: 'buyout', direction: 'out', ownerId: w.owner.id, artistId: w.artistId, documentId: buyoutDoc });
     expect([buyout.kind, buyout.meaning, buyout.scope]).toEqual(['buyout', 'payout', null]);
     await expect(s.createOperation({ ...common, kind: 'buyout', direction: 'out', ownerId: w.owner.id, artistId: w.artistId })).rejects.toMatchObject({ code: 'document_required' });
@@ -258,7 +258,7 @@ describe('operation kinds in the facade and the module (D-173)', () => {
     const w = await world(f);
     const s = f.modules.settlements;
     const buyoutDoc = (await approvedDoc(f, 'buyout', w.owner.id)).id;
-    const buyout = await s.createOperation({ kind: 'buyout', direction: 'out', amountCents: 100000, ownerId: w.owner.id, artistId: w.artistId, documentId: buyoutDoc, date: '2026-04-01', comment: 'buyout', labelId: w.label });
+    const buyout = await s.createOperation({ kind: 'buyout', direction: 'out', amountCents: 100000, ownerId: w.owner.id, artistId: w.artistId, documentId: buyoutDoc, date: '2026-04-01', comment: 'buyout', labelId: w.label, bookId: w.book });
     expect(buyout.paymentProofId).toBeNull();
     expect(await s.blockingPayouts(w.owner.id)).toEqual([]);
     // the advance gate of createOperation (context.ts blockingPayoutsOf) lets the advance through

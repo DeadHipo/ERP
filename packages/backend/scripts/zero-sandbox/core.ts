@@ -246,6 +246,10 @@ function labelsOver(input: CoreInput): LabelsReads {
         normalize: normalizeLabelString,
         labelName: (id: string): string | undefined => byId.get(id)?.name,
         labelOfAccount: (_account: string): string | undefined => undefined,
+        // zero-erp has no books (D-425): the book of a label is the label
+        bookName: (id: string): string | undefined => byId.get(id)?.name,
+        labelOfBook: (id: string): string | undefined => (byId.has(id) ? id : undefined),
+        booksOf: (labelId: string): { id: string; name: string; isMain: boolean }[] => (byId.has(labelId) ? [{ id: labelId, name: byId.get(labelId)?.name ?? labelId, isMain: true }] : []),
         ownLabels: (): { id: string; name: string }[] => rows.map((l) => ({ id: l.id, name: l.name })),
         labelOf(labelString: string): LabelOfRecord | undefined {
           const l = byId.get(byAlias.get(normalizeLabelString(labelString)) ?? '');

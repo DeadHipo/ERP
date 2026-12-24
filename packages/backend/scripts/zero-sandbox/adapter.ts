@@ -652,7 +652,7 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
         scope: null, documentId: null, paymentProofId: null, operationRef: null, deferred: false, migration: false, comment: '', externalRef: e.source_id, createdAt: e.created,
         active: e.counted, deactivatedReason: null,
         meaning: rule.kind === 'payout' ? 'payout' : rule.kind === 'advance' ? 'recoupable_payout' : meaningOf({ direction, amountCents: signed, scope: null, operationRef: null }),
-        labelId: e.label_id, labelSource: null, channel: null,
+        labelId: e.label_id, bookId: e.label_id, labelSource: null, channel: null,
         // the area of a payout is its category (I-041); nothing else carries an area
         area: rule.kind === 'payout' && e.category === 'publishing' ? 'publishing' : 'master',
         allocation: null, cutId: null,
@@ -726,7 +726,7 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
           scope, documentId, paymentProofId, migration, createdAt: o.created, active,
           // the alias of the kind before D-173 (settlements/service.ts:185–189)
           meaning: kind === 'advance' ? 'recoupable_payout' : kind === 'payout' || kind === 'deduction' || kind === 'credit' || kind === 'return' ? kind : meaningOf({ direction, amountCents, scope: scope ? JSON.stringify(scope) : null, operationRef: null }),
-          labelId: o.label_id, area: on('operation_area') && o.area === 'publishing' ? 'publishing' : 'master',
+          labelId: o.label_id, bookId: o.label_id, area: on('operation_area') && o.area === 'publishing' ? 'publishing' : 'master',
         });
       }
       checks.add('D-047', 'вид операции не из девяти видов ERP', 'refuse', tallyOp.unknownKind);
@@ -761,7 +761,7 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
         if (!isrc) continue;
         ads.push({
           id: a.id, isrc, month: a.month, amount: new Decimal(wholeCents(a.amount_cents)).div(100).toFixed(),
-          comment: '', createdAt: a.created, active: true, deactivatedReason: null, labelId: a.label_id,
+          comment: '', createdAt: a.created, active: true, deactivatedReason: null, labelId: a.label_id, bookId: a.label_id,
         });
       }
       checks.add('I-118', 'реклама ссылается на неизвестный ник', 'refuse', tallyAd.unknownParticipant);
@@ -827,7 +827,7 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
       counts['earnings_holds'] = holdRows.length;
       for (const h of holdRows)
         holds.push({
-          id: h.id, ownerId: h.performer_id, labelId: h.label_id, status: 'active', createdAt: h.created,
+          id: h.id, ownerId: h.performer_id, labelId: h.label_id, bookId: h.label_id, status: 'active', createdAt: h.created,
           // no pseudonym on a hold in the delta of level 2 (I-090): the hold is the owner's, the shape before D-292;
           // minimality run: without `blocks` every hold blocks
           artistId: null, blocks: on('hold_blocks') ? h.blocks : true,

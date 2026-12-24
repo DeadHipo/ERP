@@ -85,6 +85,19 @@ export async function receiveUpload(
  * The label of an upload (`?label=`, D-169), checked before the multipart body is received: a refusal drains the
  * body unread (`req.resume()`) and answers at once.
  */
+export async function uploadBook(facade: Facade, req: Request): Promise<{ labelId: string; bookId: string }> {
+  try {
+    const { label, book } = parse(S.uploadLabelQuery, req.query);
+    const labelId = label ?? (book ? (await facade.modules.labels.getBook(book)).labelId : undefined);
+    const own = await facade.assertUploadLabel(labelId);
+    return (await facade.bookOfWrite({ labelId: own.id, bookId: book })) as { labelId: string; bookId: string };
+  } catch (e) {
+    await drain(req);
+    throw e;
+  }
+}
+
+/** The label of an upload that has no book (the split import and the like). */
 export async function uploadLabel(facade: Facade, req: Request): Promise<string> {
   try {
     const { label } = parse(S.uploadLabelQuery, req.query);

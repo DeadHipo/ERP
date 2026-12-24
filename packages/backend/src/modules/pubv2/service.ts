@@ -13,6 +13,8 @@ import { readB17Summary, type Summary, type SummaryRow } from './summary-format'
 export interface PubV2File {
   id: string;
   labelId: string;
+  /** The book the report was loaded into (D-425). */
+  bookId: string;
   fileName: string;
   sha256: string;
   source: 'b17';
@@ -33,6 +35,7 @@ export interface PubV2File {
 const view = (f: FileRow): PubV2File => ({
   id: f.id,
   labelId: f.labelId,
+  bookId: f.bookId,
   fileName: f.fileName,
   sha256: f.sha256,
   source: f.source,
@@ -132,6 +135,8 @@ export function createPubV2Service(db: Db, org: OrgScope, storageDir: string) {
       path: string;
       fileName: string;
       labelId: string;
+      /** The book of the label the report goes into (D-425). */
+      bookId: string;
       replace?: boolean;
       /** D-312: the files the preview said this load replaces; another set is `preview_stale` and nothing is written. */
       expectReplaces?: string[];
@@ -153,15 +158,19 @@ export function createPubV2Service(db: Db, org: OrgScope, storageDir: string) {
               files: actual,
             });
         }
-        if (taken.length > 0 && !input.replace)
+        // D-425: a quarter lives in one book of the label; a file of another book is never replaced from here
+        const elsewhere = taken.filter((f) => f.bookId !== input.bookId);
+        if (elsewhere.length > 0 || (taken.length > 0 && !input.replace))
           throw new ConflictError(`The quarters are already loaded from ${taken.map((f) => f.fileName).join(', ')}`, 'period_loaded', {
             files: taken.map((f) => f.id),
+            ...(elsewhere.length > 0 ? { otherBook: true } : {}),
           });
         const id = newId();
         const ids = await resolve(summary.rows);
         await repo.insertFile({
           id,
           labelId: input.labelId,
+          bookId: input.bookId,
           fileName: input.fileName,
           sha256,
           source: 'b17',

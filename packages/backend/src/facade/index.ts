@@ -1,3 +1,4 @@
+import { ValidationError } from '../shared/errors';
 import { join } from 'node:path';
 import type { OwnersService } from '../modules/owners';
 import type { LabelsService } from '../modules/labels';
@@ -102,6 +103,14 @@ export function openFacade(config: FacadeConfig) {
     /** The organization every module of this facade is opened under (D-170). */
     orgId: config.orgId,
     modules: { owners, splits, buyouts, labels, sources, settlements, publishing, pubv2, links, audit, ads, adTerms },
+    /** The book a record of a label goes into (D-425): `400 book_required` when the label has several and none is named. */
+    bookOfWrite: ctx.bookOfWrite,
+    /** Loads a B17 report into a book (D-425): the named one, else the only book of the label (`400 book_required`). */
+    async ingestPubV2File(input: { path: string; fileName: string; labelId?: string; bookId?: string; replace?: boolean; expectReplaces?: string[] }) {
+      const book = await ctx.bookOfWrite(input);
+      if (!book) throw new ValidationError('A report is loaded under an own label (label=)', undefined, 'label_required');
+      return pubv2.ingest({ ...input, ...book });
+    },
 
     ...splitsPart,
     ...aggregatesApi(ctx, splitsPart),

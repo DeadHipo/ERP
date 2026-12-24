@@ -49,7 +49,7 @@ for (const name of names) {
     continue;
   }
   try {
-    const file = await f.modules.pubv2.ingest({ path, fileName: name, labelId: label.id, replace: /Updated/i.test(name) });
+    const file = await f.ingestPubV2File({ path, fileName: name, labelId: label.id, replace: /Updated/i.test(name) });
     console.log(name, file.format, file.periods.join('+'), file.rowCount, file.payable, 'difference', file.difference ?? '-');
   } catch (e) {
     if ((e as { code?: string }).code !== 'duplicate_file') throw e;

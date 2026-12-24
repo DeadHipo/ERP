@@ -15,6 +15,7 @@ const unit = (isrc: string, month: string, dollars: bigint | number, upc = 'R1')
   salesMonth: month,
   labelName: 'L',
   labelId: 'book',
+  bookId: 'book',
   netPico: BigInt(dollars) * P,
 });
 

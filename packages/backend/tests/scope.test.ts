@@ -934,7 +934,7 @@ describe('the book by the account of the file (D-169)', () => {
   it("a file without a label is the book '?' and no label payout pays it", async () => {
     const { c, f, zero, echo } = await bookWorld();
     const { pg } = await testStack();
-    await pg.pool.query(`UPDATE source_files SET label_id = NULL WHERE account = $1`, [ACC2]);
+    await pg.pool.query(`UPDATE source_files SET label_id = NULL, book_id = NULL WHERE account = $1`, [ACC2]);
     const a = c.owners.get('A') as string;
     expect(earnedBooks(await f.ownerBalance(a))).toEqual({ '0to8': '50', '?': '20' });
     const row = (await f.reconciliation()).find((r) => r.account === ACC2 && r.month === '2026-03');

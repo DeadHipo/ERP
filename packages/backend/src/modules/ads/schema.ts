@@ -22,6 +22,8 @@ export const expenses = s.table('expenses', {
   deactivatedReason: text('deactivated_reason'),
   /** The payer (D-169, R9): the own label whose book the expense charges. */
   labelId: text('label_id').notNull(),
+  /** The book the expense charges (D-425): a book of `labelId`. */
+  bookId: text('book_id').notNull(),
 });
 
 export const recoupTerms = s.table('recoup_terms', {

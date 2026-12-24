@@ -161,7 +161,7 @@ export async function newFacade(threshold = 0, opts: { paymentService?: PaymentS
    */
   const ingestB17 = async (file: Awaited<ReturnType<typeof writeB17>>, labelId: string | undefined, o: { replace?: boolean } = {}) => {
     const statements = [];
-    for (const x of file.files) statements.push(await facade.modules.pubv2.ingest({ ...x, labelId: labelId ?? '', replace: o.replace ?? false }));
+    for (const x of file.files) statements.push(await facade.ingestPubV2File({ ...x, labelId: labelId ?? '', replace: o.replace ?? false }));
     const linked: string[] = [];
     const decided = new Set((await facade.modules.links.songwriterOwners()).map((l) => l.songwriterId));
     for (const w of await facade.modules.pubv2.listSongwriters()) {
@@ -176,7 +176,9 @@ export async function newFacade(threshold = 0, opts: { paymentService?: PaymentS
   };
   const setPublishingTerms = (t: { ownerId: string; percent: string; validFrom: string; documentId?: string | null }) =>
     facade.setPublishingTerm({ ownerId: t.ownerId, percent: t.percent, validFrom: t.validFrom, documentId: t.documentId ?? null }, 'tester');
-  return Object.assign(facade, { testLabels: { '0to8': zero.id, Echo8: echo.id }, ingestB17, setPublishingTerms });
+  // D-425: the main book of each test label
+  const testBooks = { '0to8': (await facade.modules.labels.mainBook(zero.id)).id, Echo8: (await facade.modules.labels.mainBook(echo.id)).id };
+  return Object.assign(facade, { testLabels: { '0to8': zero.id, Echo8: echo.id }, testBooks, ingestB17, setPublishingTerms });
 }
 
 export type TestFacade = Awaited<ReturnType<typeof newFacade>>;

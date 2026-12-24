@@ -6,7 +6,7 @@ import type { FacadeContext } from './context';
 const LABEL_REQUIRED = 'Choose a label: a file is loaded under an own label (label=)';
 
 export function sourcesApi(ctx: FacadeContext) {
-  const { db, labels, sources, publishing, assertOwnLabel } = ctx;
+  const { db, labels, sources, publishing, assertOwnLabel, bookOfWrite } = ctx;
   const api = {
     /**
      * The label of an upload (D-169): 400 `label_required` without one, 404 for an unknown id, 400 `label_not_own` for
@@ -23,8 +23,11 @@ export function sourcesApi(ctx: FacadeContext) {
      * label (422 `account_unregistered`, `account_of_other_label`). The module's own order follows: `duplicate_period`,
      * sha256, `duplicate_file`.
      */
-    async ingestBelieve(input: { path: string; fileName: string; uploadedBy?: string }, labelId: string | undefined) {
+    async ingestBelieve(input: { path: string; fileName: string; uploadedBy?: string }, labelId: string | undefined, bookId?: string) {
+      // D-425: the report goes into a book named at the upload; a label alone is its only book (`400 book_required`)
+      if (!labelId && bookId) labelId = (await labels.getBook(bookId)).labelId;
       const label = await api.assertUploadLabel(labelId);
+      const book = (await bookOfWrite({ labelId: label.id, bookId })) as { labelId: string; bookId: string };
       const { account } = parseBelieveFileName(input.fileName);
       const index = await labels.index();
       const registered = index.labelOfAccount(account);
@@ -42,7 +45,15 @@ export function sourcesApi(ctx: FacadeContext) {
           { account, labelId: registered, labelName },
         );
       }
-      return sources.ingestBelieve({ ...input, labelId: label.id });
+      // the account must be a cabinet of the chosen book (D-425); the answer names the books of the label that hold it
+      const holders = label.books.filter((b) => b.cabinets.includes(account));
+      if (!holders.some((b) => b.id === book.bookId))
+        throw new RuleViolationError(
+          `Believe account ${account} is not a cabinet of the chosen book: add it to the book or choose another`,
+          'account_unregistered',
+          { account, bookId: book.bookId, books: holders.map((b) => ({ id: b.id, name: b.name })) },
+        );
+      return sources.ingestBelieve({ ...input, labelId: label.id, bookId: book.bookId });
     },
 
     /**

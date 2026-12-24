@@ -151,7 +151,7 @@ describe('README 5: B17 amount column', () => {
     ]);
     const path = tmpPath('0to8_Q22026_Publishing_Statement.xlsx');
     await wb.xlsx.writeFile(path);
-    const r = await f.modules.pubv2.ingest({ path, fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: f.testLabels['0to8'] });
+    const r = await f.ingestPubV2File({ path, fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: f.testLabels['0to8'] });
     expect(r.payable).toBe('10');
   });
   it('the author gets the contract percent of Total Payable and the label keeps the rest', async () => {

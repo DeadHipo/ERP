@@ -20,7 +20,7 @@ import { OWNER_POSITION } from './balance';
 import { ALL_VIEWER, assertViewerHolds, viewerHolds, type Viewer } from './viewer';
 
 export function payoutsApi(ctx: FacadeContext) {
-  const { db, config, owners, settlements, publishing, sources, payments, blockingPayoutsOf, balanceWithFiles, assertOwnLabel } = ctx;
+  const { db, config, owners, settlements, publishing, sources, payments, blockingPayoutsOf, balanceWithFiles, assertOwnLabel, bookOfWrite } = ctx;
   /** A write on an operation by id (D-171): an operation of one of the viewer's labels, else 403 `label_forbidden`. */
   async function checkOperation(id: string, viewer: Viewer) {
     const op = await settlements.getOperation(id);
@@ -29,10 +29,13 @@ export function payoutsApi(ctx: FacadeContext) {
   }
 
   /** A cut an operation of `labelId` may be attributed to (D-198): a cut of that very label. */
-  async function assertCutOf(cutId: string, labelId: string | null) {
+  async function assertCutOf(cutId: string, labelId: string | null, bookId: string | null) {
     const cut = await settlements.getCut(cutId);
     if (cut.labelId !== labelId)
       throw new ConflictError('The cut belongs to another label than the operation', 'cut_label_mismatch', { cutLabelId: cut.labelId, labelId });
+    // a cut is a state of one book (D-425)
+    if (cut.bookId !== bookId)
+      throw new ConflictError('The cut belongs to another book than the operation', 'cut_book_mismatch', { cutBookId: cut.bookId, bookId });
     return cut;
   }
 
@@ -65,6 +68,8 @@ export function payoutsApi(ctx: FacadeContext) {
       migration?: boolean;
       /** The own label the operation belongs to (D-168); required unless the operation is a migrated one. */
       labelId?: string | null;
+      /** The book of the label (D-425); a label with one book needs none, with several `400 book_required`. */
+      bookId?: string | null;
       /** The area of the book (D-173): master by default, publishing for a write-off. */
       area?: 'master' | 'publishing';
       /** The cash register's id of the payment (the operation import, D-173 §1.5); the API body has none. */
@@ -75,12 +80,13 @@ export function payoutsApi(ctx: FacadeContext) {
       cutId?: string | null;
     }) {
       return db.transaction(async () => {
-        if (input.cutId) await assertCutOf(input.cutId, input.labelId ?? null);
         const cents = new Decimal(input.amount).mul(100);
         if (!cents.isInteger()) throw new ValidationError('Settlement amounts are whole cents');
-        if (!input.labelId && !input.migration)
+        if (!input.labelId && !input.bookId && !input.migration)
           throw new ValidationError('An operation needs the label it belongs to (labelId)', undefined, 'label_required');
-        if (input.labelId) await assertOwnLabel(input.labelId);
+        const book = await bookOfWrite(input);
+        input = { ...input, labelId: book?.labelId ?? null, bookId: book?.bookId ?? null };
+        if (input.cutId) await assertCutOf(input.cutId, input.labelId ?? null, input.bookId ?? null);
         const explicit = input.kind !== undefined;
         const kind: OperationKind =
           input.kind ?? kindOf({ direction: input.direction, amountCents: cents.toNumber(), scope: input.scope ?? null, operationRef: input.operationRef });
@@ -201,12 +207,14 @@ export function payoutsApi(ctx: FacadeContext) {
      * owner checks (the contract, the blocking payouts of the owner whatever their label). The checks, the calculation
      * and the recorded payout are one write transaction (D-121); the payment service is called after it commits.
      */
-    async createPayout(ownerId: string, input: { labelId?: string; comment?: string; area?: PayoutArea; artistId?: string } = {}) {
-      if (!input.labelId) throw new ValidationError('A payout is made under a label (labelId)', undefined, 'label_required');
+    async createPayout(ownerId: string, input: { labelId?: string; bookId?: string; comment?: string; area?: PayoutArea; artistId?: string } = {}) {
+      if (!input.labelId && !input.bookId) throw new ValidationError('A payout is made under a label (labelId)', undefined, 'label_required');
       // D-362: a payout is always the payout of one pseudonym; the owner's button over all its pseudonyms is gone
       if (!input.artistId) throw new ValidationError('A payout names its pseudonym (artistId)', undefined, 'artist_required');
       const payoutArtist = input.artistId;
-      const labelId = input.labelId;
+      const named = await bookOfWrite(input);
+      if (!named) throw new ValidationError('A payout is made under a label (labelId)', undefined, 'label_required');
+      const { labelId, bookId } = named;
       // D-173 К10: the button pays one area, master by default: min(payable of the area, payable of the book)
       // D-291: a payout of one pseudonym pays its whole position (both areas) unless an area is named
       const area: PayoutArea = input.area ?? 'all';
@@ -323,6 +331,7 @@ export function payoutsApi(ctx: FacadeContext) {
           date: todayIso(),
           comment: input.comment ?? 'Payout on demand',
           labelId: label.id,
+          bookId,
           // the book area of the payout (D-173): `all` is recorded as master, as the history (О5)
           area: area === 'publishing' ? 'publishing' : 'master',
           allocation,
@@ -360,10 +369,12 @@ export function payoutsApi(ctx: FacadeContext) {
      * The label of an existing operation (D-168), with the operator's reason (D-173: `400 reason_required` without one;
      * the reason and the previous label go into the audit summary). The label source becomes `operator`.
      */
-    async setOperationLabel(operationId: string, labelId: string, reason: string | undefined, viewer: Viewer = ALL_VIEWER) {
+    async setOperationLabel(operationId: string, labelId: string, reason: string | undefined, viewer: Viewer = ALL_VIEWER, toBookId?: string) {
       if (!reason?.trim())
         throw new ValidationError('A change of the label needs a reason', undefined, 'reason_required');
-      await assertOwnLabel(labelId);
+      // D-425: the operation moves to a book; a label alone is its only book (`400 book_required` with several)
+      const book = (await bookOfWrite({ labelId, bookId: toBookId })) as { labelId: string; bookId: string };
+      labelId = book.labelId;
       await checkOperation(operationId, viewer);
       if (viewer.kind !== 'all') assertViewerHolds(viewer, labelId);
       return db.transaction(async () => {
@@ -371,9 +382,9 @@ export function payoutsApi(ctx: FacadeContext) {
         if (before.externalRef?.startsWith(CUT_TRANSFER))
           throw new ConflictError('A row of a transfer keeps the label of its cut', 'cut_transfer_pair');
         const fromLabelId = before.labelId;
-        // a cut belongs to one label (D-199): the operation leaves a cut of its old label
-        if (before.cutId && fromLabelId !== labelId) await settlements.setCut(operationId, null);
-        return { ...(await settlements.setLabel(operationId, labelId, 'operator')), fromLabelId };
+        // a cut belongs to one book (D-199, D-425): the operation leaves a cut of its old book
+        if (before.cutId && before.bookId !== book.bookId) await settlements.setCut(operationId, null);
+        return { ...(await settlements.setLabel(operationId, labelId, book.bookId, 'operator')), fromLabelId, fromBookId: before.bookId };
       });
     },
 
@@ -407,6 +418,7 @@ export function payoutsApi(ctx: FacadeContext) {
           documentId: doc.id,
           comment: input.comment,
           labelId: op.labelId,
+          bookId: op.bookId,
         });
       });
     },
@@ -491,7 +503,7 @@ export function payoutsApi(ctx: FacadeContext) {
       if (op.externalRef?.startsWith(CUT_TRANSFER))
         throw new ConflictError('A row of a transfer keeps its cut: deactivate the transfer instead', 'cut_transfer_pair');
       return db.transaction(async () => {
-        if (cutId) await assertCutOf(cutId, op.labelId);
+        if (cutId) await assertCutOf(cutId, op.labelId, op.bookId);
         return settlements.setCut(operationId, cutId);
       });
     },

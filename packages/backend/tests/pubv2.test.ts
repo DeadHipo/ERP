@@ -102,7 +102,7 @@ describe('the shapes of the summaries (D-182)', () => {
 describe('the partition of a file (D-182)', () => {
   const load = async (f: Awaited<ReturnType<typeof newFacade>>, a: number, replace = false) => {
     const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8');
-    return f.modules.pubv2.ingest({
+    return f.ingestPubV2File({
       path: await workbook(`p${a}.xlsx`, { 'Songwriter Breakdown': breakdown(a, 1) }),
       fileName: '0to8_Q22026_Publishing_Statement.xlsx',
       labelId: (label as { id: string }).id,
@@ -167,7 +167,7 @@ describe('the preview of a file (D-312)', () => {
     ]);
     expect([await f.modules.pubv2.listFiles(), await f.modules.pubv2.listSongwriters()]).toEqual([[], []]);
 
-    const loaded = await f.modules.pubv2.ingest({ path, fileName, labelId });
+    const loaded = await f.ingestPubV2File({ path, fileName, labelId });
     expect((await f.previewPubV2File({ path, fileName, labelId })).duplicateOf?.id).toBe(loaded.id);
     const owner = await f.modules.owners.createOwner({ name: 'Writer Synth One', kind: 'person', origin: 'test' });
     const songOwner = await f.modules.owners.createOwner({ name: 'Song Synth Owner', kind: 'person', origin: 'test' });
@@ -194,15 +194,15 @@ describe('the preview of a file (D-312)', () => {
   it('a load names the files it expects to replace: another set is preview_stale and writes nothing', async () => {
     const f = await newFacade();
     const labelId = await label(f);
-    const first = await f.modules.pubv2.ingest({ path: await workbook('pe1.xlsx', { 'Songwriter Breakdown': two(10, 'Song D') }), fileName, labelId });
+    const first = await f.ingestPubV2File({ path: await workbook('pe1.xlsx', { 'Songwriter Breakdown': two(10, 'Song D') }), fileName, labelId });
     const path = await workbook('pe2.xlsx', { 'Songwriter Breakdown': two(20, 'Song E') });
-    await expect(f.modules.pubv2.ingest({ path, fileName, labelId, replace: true, expectReplaces: [] })).rejects.toMatchObject({
+    await expect(f.ingestPubV2File({ path, fileName, labelId, replace: true, expectReplaces: [] })).rejects.toMatchObject({
       code: 'preview_stale',
       details: { files: [first.id] },
     });
     expect((await f.modules.pubv2.listFiles()).map((x) => x.id)).toEqual([first.id]);
     expect((await f.pubV2Songs()).some((s) => s.title === 'Song E')).toBe(false);
-    const second = await f.modules.pubv2.ingest({ path, fileName, labelId, replace: true, expectReplaces: [first.id] });
+    const second = await f.ingestPubV2File({ path, fileName, labelId, replace: true, expectReplaces: [first.id] });
     expect((await f.modules.pubv2.getFile(first.id)).replacedBy).toBe(second.id);
   });
 });
@@ -210,7 +210,7 @@ describe('the preview of a file (D-312)', () => {
 describe('the links of songwriters to owners (D-183)', () => {
   const upload = async (f: Awaited<ReturnType<typeof newFacade>>, writer: string) => {
     const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
-    await f.modules.pubv2.ingest({
+    await f.ingestPubV2File({
       path: await workbook(`l-${writer.replace(/\W/g, '')}.xlsx`, {
         'Songwriter Breakdown': [['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'], [`SONGWRITER: ${writer}`, 1, 0, 1], ['  Song', 1, 0, 1]],
       }),
@@ -265,7 +265,7 @@ describe('the links of songs to ISRCs (D-184)', () => {
     await f.modules.owners.createTrack({ isrc: isrcs[2] as string, title: 'Another' });
     await f.createSplit({ isrc: isrcs[0] as string, validFrom: '2026-01-01', shares: [{ artistId: artist.id, percent: '50' }] });
     await f.createSplit({ isrc: isrcs[1] as string, validFrom: '2026-01-01', shares: [{ artistId: other.id, percent: '50' }] });
-    await f.modules.pubv2.ingest({
+    await f.ingestPubV2File({
       path: await workbook('isrc.xlsx', {
         'Songwriter Breakdown': [['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'], ['SONGWRITER: Writer Synth One', 1, 0, 1], ['  Song A', 1, 0, 1]],
       }),
@@ -308,7 +308,7 @@ describe('the links of songs to ISRCs (D-184)', () => {
   it('allows one ISRC under two songs of one songwriter with a warning, and under two songwriters without one (D-386)', async () => {
     const { f } = await world();
     const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
-    await f.modules.pubv2.ingest({
+    await f.ingestPubV2File({
       path: await workbook('isrc-2.xlsx', {
         'Songwriter Breakdown': [
           ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
@@ -384,7 +384,7 @@ describe('the owners behind the songs (D-187)', () => {
       await f.modules.owners.createTrack({ isrc, title });
       await f.createSplit({ isrc, validFrom: '2026-01-01', shares: [{ artistId: artist.id, percent: '50' }] });
     }
-    await f.modules.pubv2.ingest({
+    await f.ingestPubV2File({
       path: await workbook('songs.xlsx', {
         'Songwriter Breakdown': [
           ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
@@ -405,7 +405,7 @@ describe('the owners behind the songs (D-187)', () => {
 
 describe('the source of the calculation (D-185)', () => {
   const summary = async (f: Awaited<ReturnType<typeof newFacade>>, labelId: string) =>
-    f.modules.pubv2.ingest({
+    f.ingestPubV2File({
       path: await workbook('source.xlsx', {
         'Songwriter Breakdown': [
           ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
@@ -479,7 +479,7 @@ describe('the source v2 around the calculation (D-189)', () => {
     const f = await newFacade(0);
     const label = (await f.modules.labels.listLabels()).find((l) => l.name === '0to8') as { id: string };
     const owner = await f.modules.owners.createOwner({ name: 'Writer Synth One', kind: 'person', origin: 'test' });
-    const file = await f.modules.pubv2.ingest({
+    const file = await f.ingestPubV2File({
       path: await workbook('around.xlsx', {
         'Songwriter Breakdown': [['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'], ['SONGWRITER: Writer Synth One', 2, 0, 2], ['  Song', 2, 0, 2]],
       }),
@@ -511,7 +511,7 @@ describe('the owner of one song (D-279)', () => {
     await f.createSplit({ isrc: isrcs[0] as string, validFrom: '2026-01-01', shares: [{ artistId: artist.id, percent: '50' }] });
     await f.createSplit({ isrc: isrcs[1] as string, validFrom: '2026-01-01', shares: [{ artistId: artist.id, percent: '50' }] });
     await f.createSplit({ isrc: isrcs[2] as string, validFrom: '2026-01-01', shares: [{ artistId: artist.id, percent: '30' }, { artistId: guest.id, percent: '20' }] });
-    await f.modules.pubv2.ingest({
+    await f.ingestPubV2File({
       path: await workbook('song-owner.xlsx', {
         'Songwriter Breakdown': [
           ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
@@ -629,7 +629,7 @@ describe('the pseudonym of a song (D-280)', () => {
     await f.createSplit({ isrc: isrcs[0] as string, validFrom: '2026-01-01', shares: [{ artistId: main.id, percent: '50' }] });
     await f.createSplit({ isrc: isrcs[1] as string, validFrom: '2026-01-01', shares: [{ artistId: main.id, percent: '50' }] });
     await f.createSplit({ isrc: isrcs[2] as string, validFrom: '2026-01-01', shares: [{ artistId: second.id, percent: '50' }] });
-    await f.modules.pubv2.ingest({
+    await f.ingestPubV2File({
       path: await workbook('song-artist.xlsx', {
         'Songwriter Breakdown': [['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'], ['SONGWRITER: Registrar Synth', 100, 0, 100], ['  Song A', 100, 0, 100]],
       }),
@@ -676,7 +676,7 @@ describe('the split of a song (D-287)', () => {
     const [main, second] = first.artists;
     const [guest] = other.artists;
     if (!main || !second || !guest) throw new Error('three pseudonyms expected');
-    await f.modules.pubv2.ingest({
+    await f.ingestPubV2File({
       path: await workbook('song-split.xlsx', {
         'Songwriter Breakdown': [
           ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
@@ -856,7 +856,7 @@ describe('the terms of an ISRC (D-192)', () => {
     const { owner } = await confirmedOwner(f, 'Writer Synth One', ['SYNTH ONE']);
     for (const [i, t] of [[0, 'Song A'], [1, 'Song A (Slowed)'], [2, 'Song B']] as const)
       await f.modules.owners.createTrack({ isrc: I[i] as string, title: t });
-    await f.modules.pubv2.ingest({
+    await f.ingestPubV2File({
       path: await workbook('isrc-terms.xlsx', {
         'Songwriter Breakdown': [
           ['SONG', 'GROSS', 'WITHHOLDING', 'TOTAL PAYABLE'],
@@ -948,7 +948,7 @@ describe('the source of a song (D-313)', () => {
       shares: [{ artistId: main.id, percent: '30' }, { artistId: guest.id, percent: '10' }, { artistId: mc.id, percent: '10', isMc: true }],
     });
     await f.createSplit({ isrc: I[1] as string, validFrom: '2026-01-01', shares: [{ artistId: second.id, percent: '50' }] });
-    await f.modules.pubv2.ingest({ path: await workbookPath('Q22026'), fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: label.id });
+    await f.ingestPubV2File({ path: await workbookPath('Q22026'), fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: label.id });
     const writer = (await f.pubV2Links()).find((l) => l.name === 'Registrar Synth') as { songwriterId: string };
     await f.linkSongwriter({ songwriterId: writer.songwriterId, ownerId: registrar.id, registrar: true }, 'tester');
     await f.setPublishingTerm({ ownerId: registrar.id, percent: '90', validFrom: '2025-01-01' }, 'tester');
@@ -1014,7 +1014,7 @@ describe('the source of a song (D-313)', () => {
     const { f, label, registrar, owner, guestOwner, main, guest, second, songA } = await world();
     await f.setPubV2SongIsrcs(songA.songId, [I[0] as string], 'tester');
     await f.changeSplit({ isrc: I[0] as string, from: '2026-08-01', shares: [{ artistId: second.id, percent: '50' }], documentId: (await approvedDoc(f, 'appendix')).id });
-    await f.modules.pubv2.ingest({ path: await workbookPath('Q32026'), fileName: '0to8_Q32026_Publishing_Statement.xlsx', labelId: label.id });
+    await f.ingestPubV2File({ path: await workbookPath('Q32026'), fileName: '0to8_Q32026_Publishing_Statement.xlsx', labelId: label.id });
     expect(await songParts(f)).toEqual(
       [
         ['2026-Q2', owner.id, main.id, '37.5', '100', '37.5', '0'],
@@ -1172,7 +1172,7 @@ describe('the line of a registrar by its track (the rule of 17.12.2026)', () => 
         ['  Song P', payable, 0, payable],
       ],
     });
-    await f.modules.pubv2.ingest({ path, fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: label.id });
+    await f.ingestPubV2File({ path, fileName: '0to8_Q22026_Publishing_Statement.xlsx', labelId: label.id });
     const registrar = await f.modules.owners.createOwner({ name: 'Registrar Line Owner', kind: 'person', origin: 'test' });
     const links = await f.pubV2Links();
     const writer = links.find((l) => l.name === 'Registrar Line') as { songwriterId: string };

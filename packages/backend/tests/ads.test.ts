@@ -23,6 +23,7 @@ const ad = (over: Partial<AdExpense> = {}): AdExpense => ({
   month: '2026-07',
   amount: '100',
   labelId: 'L-own',
+  bookId: 'B-own',
   comment: '',
   createdAt: '2026-11-03T00:00:00.000Z',
   active: true,

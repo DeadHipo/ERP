@@ -76,7 +76,9 @@ const files: Step = async (f) => {
   }
   if (!apply) return true;
   let n = 0;
-  for (const t of todo) if (await sources.assignFileLabel(t.id, t.labelId)) n += 1;
+  // D-425: the history goes into the main book of its label
+  const mainOf = (labelId: string) => index.booksOf(labelId).find((b) => b.isMain)?.id as string;
+  for (const t of todo) if (await sources.assignFileLabel(t.id, t.labelId, mainOf(t.labelId))) n += 1;
   console.log(`  applied ${n} labels`);
   return true;
 };

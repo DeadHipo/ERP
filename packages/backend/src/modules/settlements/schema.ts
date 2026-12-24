@@ -34,6 +34,8 @@ export const operations = s.table('operations', {
   deactivatedReason: text('deactivated_reason'),
   /** The own label the operation belongs to (D-168); null = without a label (the history before the split). */
   labelId: text('label_id'),
+  /** The book the operation belongs to (D-425): a book of `labelId`; null only with it. */
+  bookId: text('book_id'),
   /** The kind (D-173): one of `OPERATION_KINDS`. */
   kind: text('kind', { enum: OPERATION_KINDS }).notNull(),
   /** Who set the label (D-173): `LABEL_SOURCES`; null until `assign-operation-labels.ts --mark-source`. */
@@ -72,8 +74,10 @@ export const holds = s.table('holds', {
   orgId: text('org_id').notNull(),
   id: text('id').primaryKey(),
   ownerId: text('owner_id').notNull(),
-  /** The book the hold acts in; null = every book. */
+  /** The label of the hold's book; null = every book (the old shape). */
   labelId: text('label_id'),
+  /** The book the hold acts in (D-425); null only with `labelId`. */
+  bookId: text('book_id'),
   /** D-292: the pseudonym whose payouts the hold closes; D-362: always named (NOT NULL since migration 0049). */
   artistId: text('artist_id').notNull(),
   kind: text('kind', { enum: ['decision', 'artist_request', 'question', 'dispute'] }).notNull(),
@@ -100,6 +104,7 @@ export const payoutAnswers = s.table('payout_answers', {
   /** D-362: the pseudonym whose payout the answer lets through (migration 0049). */
   artistId: text('artist_id').notNull(),
   labelId: text('label_id'),
+  bookId: text('book_id'),
   dueCents: bigint('due_cents', { mode: 'number' }).notNull(),
   decision: text('decision', { enum: ['pay', 'pay_task'] }).notNull(),
   why: text('why').notNull(),
@@ -127,6 +132,8 @@ export const cuts = s.table('cuts', {
   orgId: text('org_id').notNull(),
   id: text('id').primaryKey(),
   labelId: text('label_id').notNull(),
+  /** The book the cut is a state of (D-425). */
+  bookId: text('book_id').notNull(),
   name: text('name').notNull(),
   /** The moment: operations dated up to this day are inside. */
   cutDate: date('cut_date', { mode: 'string' }).notNull(),

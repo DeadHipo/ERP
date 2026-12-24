@@ -20,6 +20,8 @@ export interface SourceFileRecord {
   uploadedBy: string;
   /** The own label the file was loaded under (D-169): opaque text here, the facade checks it; null = before the labels. */
   labelId: string | null;
+  /** The book the file was loaded into (D-425): a book of `labelId`; null only without a label. */
+  bookId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -35,11 +37,12 @@ export interface NewSourceFile {
   sha256: string;
   uploadedBy: string;
   labelId: string | null;
+  bookId: string | null;
 }
 
 const COLUMNS = `id, source, account, to_char(reporting_month, 'YYYY-MM') AS reporting_month, report_id, file_name,
   stored_path, sha256, status, line_count::text AS line_count, net_total::text AS net_total,
-  gross_total::text AS gross_total, uploaded_by, label_id, created_at, updated_at`;
+  gross_total::text AS gross_total, uploaded_by, label_id, book_id, created_at, updated_at`;
 
 interface Row {
   id: string;
@@ -56,6 +59,7 @@ interface Row {
   gross_total: string | null;
   uploaded_by: string;
   label_id: string | null;
+  book_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -78,6 +82,7 @@ const record = (r: Row): SourceFileRecord => ({
   grossTotal: canonical(r.gross_total),
   uploadedBy: r.uploaded_by,
   labelId: r.label_id,
+  bookId: r.book_id,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -116,8 +121,8 @@ export function createSourceFilesRegistry(pool: pg.Pool, org: OrgScope) {
     async insertLoading(f: NewSourceFile): Promise<SourceFileRecord> {
       try {
         const { rows } = await q<Row>(
-          `INSERT INTO source_files (org_id, id, source, account, reporting_month, report_id, file_name, stored_path, sha256, uploaded_by, label_id)
-           VALUES ($1, $2, $3, $4, ($5 || '-01')::date, $6, $7, $8, $9, $10, $11) RETURNING ${COLUMNS}`,
+          `INSERT INTO source_files (org_id, id, source, account, reporting_month, report_id, file_name, stored_path, sha256, uploaded_by, label_id, book_id)
+           VALUES ($1, $2, $3, $4, ($5 || '-01')::date, $6, $7, $8, $9, $10, $11, $12) RETURNING ${COLUMNS}`,
           [
             f.id,
             f.source,
@@ -129,6 +134,7 @@ export function createSourceFilesRegistry(pool: pg.Pool, org: OrgScope) {
             f.sha256,
             f.uploadedBy,
             f.labelId,
+            f.bookId,
           ],
         );
         return record(rows[0] as Row);
@@ -196,10 +202,11 @@ export function createSourceFilesRegistry(pool: pg.Pool, org: OrgScope) {
     },
 
     /** Sets the label of a file that has none (D-169, a migration script only); true when the row changed. */
-    async assignLabel(id: string, labelId: string): Promise<boolean> {
-      const r = await q(`UPDATE source_files SET label_id = $3 WHERE org_id = $1 AND id = $2 AND label_id IS NULL`, [
+    async assignLabel(id: string, labelId: string, bookId: string): Promise<boolean> {
+      const r = await q(`UPDATE source_files SET label_id = $3, book_id = $4 WHERE org_id = $1 AND id = $2 AND label_id IS NULL`, [
         id,
         labelId,
+        bookId,
       ]);
       return (r.rowCount ?? 0) > 0;
     },

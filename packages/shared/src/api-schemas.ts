@@ -386,6 +386,10 @@ export const uploadLabelQuery = z.object({
     .string()
     .optional()
     .describe('Id of the own label the file is loaded under (D-169); 400 label_required without it, 404 unknown'),
+  book: z
+    .string()
+    .optional()
+    .describe('Id of the book of the label the file goes into (D-425); a label with one book needs none, with several 400 book_required'),
 });
 
 /** The operator's decision (D-183): this songwriter of publishing v2 is this owner. */

@@ -1,12 +1,14 @@
-import { asc, eq, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { Db } from '../../shared/pg-db';
 import { orgFree, orgRow, orgWhere, type OrgFree, type OrgScope } from '../../shared/org-scope';
-import { labelAccounts, labelAliases, labels, sublabels } from './schema';
+import { bookCabinets, books, labelAccounts, labelAliases, labels, sublabels } from './schema';
 
 export type LabelRow = OrgFree<typeof labels.$inferSelect>;
 export type AliasRow = OrgFree<typeof labelAliases.$inferSelect>;
 export type AccountRow = OrgFree<typeof labelAccounts.$inferSelect>;
 export type SublabelRow = OrgFree<typeof sublabels.$inferSelect>;
+export type BookRow = OrgFree<typeof books.$inferSelect>;
+export type BookCabinetRow = OrgFree<typeof bookCabinets.$inferSelect>;
 
 const containsText = (col: AnyColumn, q: string): SQL =>
   sql`lower(${col}) like ${`%${q.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`} escape '\\'`;
@@ -19,6 +21,8 @@ export function createLabelsRepository(db: Db, org: OrgScope) {
     labelAliases: orgFree(labelAliases),
     labelAccounts: orgFree(labelAccounts),
     sublabels: orgFree(sublabels),
+    books: orgFree(books),
+    bookCabinets: orgFree(bookCabinets),
   };
   return {
     transaction: <T>(fn: () => Promise<T>): Promise<T> => db.transaction(fn),
@@ -83,6 +87,27 @@ export function createLabelsRepository(db: Db, org: OrgScope) {
     },
     deleteAccount: async (account: string) => {
       await orm().delete(labelAccounts).where(orgWhere(org, labelAccounts, eq(labelAccounts.account, account)));
+    },
+    /** The books (D-425): the main book of a label first, then by name. */
+    allBooks: () => orm().select(C.books).from(books).where(orgWhere(org, books)).orderBy(asc(books.labelId), desc(books.isMain), asc(books.name)),
+    getBook: async (id: string) => (await orm().select(C.books).from(books).where(orgWhere(org, books, eq(books.id, id))))[0],
+    bookByName: async (name: string) => (await orm().select(C.books).from(books).where(orgWhere(org, books, eq(books.name, name))))[0],
+    insertBook: async (row: BookRow) => {
+      await orm().insert(books).values(orgRow(org, row));
+    },
+    renameBook: async (id: string, name: string) => {
+      await orm().update(books).set({ name }).where(orgWhere(org, books, eq(books.id, id)));
+    },
+    allBookCabinets: () => orm().select(C.bookCabinets).from(bookCabinets).where(orgWhere(org, bookCabinets)).orderBy(asc(bookCabinets.account)),
+    insertBookCabinet: async (row: BookCabinetRow) => {
+      await orm().insert(bookCabinets).values(orgRow(org, row)).onConflictDoNothing();
+    },
+    deleteBookCabinet: async (bookId: string, account: string) => {
+      await orm().delete(bookCabinets).where(orgWhere(org, bookCabinets, and(eq(bookCabinets.bookId, bookId), eq(bookCabinets.account, account))));
+    },
+    /** Takes an account out of every book (the account leaves its label). */
+    deleteCabinetOfAccount: async (account: string) => {
+      await orm().delete(bookCabinets).where(orgWhere(org, bookCabinets, eq(bookCabinets.account, account)));
     },
     /** The sublabels (D-217), by name. */
     allSublabels: () => orm().select(C.sublabels).from(sublabels).where(orgWhere(org, sublabels)).orderBy(asc(sublabels.name)),
