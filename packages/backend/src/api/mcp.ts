@@ -10,41 +10,64 @@ import { descriptionOf, operationIdOf, readsWithToken } from './openapi';
 import { API_OPERATIONS, type ApiOperation } from './operations';
 
 // The remote MCP endpoint for Claude (D-180): `POST /api/mcp`, Streamable HTTP, stateless, only with the read token.
-// A tool is a read of `operations.ts`; its call goes back through this server's own HTTP API with the same token, so
-// the rights, the paging and the errors are those of the API and this file decides nothing about data.
+// A tool is a read of `operations.ts`: a GET, or since D-421 a read sent as a POST (`readOnly`, D-246), whose body
+// fields join the tool's input beside the query. Its call goes back through this server's own HTTP API with the same
+// token, so the rights, the paging and the errors are those of the API and this file decides nothing about data.
 
 const HIDDEN_TAGS = new Set(['auth', 'orgs', 'users']);
 
 export const MCP_OPERATIONS: readonly ApiOperation[] = API_OPERATIONS.filter(
-  (op) => op.method === 'get' && readsWithToken(op) && !HIDDEN_TAGS.has(op.tag),
+  (op) => (op.method === 'get' || op.readOnly === true) && readsWithToken(op) && !HIDDEN_TAGS.has(op.tag),
 );
 
 export const mcpToolName = (op: ApiOperation): string => operationIdOf(op).replace(/_/g, '-');
 
 const pathParams = (op: ApiOperation): string[] => [...op.path.matchAll(/:([A-Za-z]+)/g)].map((m) => m[1] as string);
 
-/** The input of a tool: the path parameters and the query of the operation, as JSON Schema. */
+type JsonObject = { properties?: Record<string, unknown>; required?: string[] };
+
+/** The body of a read sent as a POST (D-246, D-421) as JSON Schema; none for a GET. */
+const bodySchema = (op: ApiOperation): JsonObject =>
+  op.readOnly && op.body ? (z.toJSONSchema(op.body, { unrepresentable: 'any', io: 'input' }) as JsonObject) : {};
+
+/** The names of the body fields of a read sent as a POST: in a call they go into the body, not the query. */
+export const mcpBodyFields = (op: ApiOperation): string[] => Object.keys(bodySchema(op).properties ?? {});
+
+/** The input of a tool: the path parameters, the query and, on a read sent as a POST, the body, as JSON Schema. */
 export function mcpInputSchema(op: ApiOperation) {
-  const query = op.query ? (z.toJSONSchema(op.query, { unrepresentable: 'any' }) as { properties?: Record<string, unknown> }) : {};
+  const query = op.query ? (z.toJSONSchema(op.query, { unrepresentable: 'any' }) as JsonObject) : {};
+  const body = bodySchema(op);
   const params = pathParams(op);
   const shape = (op.query?.shape ?? {}) as Record<string, z.ZodType>;
-  const required = [...params, ...Object.entries(shape).filter(([, field]) => !field.safeParse(undefined).success).map(([name]) => name)];
+  const required = [
+    ...params,
+    ...Object.entries(shape).filter(([, field]) => !field.safeParse(undefined).success).map(([name]) => name),
+    ...(body.required ?? []),
+  ];
   return {
     type: 'object' as const,
-    properties: { ...Object.fromEntries(params.map((p) => [p, { type: 'string' }])), ...query.properties },
+    properties: { ...Object.fromEntries(params.map((p) => [p, { type: 'string' }])), ...query.properties, ...body.properties },
     ...(required.length ? { required } : {}),
   };
 }
 
-/** The path and query of a call: the path parameters go into the path, the rest into the query. */
+/** The path and query of a call: the path parameters go into the path, the body fields stay out, the rest is the query. */
 export function mcpRequestPath(op: ApiOperation, args: Record<string, unknown>): string {
   const params = new Set(pathParams(op));
+  const inBody = new Set(mcpBodyFields(op));
   const path = op.path.replace(/:([A-Za-z]+)/g, (_m, name: string) => encodeURIComponent(String(args[name] as string)));
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(args))
-    if (!params.has(name) && value !== undefined && value !== null) query.set(name, String(value as string));
+    if (!params.has(name) && !inBody.has(name) && value !== undefined && value !== null) query.set(name, String(value as string));
   const text = query.toString();
   return text ? `${path}?${text}` : path;
+}
+
+/** The body of a call of a read sent as a POST: only its body fields, as given; undefined for a GET. */
+export function mcpRequestBody(op: ApiOperation, args: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!op.readOnly) return undefined;
+  const inBody = new Set(mcpBodyFields(op));
+  return Object.fromEntries(Object.entries(args).filter(([name, value]) => inBody.has(name) && value !== undefined));
 }
 
 function mcpServer(base: string, authorization: string): Server {
@@ -55,7 +78,12 @@ function mcpServer(base: string, authorization: string): Server {
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const op = MCP_OPERATIONS.find((o) => mcpToolName(o) === request.params.name);
     if (!op) return { content: [{ type: 'text' as const, text: `Unknown tool ${request.params.name}` }], isError: true };
-    const res = await fetch(`${base}${mcpRequestPath(op, request.params.arguments ?? {})}`, { headers: { authorization } });
+    const args = request.params.arguments ?? {};
+    const body = mcpRequestBody(op, args);
+    const res = await fetch(`${base}${mcpRequestPath(op, args)}`, {
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+      headers: { authorization, ...(body ? { 'content-type': 'application/json' } : {}) },
+    });
     return { content: [{ type: 'text' as const, text: await res.text() }], isError: !res.ok };
   });
   return server;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MCP_OPERATIONS } from '../src/api/mcp';
+import { MCP_OPERATIONS, mcpBodyFields, mcpRequestBody, mcpRequestPath } from '../src/api/mcp';
 import { buildOpenApiDocument, readsWithToken } from '../src/api/openapi';
 import { API_OPERATIONS, needsOperator, operationKey, type ApiOperation } from '../src/api/operations';
 
@@ -46,11 +46,27 @@ describe('the reads sent as a POST (D-246)', () => {
     }
   });
 
-  it('the read token may call it, as the GETs it stands for; it is not an MCP tool (MCP takes only GET)', () => {
+  it('the read token may call it, as the GETs it stands for; since D-421 it is an MCP tool, the only POST ones', () => {
     for (const o of readOnly) {
       expect(readsWithToken(o), operationKey(o)).toBe(true);
-      expect(MCP_OPERATIONS.includes(o), operationKey(o)).toBe(false);
+      expect(MCP_OPERATIONS.includes(o), operationKey(o)).toBe(true);
     }
-    expect(MCP_OPERATIONS.every((o) => o.method === 'get')).toBe(true);
+    expect(MCP_OPERATIONS.every((o) => o.method === 'get' || o.readOnly === true)).toBe(true);
+  });
+
+  it('in its MCP tool the body fields do not collide with the path or the query, and stay out of the query', () => {
+    for (const o of readOnly) {
+      const fields = mcpBodyFields(o);
+      expect(fields.length, operationKey(o)).toBeGreaterThan(0);
+      const query = Object.keys(o.query?.shape ?? {});
+      const params = [...o.path.matchAll(/:([A-Za-z]+)/g)].map((m) => m[1]);
+      for (const f of fields) expect([...query, ...params], `${operationKey(o)} ${f}`).not.toContain(f);
+      const args = Object.fromEntries(fields.map((f) => [f, 'x']));
+      const withLabel = query.includes('label') ? { ...args, label: 'L1' } : args;
+      expect(mcpRequestPath(o, withLabel), operationKey(o)).toBe(query.includes('label') ? `${o.path}?label=L1` : o.path);
+      expect(mcpRequestBody(o, withLabel), operationKey(o)).toEqual(args);
+    }
+    const get = MCP_OPERATIONS.find((o) => o.method === 'get')!;
+    expect(mcpRequestBody(get, { limit: 1 })).toBeUndefined();
   });
 });

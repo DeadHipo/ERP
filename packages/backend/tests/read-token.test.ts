@@ -129,7 +129,10 @@ describe('the read token and the paging (D-177)', () => {
       const tools = ((await rpc(on, 'tools/list').expect(200)).body as { result: { tools: Tool[] } }).result.tools;
       const names = tools.map((t) => t.name);
       expect(names).toContain('get-owners');
-      expect(names.every((n) => n.startsWith('get-'))).toBe(true);
+      // D-421: a GET, or a read sent as a POST (D-246); never a write
+      const posts = names.filter((n) => !n.startsWith('get-')).sort();
+      expect(posts).toEqual(['post-money-ads-query', 'post-money-master-query', 'post-releases-query', 'post-splits-query', 'post-tracks-query']);
+      expect(names).not.toContain('post-owners');
       expect(names).not.toContain('get-users');
       expect(names).not.toContain('get-orgs');
       const balance = tools.find((t) => t.name === 'get-owners-by-id-balance');
@@ -137,6 +140,11 @@ describe('the read token and the paging (D-177)', () => {
       expect(balance?.inputSchema.required).toEqual(['id']);
       expect(balance?.inputSchema.properties).toHaveProperty('label');
       expect(tools.find((t) => t.name === 'get-search')?.inputSchema.required).toEqual(['q']);
+      // the body of a read sent as a POST joins the query in the input (D-421)
+      const master = tools.find((t) => t.name === 'post-money-master-query');
+      expect(Object.keys(master?.inputSchema.properties ?? {}).sort()).toEqual(['grain', 'label', 'period', 'scope', 'sublabelId']);
+      expect(master?.inputSchema.required).toEqual(['scope', 'grain']);
+      expect(master?.description).toContain('A read sent as a POST');
     });
 
     it('a tool answers through the API: the page, the errors, an unknown tool', async () => {
@@ -147,6 +155,20 @@ describe('the read token and the paging (D-177)', () => {
       expect(JSON.parse(page.content[0]?.text ?? '')).toMatchObject({ limit: 2, offset: 1 });
       expect((await call('get-owners-by-id', { id: randomUUID() })).isError).toBe(true);
       expect((await call('post-owners', {})).isError).toBe(true);
+    });
+
+    it('a read sent as a POST answers through the API with its body; the API checks the body (D-421)', async () => {
+      const call = async (name: string, args: object) =>
+        ((await rpc(on, 'tools/call', { name, arguments: args }).expect(200)).body as { result: Called }).result;
+      const master = await call('post-money-master-query', { scope: { kind: 'artists', ids: [] }, grain: 'artist', period: { from: '2026-11', to: '2026-11' } });
+      expect(master.isError, master.content[0]?.text).toBe(false);
+      expect(JSON.parse(master.content[0]?.text ?? '')).toMatchObject({ rows: [] });
+      const splits = await call('post-splits-query', { isrcs: ['QZTST2600001'] });
+      expect(splits.isError, splits.content[0]?.text).toBe(false);
+      const bad = await call('post-splits-query', { isrcs: ['not an isrc'] });
+      expect(bad.isError).toBe(true);
+      expect(bad.content[0]?.text).toContain('validation_error');
+      expect((await call('post-money-master-query', { scope: { kind: 'artists' }, grain: 'nope' })).isError).toBe(true);
     });
   });
 
