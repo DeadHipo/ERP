@@ -15,6 +15,9 @@ import { SelectField } from '../../components/fields/SelectField';
 import { TextField } from '../../components/fields/TextField';
 import { formatMoney } from '../../lib/money';
 import { LabelField, useLabelChoice } from '../../components/fields/LabelField';
+import { BookField } from '../../components/fields/BookField';
+import { useBookChoice } from '../../lib/book';
+
 import { CutField } from './cuts/CutField';
 import { fmt, ru } from '../../i18n/ru';
 import { DocumentStep, type ReadyDocument } from '../work/actions/DocumentStep';
@@ -65,6 +68,8 @@ export function CreateOperationDialog(props: { detail: OwnerDetail; existing: Op
   const [confirm, setConfirm] = useState(false);
   // the operation belongs to an own label (D-168): the switch of the header is the default
   const { labelId, setLabelId, labelName } = useLabelChoice();
+  // D-425: the operation lands in one book of its label (default: the book of the switch, else the main one)
+  const book = useBookChoice(labelId);
 
   const direction = KIND_DIRECTION[kind];
   const ofArtist = ARTIST_KINDS.includes(kind);
@@ -99,6 +104,7 @@ export function CreateOperationDialog(props: { detail: OwnerDetail; existing: Op
         paymentProofId: direction === 'out' ? (proof?.id ?? null) : null,
         comment: comment.trim(),
         labelId,
+        ...(book.bookId ? { bookId: book.bookId } : {}),
         area: bookArea,
         ...(cutId ? { cutId } : {}),
       }),
@@ -204,6 +210,17 @@ export function CreateOperationDialog(props: { detail: OwnerDetail; existing: Op
           }}
           isRequired
         />
+        {book.needed ? (
+          <BookField
+            name="op-book"
+            value={book.bookId}
+            onChange={(v) => {
+              book.setBookId(v);
+              setCutId('');
+            }}
+            books={book.books}
+          />
+        ) : null}
         <CutField name="op-cut" labelId={labelId} value={cutId} onChange={setCutId} />
         {kind === 'writeoff' ? (
           <div className="text-sm" data-testid="op-area-fixed">

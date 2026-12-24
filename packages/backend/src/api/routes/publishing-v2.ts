@@ -11,7 +11,7 @@ export function publishingV2Router(facade: Facade, opts: { tmpDir: string }) {
 
   r.get('/publishing-v2/files', async (req, res) => res.json(await pubv2.listFiles(parse(S.labelQuery, req.query).label)));
   r.post('/publishing-v2/files', async (req, res) => {
-    const { labelId, bookId } = await uploadBook(facade, req); // before the body is received (D-169, D-425)
+    const { labelId, bookId } = await uploadBook(facade, req, { mainByDefault: true }); // before the body is received (D-169, D-425); publishing goes to the main book unless another is named (D-427)
     const { replace, expectReplaces } = parse(S.pubV2UploadQuery, req.query);
     const up = await receiveUpload(req, opts.tmpDir);
     try {

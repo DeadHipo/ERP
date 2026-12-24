@@ -107,7 +107,8 @@ export function openFacade(config: FacadeConfig) {
     bookOfWrite: ctx.bookOfWrite,
     /** Loads a B17 report into a book (D-425): the named one, else the only book of the label (`400 book_required`). */
     async ingestPubV2File(input: { path: string; fileName: string; labelId?: string; bookId?: string; replace?: boolean; expectReplaces?: string[] }) {
-      const book = await ctx.bookOfWrite(input);
+      // D-427: publishing always comes from one place, so without a book it is the main book of the label
+      const book = input.labelId && !input.bookId ? { labelId: input.labelId, bookId: (await ctx.labels.mainBook((await ctx.assertOwnLabel(input.labelId)).id)).id } : await ctx.bookOfWrite(input);
       if (!book) throw new ValidationError('A report is loaded under an own label (label=)', undefined, 'label_required');
       return pubv2.ingest({ ...input, ...book });
     },

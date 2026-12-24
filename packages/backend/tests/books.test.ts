@@ -53,6 +53,20 @@ describe('the book of a label (D-425)', () => {
     ).rejects.toMatchObject({ code: 'book_required' });
   });
 
+  it('a script names its default book (D-428): `main` or a book name; the API has none and asks for the book', async () => {
+    const base = { kind: 'adjustment' as const, direction: 'in' as const, amount: '10', date: '2026-03-01', comment: 'synthetic' };
+    for (const [defaultBook, expected] of [['main', '0to8'], ['0to8 new', '0to8 new'], ['no such book', null]] as const) {
+      const f = await newFacade(0, { defaultBook });
+      const zero = f.testLabels['0to8'];
+      const { owner, artists } = await confirmedOwner(f, 'Script Owner Synthetic', ['Script']);
+      const doc = await f.modules.owners.createDocument({ kind: 'adjustment_basis', title: 'Basis', ownerId: owner.id, requiresApproval: false });
+      await f.modules.labels.createBook({ labelId: zero, name: '0to8 new', createdBy: 'test' });
+      const write = f.createOperation({ ...base, artistId: artists[0]?.id as string, documentId: doc.id, labelId: zero });
+      if (expected === null) await expect(write).rejects.toMatchObject({ code: 'book_required' });
+      else expect((await f.modules.labels.getBook((await write).bookId as string)).name).toBe(expected);
+    }
+  });
+
   it('a report is loaded into the chosen book; the account must be a cabinet of it', async () => {
     const f = await newFacade();
     const zero = f.testLabels['0to8'];
@@ -133,6 +147,18 @@ describe('the money of two books of one label (D-425)', () => {
     // the main book did not move
     const still = await f.ownerBalance(owner.id, { book: main });
     expect([still.total.earned.toFixed(), still.total.recouped.toFixed(), still.positions[0]?.remaining.toFixed()]).toEqual(['200', '200', '800']);
+  });
+
+  it('the gate of a pseudonym over both books answers the plus of the new book, never the net with the old minus (D-427)', async () => {
+    const { f, zero, main, fresh, owner, artistId } = await vasya();
+    const doc = await approvedDoc(f, 'adjustment_basis', owner.id);
+    // an old overpayment of 600 in the main book: its position is −600, the new book's +1 000
+    await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '600', date: '2026-08-01', comment: 'synthetic', artistId, documentId: doc.id, bookId: main });
+    const both = await f.artistBalance(artistId, {}, zero);
+    expect([both.byLabel['0to8']?.position.toFixed(), both.byLabel['0to8 new']?.position.toFixed(), both.total.position.toFixed()]).toEqual(['-600', '1000', '400']);
+    expect(both.payout).toEqual({ allowed: true, reason: null, amountCents: 100000 });
+    expect((await f.artistBalance(artistId, { book: fresh })).payout.amountCents).toBe(100000);
+    expect((await f.artistBalance(artistId, { book: main })).payout).toMatchObject({ allowed: false, reason: 'nothing_to_pay' });
   });
 
   it('an unproved payout and a hold close their own book only; a return and a forgiveness stay in the book of their operation', async () => {

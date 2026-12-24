@@ -31,7 +31,7 @@ export const artistKeys = {
   /** A money key: one calculation for every pseudonym (P11 «Посчитать все», D-167). */
   balances: (labelId = '') => ['artists', 'balances', labelId || null] as const,
   /** The balances of a list of pseudonyms (the visible rows of P11, D-167); the key is the sorted list. */
-  balancesOf: (ids: readonly string[], labelId = '') => ['artists', 'balances', 'ids', ids.join(','), labelId || null] as const,
+  balancesOf: (ids: readonly string[], labelId = '', bookId = '') => ['artists', 'balances', 'ids', ids.join(','), labelId || null, bookId || null] as const,
 };
 
 export const artistQueries = {
@@ -63,10 +63,10 @@ export const artistQueries = {
   balances: (labelId = '') =>
     queryOptions({ queryKey: artistKeys.balances(labelId), queryFn: () => api.artists.balances(labelQuery(labelId)), ...MONEY_QUERY }),
   /** P11 (D-167): the money of the visible rows only; one calculation of the units of their union reach. */
-  balancesOf: (ids: readonly string[], labelId = '') =>
+  balancesOf: (ids: readonly string[], labelId = '', bookId = '') =>
     queryOptions({
-      queryKey: artistKeys.balancesOf(ids, labelId),
-      queryFn: () => api.artists.balances({ ...labelQuery(labelId), ids: ids.join(',') }),
+      queryKey: artistKeys.balancesOf(ids, labelId, bookId),
+      queryFn: () => api.artists.balances({ ...labelQuery(labelId), ...(bookId ? { book: bookId } : {}), ids: ids.join(',') }),
       enabled: ids.length > 0,
       ...MONEY_QUERY,
     }),

@@ -125,9 +125,12 @@ export function cutsApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payou
   const { db, owners, settlements, assertOwnLabel, bookOfWrite, scopeOf } = ctx;
 
   return {
-    async listCuts(labelId?: string) {
+    async listCuts(labelId?: string, bookId?: string) {
       if (labelId !== undefined) await assertOwnLabel(labelId);
-      return settlements.listCuts(labelId === undefined ? {} : { labelId });
+      const names = new Map((await ctx.labels.listBooks()).map((b) => [b.id, b.name]));
+      const view = await ctx.viewOf(labelId, bookId);
+      const cuts = await settlements.listCuts(view === undefined ? {} : view.bookId ? { bookId: view.bookId } : { labelId: view.labelId });
+      return cuts.map((c) => ({ ...c, bookName: names.get(c.bookId) ?? null }));
     },
     getCut: (id: string) => settlements.getCut(id),
     async createCut(input: { labelId?: string; bookId?: string; name: string; cutDate: string; masterTo?: string; publishingTo?: string; adsTo?: string; comment?: string }, operator: string) {
@@ -196,6 +199,7 @@ export function cutsApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payou
       const w = cuts.length === 0 ? null : await ownerWorld(ctx, ownerId);
       // D-425: a cut is a state of one book; the sections go per book
       const bookIds = [...new Set(cuts.map((c) => c.bookId))];
+      const bookNames = new Map((await ctx.labels.listBooks()).map((b) => [b.id, b.name]));
       const labelOfBookId = new Map(cuts.map((c) => [c.bookId, c.labelId]));
       const now = w ? inputsAt(w, null) : null;
       const pick = (p: CutPosition) => ({ artistId: p.artistId, pseudonym: p.pseudonym, balance: p.balance, settled: p.settled });
@@ -218,7 +222,7 @@ export function cutsApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payou
           prev = book;
           return section;
         });
-        out.push({ labelId: L, bookId: B, cuts: sections, after: { positions: nowBook.positions.map(pick), movement: movement(prev, nowBook.book) } });
+        out.push({ labelId: L, bookId: B, bookName: bookNames.get(B) ?? '?', cuts: sections, after: { positions: nowBook.positions.map(pick), movement: movement(prev, nowBook.book) } });
       }
       return { ownerId, calculatedAt: new Date().toISOString(), labels: out };
     },

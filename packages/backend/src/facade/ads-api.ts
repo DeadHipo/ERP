@@ -29,6 +29,8 @@ export interface AdsQuery {
   includeInactive?: boolean;
   /** Records paid by this own label (D-169, R9: the record's label); filtered before the calculation. */
   labelId?: string;
+  /** D-425: the expenses of one book. */
+  bookId?: string;
   limit?: number;
   offset?: number;
 }
@@ -483,7 +485,7 @@ export function adsApi(ctx: FacadeContext, m: { links: LinksService }) {
         ...(q.to ? { to: q.to } : {}),
         ...(q.includeInactive ? {} : { active: true }),
         ...(q.labelId ? { labelId: q.labelId } : {}),
-      });
+      }).then((xs) => (q.bookId ? xs.filter((x) => x.bookId === q.bookId) : xs)); // D-425: the expenses of one book
       const offset = Math.max(q.offset ?? 0, 0);
       const limit = Math.min(Math.max(q.limit ?? 200, 1), 5000);
       const records = all.slice(offset, offset + limit);

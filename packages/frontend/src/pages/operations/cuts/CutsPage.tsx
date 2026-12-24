@@ -16,7 +16,8 @@ import { DataGrid } from '../../../components/grid/DataGrid';
 import { DateField } from '../../../components/fields/DateField';
 import { TextField } from '../../../components/fields/TextField';
 import { fmt, ru } from '../../../i18n/ru';
-import { useLabel, useWriteLabel } from '../../../lib/label';
+import { useLabel } from '../../../lib/label';
+import { useWriteBook } from '../../../lib/book';
 
 const t = ru.cuts;
 
@@ -27,7 +28,7 @@ const t = ru.cuts;
  */
 export function CutsPage() {
   const { labelId } = useLabel();
-  const write = useWriteLabel();
+  const write = useWriteBook(); // D-425: a cut is a state of one book
   const own = useOwnLabels();
   const list = useQuery(settlementQueries.cuts(labelId));
   const [editing, setEditing] = useState<Cut | 'new' | null>(null);
@@ -50,7 +51,7 @@ export function CutsPage() {
       { colId: 'masterTo', headerName: t.cols.masterTo, valueGetter: (p) => p.data?.masterTo },
       { colId: 'publishingTo', headerName: t.cols.publishingTo, valueGetter: (p) => p.data?.publishingTo },
       { colId: 'adsTo', headerName: t.cols.adsTo, valueGetter: (p) => p.data?.adsTo },
-      { colId: 'label', headerName: t.cols.label, valueGetter: (p) => (p.data ? nameOf(p.data.labelId) : '') },
+      { colId: 'label', headerName: t.cols.label, valueGetter: (p) => (p.data ? (p.data.bookName ?? nameOf(p.data.labelId)) : '') },
       { colId: 'comment', headerName: t.cols.comment, valueGetter: (p) => p.data?.comment },
       {
         colId: 'actions',
@@ -99,7 +100,7 @@ export function CutsPage() {
           )
         }
       </QueryView>
-      {editing ? <CutDialog cut={editing === 'new' ? null : editing} labelId={write.labelId} onClose={() => setEditing(null)} /> : null}
+      {editing ? <CutDialog cut={editing === 'new' ? null : editing} labelId={write.labelId} bookId={write.bookId} onClose={() => setEditing(null)} /> : null}
       <ConfirmDialog
         isOpen={deleting !== null}
         onOpenChange={(o) => (o ? null : setDeleting(null))}
@@ -113,7 +114,7 @@ export function CutsPage() {
 }
 
 /** The create (under the label of the switch) or the change of a cut: only what changed is sent. */
-function CutDialog(props: { cut: Cut | null; labelId: string; onClose: () => void }) {
+function CutDialog(props: { cut: Cut | null; labelId: string; bookId: string; onClose: () => void }) {
   const c = props.cut;
   const [name, setName] = useState(c?.name ?? '');
   const [cutDate, setCutDate] = useState(c?.cutDate ?? '');
@@ -138,6 +139,7 @@ function CutDialog(props: { cut: Cut | null; labelId: string; onClose: () => voi
       if (!c)
         return api.settlements.createCut({
           labelId: props.labelId,
+          ...(props.bookId ? { bookId: props.bookId } : {}),
           name: name.trim(),
           cutDate,
           ...(masterTo.trim() ? { masterTo: masterTo.trim() } : {}),

@@ -27,12 +27,13 @@ export function settlementsRouter(facade: Facade, opts: { tmpDir: string }) {
         ...(q.from ? { from: q.from } : {}),
         ...(q.to ? { to: q.to } : {}),
         ...(q.label ? { labelId: q.label } : {}),
+        ...(q.book ? { bookId: q.book } : {}),
       }), q),
     );
   });
   r.patch('/settlements/operations/:id', async (req, res) => {
     const body = parse(S.setOperationLabelBody, req.body);
-    res.json(await facade.setOperationLabel(param(req, 'id'), body.labelId, body.reason, viewerOf(res)));
+    res.json(await facade.setOperationLabel(param(req, 'id'), body.labelId, body.reason, viewerOf(res), body.bookId));
   });
   r.post('/settlements/operations', async (req, res) =>
     res.status(201).json(await facade.createOperation(parse(S.createOperationBody, req.body))),
@@ -75,7 +76,7 @@ export function settlementsRouter(facade: Facade, opts: { tmpDir: string }) {
     });
     try {
       const dryRun = q.dryRun === '1';
-      const out = await facade.importOperations({ path: up.path, fileName: up.fileName, labelId: q.label, dryRun, documentId: q.documentId });
+      const out = await facade.importOperations({ path: up.path, fileName: up.fileName, labelId: q.label, bookId: q.book, dryRun, documentId: q.documentId });
       res.status(dryRun ? 200 : 201).json(out);
     } finally {
       await up.cleanup();
@@ -83,7 +84,10 @@ export function settlementsRouter(facade: Facade, opts: { tmpDir: string }) {
   });
 
   // the cuts (D-198): a label's book at a moment
-  r.get('/settlements/cuts', async (req, res) => res.json({ items: await facade.listCuts(parse(S.cutListQuery, req.query).label) }));
+  r.get('/settlements/cuts', async (req, res) => {
+    const q = parse(S.cutListQuery, req.query);
+    res.json({ items: await facade.listCuts(q.label, q.book) });
+  });
   r.post('/settlements/cuts', async (req, res) => {
     res.status(201).json(await facade.createCut(parse(S.createCutBody, req.body), String(res.locals.operator)));
   });
@@ -101,7 +105,7 @@ export function settlementsRouter(facade: Facade, opts: { tmpDir: string }) {
   // the admission (D-176): the payee, the holds, the answers
   r.get('/settlements/admission', async (req, res) => {
     const q = parse(S.admissionQuery, req.query);
-    res.json(await facade.listAdmission({ ownerId: q.ownerId, labelId: q.label, active: q.active === undefined ? undefined : q.active === 'true' }, viewerOf(res)));
+    res.json(await facade.listAdmission({ ownerId: q.ownerId, labelId: q.label, bookId: q.book, active: q.active === undefined ? undefined : q.active === 'true' }, viewerOf(res)));
   });
   r.post('/settlements/payees', async (req, res) => res.status(201).json(await facade.setPayee(parse(S.setPayeeBody, req.body))));
   r.post('/settlements/payees/:id/deactivate', async (req, res) =>

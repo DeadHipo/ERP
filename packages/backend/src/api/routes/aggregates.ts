@@ -20,14 +20,14 @@ export function aggregatesRouter(facade: Facade, opts: { tmpDir: string }) {
   r.get('/owners/payroll', async (req, res) => {
     const q = parse(S.payrollQuery, req.query);
     if (q.format === 'csv') {
-      const { fileName, text } = await facade.payrollCsv(q.label, { asOf: q.asOf, area: q.area, sheet: q.sheet }, viewerOf(res));
+      const { fileName, text } = await facade.payrollCsv(q.label, { asOf: q.asOf, area: q.area, sheet: q.sheet, bookId: q.book }, viewerOf(res));
       const ascii = fileName.replace(/[^A-Za-z0-9._-]/g, '_');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
       res.send(text);
       return;
     }
-    res.json(pagedField(res, await facade.payroll(q.label, { asOf: q.asOf, area: q.area }, viewerOf(res)), 'rows', q));
+    res.json(pagedField(res, await facade.payroll(q.label, { asOf: q.asOf, area: q.area, bookId: q.book }, viewerOf(res)), 'rows', q));
   });
   r.get('/tracks/summary', async (req, res) => {
     const { limit, offset, ...q } = parse(S.trackSummaryQuery, req.query);

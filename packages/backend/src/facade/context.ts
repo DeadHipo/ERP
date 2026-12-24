@@ -42,6 +42,12 @@ export interface FacadeConfig {
   sources: SourcesService;
   /** Payout threshold: not part of the calculation, below it the payout button is unavailable. */
   payoutThresholdCents: number;
+  /**
+   * D-428, scripts only (`ERP_BOOK` through `connectOrg`): the book a write takes when it names a label of several
+   * books and no book: `main` or the name of a book of that label. The API never sets it: there the record must name
+   * its book (`400 book_required`).
+   */
+  defaultBook?: string | undefined;
   paymentService?: PaymentService;
   /**
    * What `openModules` takes besides the publishing directory (D-303, D-323): the zero-erp file instead of the
@@ -231,6 +237,11 @@ export function createFacadeContext(
     }
     if (!input.labelId) return null;
     const label = await assertOwnLabel(input.labelId);
+    if (label.books.length !== 1 && config.defaultBook) {
+      const b = config.defaultBook === 'main' ? label.books.find((x) => x.isMain) : label.books.find((x) => x.name === config.defaultBook || x.id === config.defaultBook);
+      if (!b) throw new ValidationError(`The label «${label.name}» has no book «${config.defaultBook}»`, { books: label.books.map((x) => ({ id: x.id, name: x.name })) }, 'book_required');
+      return { labelId: label.id, bookId: b.id };
+    }
     if (label.books.length !== 1)
       throw new ValidationError(`The label «${label.name}» has several books: name the book (bookId)`, { books: label.books.map((b) => ({ id: b.id, name: b.name })) }, 'book_required');
     return { labelId: label.id, bookId: (label.books[0] as { id: string }).id };
@@ -382,7 +393,11 @@ export function createFacadeContext(
       confirmed: ownerGate.confirmed,
       confirmedAny: ownerGate.confirmedAny,
       blocking: ownerGate.blockingPayouts,
-      payableCents: floorToCents(money.total.position),
+      // D-427: the books are never set against each other: over several books what can be paid is Σ of their
+      // positive positions (each is paid by its own button); one book is its own position
+      payableCents: floorToCents(
+        Object.keys(money.byLabel).length > 1 ? Object.values(money.byLabel).reduce((x, b) => x.add(Decimal.max(b.position, 0)), new Decimal(0)) : money.total.position,
+      ),
       thresholdCents: config.payoutThresholdCents,
       ...(admission ? { admission: answersOfArtist(heldHere ? { ...admission, held: true } : admission, entry.id) } : {}),
     });
@@ -410,8 +425,15 @@ export function createFacadeContext(
   /** D-291: the position of a pseudonym a payout takes: the whole, or min(the area, the whole) for one area; none = 0. */
   function artistPositionIn(row: ReturnType<typeof ownerBalance>['artists'][number] | undefined, area?: PayoutArea): Decimal {
     if (!row) return new Decimal(0);
-    if (area === undefined || area === 'all') return row.position;
-    return Decimal.min(Object.values(row.byLabel).reduce((s, x) => s.add(x.positionByArea[area]), new Decimal(0)), row.position);
+    // D-427: the books are never set against each other: over several books (a label of several books without a book
+    // named, or «Все») what can be paid is Σ of the positive positions of the books, as `payableShown` of the owner;
+    // one book is its own position (a negative one pays nothing either way)
+    const books = Object.values(row.byLabel);
+    if (books.length <= 1) {
+      if (area === undefined || area === 'all') return row.position;
+      return Decimal.min(books.reduce((s, x) => s.add(x.positionByArea[area]), new Decimal(0)), row.position);
+    }
+    return books.reduce((s, x) => s.add(Decimal.max(area === undefined || area === 'all' ? x.position : Decimal.min(x.positionByArea[area], x.position), 0)), new Decimal(0));
   }
 
   /**

@@ -144,11 +144,13 @@ export function ownerViewApi(ctx: FacadeContext) {
         ]);
         const ownerName = new Map(ownerList.map((o) => [o.id, o.name]));
         const labelName = new Map(labelList.map((l) => [l.id, l.name]));
+        const bookName = new Map(labelList.flatMap((l) => l.books.map((b) => [b.id, b.name] as const)));
         return ops.map((o) => ({
           ...o,
           ownerName: o.ownerId ? (ownerName.get(o.ownerId) ?? null) : null,
           pseudonym: o.artistId ? (idx.get(o.artistId)?.pseudonym ?? null) : null,
           labelName: o.labelId ? (labelName.get(o.labelId) ?? null) : null,
+          bookName: o.bookId ? (bookName.get(o.bookId) ?? null) : null,
         }));
       });
     },

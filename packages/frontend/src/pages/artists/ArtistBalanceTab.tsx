@@ -7,9 +7,9 @@ import { useAction } from '../../api/queries/core';
 import { settlementQueries } from '../../api/queries/settlements';
 import { ActionButton } from '../../components/ActionButton';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { useWriteLabel } from '../../lib/label';
+import { useWriteBook } from '../../lib/book';
 import { GateChip } from '../owners/OwnersPage';
-import { AnswerDialog, HoldDialog, ReasonDialog } from '../owners/AdmissionTab';
+import { HoldDialog, ReasonDialog } from '../owners/AdmissionTab';
 import { QueryView } from '../../components/PageState';
 import { useTracks } from '../../api/queries/tracks';
 import { EntityLink } from '../../components/EntityLink';
@@ -37,14 +37,16 @@ function ArtistPayButton(props: { balance: ArtistBalance }) {
   const m = props.balance;
   const p = t.pay;
   const [open, setOpen] = useState(false);
-  const { labelId, closed, reason } = useWriteLabel();
-  const run = useAction(() => api.owners.payout(m.ownerId ?? '', { labelId, artistId: m.artistId }), {
+  // D-425: a payout is of one book; under «Все книги» of a label with several books the button asks for the book
+  const { labelId, bookId, bookName, closed, reason } = useWriteBook();
+  const run = useAction(() => api.owners.payout(m.ownerId ?? '', { labelId, ...(bookId ? { bookId } : {}), artistId: m.artistId }), {
     invalidate: 'all',
     success: (o) => fmt(ru.money.pay.toast, { amount: formatMoney(centsToText(o.amountCents)), date: o.date }),
   });
   const s = m.settlement.total;
   const lines = [
     fmt(p.lines.label, { label: m.label?.name ?? b.allLabels }),
+    ...(bookId ? [fmt(p.lines.book, { book: bookName })] : []),
     fmt(p.lines.owner, { pseudonym: m.pseudonym, owner: m.owner?.name ?? '—' }),
     fmt(p.lines.payable, { amount: formatMoney(centsToText(m.payout.amountCents)), cents: m.payout.amountCents }),
     fmt(p.lines.formula, {
@@ -104,18 +106,12 @@ function ArtistAdmission(props: { balance: ArtistBalance }) {
   const o = a.ofArtist;
   const ownerId = m.ownerId;
   const list = useQuery({ ...settlementQueries.admission({ ownerId: ownerId ?? '', active: 'false' }), enabled: ownerId !== null });
-  const [answering, setAnswering] = useState(false);
   const [closing, setClosing] = useState<string | null>(null);
   const adm = m.admission;
   return (
     <Section
       title={o.title}
       testId="artist-admission"
-      toolbar={
-        <ActionButton name="create-answer" op="POST /settlements/answers" variant="secondary" isDisabled={ownerId === null} reason={t.pay.noOwner} onPress={() => setAnswering(true)}>
-          {a.answers.add}
-        </ActionButton>
-      }
     >
       <p className="mb-2 text-xs text-muted">{o.note}</p>
       {ownerId === null ? (
@@ -169,9 +165,6 @@ function ArtistAdmission(props: { balance: ArtistBalance }) {
           }}
         </QueryView>
       )}
-      {answering && ownerId ? (
-        <AnswerDialog ownerId={ownerId} artists={[{ id: m.artistId, pseudonym: m.pseudonym }]} labelId={m.label?.id ?? ''} due={centsToText(m.payout.amountCents)} onClose={() => setAnswering(false)} />
-      ) : null}
       {closing ? <ReasonDialog what="answer" id={closing} onClose={() => setClosing(null)} /> : null}
     </Section>
   );
@@ -312,18 +305,38 @@ export function ArtistBalanceTab(props: { balance: ArtistBalance }) {
           )}
         </Section>
         <Section title={b.byLabel} testId="by-label">
-          <SimpleTable head={[b.bookCols.label, b.bookCols.earned, b.bookCols.waiting, b.bookCols.recouped, b.bookCols.adsCharged, b.bookCols.paid]}>
+          <SimpleTable head={[ru.shell.book.field, b.bookCols.earned, b.bookCols.waiting, b.bookCols.recouped, b.bookCols.adsCharged, b.bookCols.paid, b.bookPosition]}>
             {Object.entries(m.byLabel).map(([label, v]) => (
-              <tr key={label} data-testid={`by-label-${label}`} data-label-id={v.labelId ?? ''}>
+              <tr key={label} data-testid={`by-label-${label}`} data-label-id={v.labelId ?? ''} data-book-id={v.bookId ?? ''}>
                 <Td>{label === '?' ? b.unmappedLabel : label}</Td>
                 {(['earned', 'waiting', 'recouped', 'adsCharged', 'paid'] as const).map((k) => (
                   <Td key={k} col={k}>
                     <Money value={v[k]} />
                   </Td>
                 ))}
+                <Td col="position">{v.position === undefined ? '—' : <Money value={v.position} />}</Td>
               </tr>
             ))}
+            {/* D-425: the books are never set against each other; the sum is information only */}
+            {Object.keys(m.byLabel).length > 1 ? (
+              <tr data-testid="by-label-total" className="font-medium">
+                <Td>{ru.shell.book.total}</Td>
+                <Td />
+                <Td />
+                <Td />
+                <Td />
+                <Td />
+                <Td col="position">
+                  <Money value={m.settlement.total.position} />
+                </Td>
+              </tr>
+            ) : null}
           </SimpleTable>
+          {Object.keys(m.byLabel).length > 1 ? (
+            <p className="mt-1 text-xs text-muted" data-testid="books-total-help">
+              {ru.shell.book.totalHelp}
+            </p>
+          ) : null}
         </Section>
       </div>
       <Section title={t.tracks} testId="balance-tracks">

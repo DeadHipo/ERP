@@ -18,7 +18,7 @@ import { compareDecimal, formatCount } from '../../../lib/money';
 import { useOwnLabels } from '../../../components/LabelSwitch';
 import { detailParams } from '../../../components/toast';
 import { fmt, ru } from '../../../i18n/ru';
-import { useWriteLabel } from '../../../lib/label';
+import { useBookNames, useWriteBook } from '../../../lib/book';
 import { useUrlParam } from '../../catalog/components/url';
 import { AddAccountDialog } from '../labels/AccountDialogs';
 
@@ -36,13 +36,14 @@ function SourceUpload(props: {
   name: 'believe' | 'b17';
   label: string;
   accept: string;
-  send: (file: File, labelId: string) => Promise<{ fileName: string }>;
+  send: (file: File, labelId: string, bookId: string) => Promise<{ fileName: string }>;
   register?: boolean;
 }) {
-  const { labelId, closed } = useWriteLabel();
+  // D-425: a report is loaded into one book, chosen in the header (never guessed from the account number)
+  const { labelId, bookId, bookName, closed } = useWriteBook();
   const own = useOwnLabels();
   const [unregistered, setUnregistered] = useState<{ file: File; account: string } | null>(null);
-  const run = useAction((f: File) => props.send(f, labelId), {
+  const run = useAction((f: File) => props.send(f, labelId, bookId), {
     invalidate: 'all',
     success: (r) => fmt(props.name === 'believe' ? t.uploaded : t.uploadedB17, { name: r.fileName }),
     handled: (error, f) => {
@@ -69,6 +70,7 @@ function SourceUpload(props: {
       {unregistered ? (
         <AddAccountDialog
           label={label}
+          book={bookId ? { id: bookId, name: bookName } : undefined}
           account={unregistered.account}
           onClose={() => setUnregistered(null)}
           onAdded={() => run.mutate(unregistered.file)}
@@ -89,7 +91,8 @@ function LabelCell(props: { testId: string; labelId: string | null; names: Map<s
 
 /** P19 «Отчёты» `/sources`: the Believe files and the B17 statements with the upload forms. */
 export function SourcesPage() {
-  const write = useWriteLabel();
+  const write = useWriteBook();
+  const nameOfBook = useBookNames();
   const query = useQuery(sourceQueries.files(write.labelId));
   const own = useOwnLabels();
   // the grids' columns are rebuilt only when the names change (useOwnLabels returns a new array every render)
@@ -103,6 +106,7 @@ export function SourcesPage() {
     () => [
       { colId: 'account', headerName: t.cols.account, valueGetter: (p) => p.data?.account },
       { colId: 'label', headerName: t.cols.label, valueGetter: (p) => (p.data?.labelId ? (names.get(p.data.labelId) ?? p.data.labelId) : ''), cellRenderer: (p: { data?: BelieveFile }) => (p.data ? <LabelCell testId="file-label" labelId={p.data.labelId} names={names} /> : null) },
+      { colId: 'book', headerName: ru.shell.book.field, valueGetter: (p) => nameOfBook(p.data?.bookId) ?? '', cellRenderer: (p: { data?: BelieveFile }) => (p.data ? <span data-col="book" data-book-id={p.data.bookId ?? ''}>{nameOfBook(p.data.bookId) ?? ''}</span> : null) },
       { colId: 'month', headerName: t.cols.month, valueGetter: (p) => p.data?.reportingMonth },
       { colId: 'fileName', headerName: t.cols.fileName, minWidth: 260, valueGetter: (p) => p.data?.fileName },
       { colId: 'status', headerName: t.cols.status, valueGetter: (p) => p.data?.status, cellRenderer: (p: { data?: BelieveFile }) => (p.data ? <StatusChip kind="fileStatus" value={p.data.status} /> : null) },
@@ -110,7 +114,7 @@ export function SourcesPage() {
       { colId: 'net', headerName: t.cols.net, comparator: compareDecimal, valueGetter: (p) => p.data?.netTotal, cellRenderer: (p: { data?: BelieveFile }) => (p.data ? <span data-col="net"><Money value={p.data.netTotal} /></span> : null) },
       { colId: 'createdAt', headerName: t.cols.createdAt, valueGetter: (p) => p.data?.createdAt.slice(0, 19).replace('T', ' ') },
     ],
-    [names],
+    [names, nameOfBook],
   );
   const b17Cols = useMemo<ColDef<Statement>[]>(
     () => [
@@ -168,7 +172,7 @@ export function SourcesPage() {
       <div className="flex flex-col gap-6">
         <section className="flex flex-col gap-3">
           <h2 className="text-sm font-medium">{t.believe}</h2>
-          <SourceUpload name="believe" label={t.uploadBelieve} accept=".csv,.zip" register send={(f, labelId) => api.sources.uploadBelieve(f, labelId).then((r) => ({ fileName: r.fileName }))} />
+          <SourceUpload name="believe" label={t.uploadBelieve} accept=".csv,.zip" register send={(f, labelId, bookId) => api.sources.uploadBelieve(f, labelId, bookId).then((r) => ({ fileName: r.fileName }))} />
           <QueryView query={query} isEmpty={(d) => d.believe.length === 0} emptyMessage={t.noBelieve}>
             {(d) => <DataGrid rowData={d.believe.filter((f) => needle === '' || [f.account, f.reportingMonth, f.fileName].some((x) => x.toLocaleLowerCase('ru').includes(needle)))} columnDefs={believeCols} getRowId={(f) => f.id} rowTestId={(f) => `source-file-${f.id}`} gridStateKey="believe" height="360px" />}
           </QueryView>

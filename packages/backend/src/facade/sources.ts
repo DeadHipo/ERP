@@ -103,6 +103,24 @@ export function sourcesApi(ctx: FacadeContext) {
         return labels.removeAccount(labelId, account);
       });
     },
+
+    /**
+     * Removes a cabinet from a book (D-425), only while no file of the account is loaded or being loaded into that
+     * book: 404 when the account is not a cabinet of the book, 409 `account_has_files` otherwise. The account stays
+     * registered under its label.
+     */
+    removeBookCabinet(bookId: string, account: string) {
+      return db.transaction(async () => {
+        const files = (await sources.activeFilesOfAccount(account)).filter((f) => f.bookId === bookId);
+        if (files.length > 0)
+          throw new ConflictError(
+            `Believe account ${account} has ${files.length} file(s) loaded or being loaded into the book: it cannot be removed`,
+            'account_has_files',
+            { account, files: files.length },
+          );
+        return labels.removeBookCabinet(bookId, account);
+      });
+    },
   };
   return api;
 }

@@ -8,6 +8,7 @@ import { Breadcrumbs } from './Breadcrumbs';
 import { GlobalSearch } from './GlobalSearch';
 import { OperatorField } from './OperatorField';
 import { LabelSwitch } from './LabelSwitch';
+import { BookSwitch } from './BookSwitch';
 import { PageState } from './PageState';
 import { RecalcIndicator } from './RecalcIndicator';
 import { ThemeToggle } from './ThemeToggle';
@@ -130,6 +131,7 @@ function SessionShell({ me }: { me: Me }) {
                   <ForeignLabelReset me={me} />
                   <GlobalSearch />
                   <LabelSwitch me={me} />
+                  <BookSwitch />
                 </>
               )}
               {me.authMode === 'on' ? <UserMenu me={me} /> : <OperatorField />}

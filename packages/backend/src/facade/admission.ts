@@ -107,7 +107,11 @@ export function admissionApi(ctx: FacadeContext) {
 
   return {
     /** The payee, the holds and the answers of the owners of a book (`label`), or of one owner, or of every owner. */
-    async listAdmission(input: { ownerId?: string | undefined; labelId?: string | undefined; active?: boolean | undefined } = {}, viewer: Viewer = ALL_VIEWER) {
+    async listAdmission(input: { ownerId?: string | undefined; labelId?: string | undefined; bookId?: string | undefined; active?: boolean | undefined } = {}, viewer: Viewer = ALL_VIEWER) {
+      // D-425: `bookId` = the holds and answers of one book (a book alone names its label)
+      const view = await ctx.viewOf(input.labelId, input.bookId);
+      input = { ...input, labelId: view?.labelId };
+      const inView = (r: { labelId: string | null; bookId: string | null }) => !view || r.labelId === null || (view.bookId ? r.bookId === view.bookId : r.labelId === view.labelId);
       if (viewer.kind !== 'all') {
         if (!input.labelId) throw new ValidationError('Choose the label: ?label=', undefined, 'label_required');
         assertViewerHolds(viewer, input.labelId);
@@ -132,8 +136,8 @@ export function admissionApi(ctx: FacadeContext) {
       return {
         active: (await settlements.listPayees({})).length > 0,
         payees: payees.filter((p) => visible(p.ownerId)).map(name),
-        holds: holds.filter((h) => visible(h.ownerId) && (!lc || h.labelId === null || h.labelId === lc.book.id)).map(name).map(nick),
-        answers: answers.filter((a) => visible(a.ownerId) && (!lc || a.labelId === null || a.labelId === lc.book.id)).map(name).map(nick),
+        holds: holds.filter((h) => visible(h.ownerId) && inView(h)).map(name).map(nick),
+        answers: answers.filter((a) => visible(a.ownerId) && inView(a)).map(name).map(nick),
       };
     },
 

@@ -31,7 +31,7 @@ export function Closing({ deal, live }: { deal: BuyoutDeal; live: boolean }) {
   const [edit, setEdit] = useState<Target | null>(null);
   const [remove, setRemove] = useState<Target | null>(null);
   const unset = useAction(
-    (x: Target) => api.buyouts.setClosing(deal.id, { artistId: x.seller.artistId, bookLabelId: x.book.labelId ?? '', amount: '0' }),
+    (x: Target) => api.buyouts.setClosing(deal.id, { artistId: x.seller.artistId, ...(x.book.bookId ? { bookId: x.book.bookId } : { bookLabelId: x.book.labelId ?? '' }), amount: '0' }),
     { invalidate: 'all', success: () => t.removed },
   );
   const canWrite = live && deal.documentId !== null;
@@ -134,7 +134,7 @@ function ClosingDialog({ dealId, target, onClose }: { dealId: string; target: Ta
     () =>
       api.buyouts.setClosing(dealId, {
         artistId: seller.artistId,
-        bookLabelId: book.labelId ?? '',
+        ...(book.bookId ? { bookId: book.bookId } : { bookLabelId: book.labelId ?? '' }),
         amount: amount.trim(),
         ...(comment.trim() ? { comment: comment.trim() } : {}),
       }),

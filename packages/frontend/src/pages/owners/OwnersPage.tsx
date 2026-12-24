@@ -13,6 +13,7 @@ import { StatusChip } from '../../components/StatusChip';
 import { DataGrid } from '../../components/grid/DataGrid';
 import { compareDecimal } from '../../lib/money';
 import { useLabel } from '../../lib/label';
+import { bookQuery, useBook } from '../../lib/book';
 import { ru } from '../../i18n/ru';
 import { usePeriod } from '../work/OverviewPage';
 import { useUrlParam } from '../catalog/components/url';
@@ -48,7 +49,9 @@ export function OwnersPage() {
   const [period, setPeriod] = usePeriod();
   // the cut at the end of a month (D-173): one more input of the same money call
   const [asOf] = useAsOf();
-  const moneyPeriod = { ...period, ...asOfQuery(asOf) };
+  // the book of the view (D-425): each row the money of that book
+  const { bookId } = useBook();
+  const moneyPeriod = { ...period, ...asOfQuery(asOf), ...bookQuery(bookId) };
   // the label view (D-168): the owners visible under it, each the book of that label
   const { labelId } = useLabel();
   const full = payouts || all === '1';

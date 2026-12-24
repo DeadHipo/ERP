@@ -94,7 +94,7 @@ export function ownersRouter(facade: Facade) {
   });
   r.get('/artists/:id/balance', async (req, res) =>
     timed(`GET /artists/${param(req, 'id')}/balance`, async () => {
-      const { label, ...period } = parse(S.labelPeriodQuery, req.query);
+      const { label, ...period } = parse(S.labelPeriodQuery, req.query); // `book` rides in the period filter (D-425)
       const b = await facade.artistBalance(param(req, 'id'), period, label, viewerOf(res));
       timedSync('res.json (serialize + send)', () => res.json(b));
     }),

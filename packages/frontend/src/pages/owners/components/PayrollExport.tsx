@@ -9,7 +9,7 @@ import { SelectField } from '../../../components/fields/SelectField';
 import { notifyError, notifySuccess } from '../../../components/toast';
 import { fmt, ru } from '../../../i18n/ru';
 import { saveBlob } from '../../../lib/download';
-import { useLabel } from '../../../lib/label';
+import { useWriteBook } from '../../../lib/book';
 
 const t = ru.operations.payroll;
 type Sheet = (typeof PAYROLL_SHEETS)[number];
@@ -22,7 +22,8 @@ const AREAS: readonly Area[] = ['master', 'publishing', 'all'];
  * `GET /owners/payroll?format=csv` as the server names it, with the cut `asOf` of the page.
  */
 export function PayrollExportButton(props: { asOf: string }) {
-  const { labelId } = useLabel();
+  // D-425: the payroll is of one book (closed under «Все» and under «Все книги» of a label with several books)
+  const { labelId, bookId, closed, reason } = useWriteBook();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -31,24 +32,24 @@ export function PayrollExportButton(props: { asOf: string }) {
         write={false}
         op="GET /owners/payroll"
         variant="secondary"
-        isDisabled={labelId === ''}
-        reason={labelId === '' ? ru.shell.label.pick : undefined}
+        isDisabled={closed}
+        reason={closed ? reason : undefined}
         onPress={() => setOpen(true)}
       >
         {t.action}
       </ActionButton>
-      {open ? <PayrollExportDialog labelId={labelId} asOf={props.asOf} onClose={() => setOpen(false)} /> : null}
+      {open ? <PayrollExportDialog labelId={labelId} bookId={bookId} asOf={props.asOf} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-function PayrollExportDialog(props: { labelId: string; asOf: string; onClose: () => void }) {
+function PayrollExportDialog(props: { labelId: string; bookId: string; asOf: string; onClose: () => void }) {
   const own = useOwnLabels();
   const [area, setArea] = useState<Area>('master');
   const [sheet, setSheet] = useState<Sheet>('payroll');
   // a read, not a write (nothing to invalidate): a plain mutation for the pending state and the toasts, as the P28 preview
   const run = useMutation({
-    mutationFn: () => api.owners.payrollCsv({ label: props.labelId, area, sheet, ...(props.asOf ? { asOf: props.asOf } : {}) }),
+    mutationFn: () => api.owners.payrollCsv({ label: props.labelId, ...(props.bookId ? { book: props.bookId } : {}), area, sheet, ...(props.asOf ? { asOf: props.asOf } : {}) }),
     onSuccess: (r) => {
       saveBlob(r.fileName, r.blob);
       notifySuccess(fmt(t.done, { name: r.fileName }));

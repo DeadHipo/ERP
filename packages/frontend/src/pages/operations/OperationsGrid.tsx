@@ -107,11 +107,12 @@ function operationColumns(open: (a: OperationAction) => void, showOwner: boolean
       colId: 'label',
       headerName: c.label,
       minWidth: 90,
-      valueGetter: (p) => p.data?.labelName ?? '',
+      // D-425: the book of the operation (the main book is named like its label)
+      valueGetter: (p) => p.data?.bookName ?? p.data?.labelName ?? '',
       cellRenderer: (p: P) =>
         p.data ? (
-          <span data-col="label" data-label-id={p.data.labelId ?? ''} className={p.data.labelId ? '' : 'text-muted'}>
-            {p.data.labelName ?? ru.money.balance.unmappedLabel}
+          <span data-col="label" data-label-id={p.data.labelId ?? ''} data-book-id={p.data.bookId ?? ''} className={p.data.labelId ? '' : 'text-muted'}>
+            {p.data.bookName ?? p.data.labelName ?? ru.money.balance.unmappedLabel}
           </span>
         ) : null,
     },

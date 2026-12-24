@@ -91,11 +91,11 @@ export function artistViewApi(ctx: FacadeContext, splitsPart: ReturnType<typeof 
      * owner's payable (the payout stays the owner's, D-051). An unknown id is left out; a merged id answers for its
      * survivor, once.
      */
-    async artistBalances(f: { from?: string; to?: string; basis?: 'report' | 'sales'; ids?: string; label?: string } = {}) {
+    async artistBalances(f: { from?: string; to?: string; basis?: 'report' | 'sales'; ids?: string; label?: string; book?: string } = {}) {
       const only = f.ids === undefined ? undefined : parseIdList(f.ids);
       // under a label (D-168): the pseudonyms visible under it, each row projected to the label's book
-      const lc = await labelContext(f.label);
-      const view = lc ? { labelId: lc.book.id } : undefined;
+      const view = await viewOf(f.label, f.book); // D-425: `book` = one book of the label
+      const lc = await labelContext(view?.labelId);
       const docIds = await timed('settlements.allOperations (document ids)', opDocIds, (r) => `${r.length} ids`);
       const { idx, ops } = await timed('pg snapshot: artistIndex + operations', () =>
         db.snapshot(async () => ({

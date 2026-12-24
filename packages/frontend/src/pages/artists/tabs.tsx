@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { bookQuery, useBook } from '../../lib/book';
 import { useQuery } from '@tanstack/react-query';
 import type { ArtistBalance, ArtistDetail } from '@erp/shared/api-responses';
 import { ownerQueries } from '../../api/queries/owners';
@@ -82,7 +83,8 @@ export function ArtistDocumentsTab(props: { detail: ArtistDetail }) {
 
 /** P12 Операции: the operations tied to the pseudonym (`GET /settlements/operations?artistId=`): advances, deductions, credits. */
 export function ArtistOperationsTab(props: { artistId: string; ownerId: string | null; labelId?: string }) {
-  const query = useQuery(settlementQueries.operations({ artistId: props.artistId, ...(props.labelId ? { label: props.labelId } : {}) }));
+  const { bookId } = useBook(); // D-425: the operations of the book of the view
+  const query = useQuery(settlementQueries.operations({ artistId: props.artistId, ...(props.labelId ? { label: props.labelId } : {}), ...bookQuery(bookId) }));
   // D-364: an operation is recorded on the page of its pseudonym; the owner (the legal side) gives the documents
   const [open, setOpen] = useState(false);
   const owner = useQuery({ ...ownerQueries.detail(props.ownerId ?? ''), enabled: open && props.ownerId !== null });
@@ -161,7 +163,8 @@ export function ArtistPublishingTab(props: { balance: ArtistBalance }) {
 export function ArtistPayoutsTab(props: { balance: ArtistBalance; labelId?: string }) {
   const m = props.balance;
   const p = t.money.payouts;
-  const query = useQuery(settlementQueries.operations({ artistId: m.artistId, ...(props.labelId ? { label: props.labelId } : {}) }));
+  const { bookId } = useBook(); // D-425: the payouts of the book of the view
+  const query = useQuery(settlementQueries.operations({ artistId: m.artistId, ...(props.labelId ? { label: props.labelId } : {}), ...bookQuery(bookId) }));
   return (
     <div className="flex flex-col gap-4" data-testid="payouts-tab">
       <Section title={p.byYear} testId="artist-payouts-by-year">

@@ -15,6 +15,7 @@ import { EntityPicker } from '../../components/fields/EntityPicker';
 import { SelectField } from '../../components/fields/SelectField';
 import { ru } from '../../i18n/ru';
 import { useLabel } from '../../lib/label';
+import { bookQuery, useBook } from '../../lib/book';
 import { OperationsGrid } from './OperationsGrid';
 
 const t = ru.money.operations;
@@ -56,7 +57,8 @@ function useOperationsFilter(): [Filter, (f: Record<(typeof KEYS)[number], strin
 export function OperationsPage() {
   const [filter, apply] = useOperationsFilter();
   const { labelId } = useLabel(); // the label view (D-168): the operations of the label; «Все» shows those without one too
-  const query = useQuery(settlementQueries.operations({ ...filter, ...(labelId ? { label: labelId } : {}) }));
+  const { bookId } = useBook(); // D-425: the operations of one book
+  const query = useQuery(settlementQueries.operations({ ...filter, ...(labelId ? { label: labelId } : {}), ...bookQuery(bookId) }));
   const filtered = KEYS.some((k) => filter[k] !== undefined);
   return (
     <div data-testid="operations-page">

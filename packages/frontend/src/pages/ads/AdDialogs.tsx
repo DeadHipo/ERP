@@ -14,6 +14,9 @@ import { FormDialog } from '../../components/FormDialog';
 import { TextField } from '../../components/fields/TextField';
 import { formatMoney } from '../../lib/money';
 import { LabelField, useLabelChoice } from '../../components/fields/LabelField';
+import { BookField } from '../../components/fields/BookField';
+import { useBookChoice, useBooksOf } from '../../lib/book';
+
 import { fmt, ru } from '../../i18n/ru';
 import { SimpleTable, Td } from '../owners/components/Fact';
 import { EntityLink } from '../../components/EntityLink';
@@ -131,6 +134,8 @@ export function CreateAdDialog(props: { onClose: () => void; isrc?: string }) {
   const [comment, setComment] = useState('');
   // the payer (D-169): every record names the own label whose book it charges; the switch of the header is the default
   const { labelId, setLabelId } = useLabelChoice();
+  // D-425: the expense charges one book of the payer (default: the book of the switch, else the main one)
+  const book = useBookChoice(labelId);
   const typedIsrc = isrc.trim();
   const items: AdItem[] = [
     {
@@ -139,6 +144,7 @@ export function CreateAdDialog(props: { onClose: () => void; isrc?: string }) {
       amount: amount.trim(),
       ...(comment.trim() ? { comment: comment.trim() } : {}),
       labelId,
+      ...(book.bookId ? { bookId: book.bookId } : {}),
     },
   ];
   const filled = ISRC.test(typedIsrc) && labelId !== '' && MONTH.test(month.trim()) && AMOUNT.test(amount.trim()) && /[1-9]/.test(amount);
@@ -166,6 +172,7 @@ export function CreateAdDialog(props: { onClose: () => void; isrc?: string }) {
       <TextField name="ad-month" label={t.create.month} value={month} onChange={setMonth} isRequired placeholder="2026-10" />
       <TextField name="ad-amount" label={t.create.amount} value={amount} onChange={setAmount} isRequired placeholder="40.00" />
       <LabelField name="ad-label" label={t.create.label} value={labelId} onChange={setLabelId} isRequired />
+      {book.needed ? <BookField name="ad-book" value={book.bookId} onChange={book.setBookId} books={book.books} /> : null}
       <span className="text-xs text-muted">{t.create.labelHint}</span>
       <TextField name="ad-comment" label={t.create.comment} value={comment} onChange={setComment} />
       {row ? (
@@ -204,6 +211,7 @@ export function BatchAdDialog(props: { onClose: () => void }) {
   const b = t.batch;
   const [text, setText] = useState('');
   const { labelId, setLabelId } = useLabelChoice(); // the payer of every line (D-169)
+  const book = useBookChoice(labelId); // D-425: and its book
   const rows = parseBatch(text);
   const good = rows.filter((r) => r.error === null);
   const bad = rows.filter((r) => r.error !== null);
@@ -213,6 +221,7 @@ export function BatchAdDialog(props: { onClose: () => void }) {
     amount: r.amount,
     ...(r.comment ? { comment: r.comment } : {}),
     labelId,
+    ...(book.bookId ? { bookId: book.bookId } : {}),
   }));
   // D-343: the lines with an error are shown and never sent; the rest is previewed, a repeat unchecked
   const flow = useAdsApply(items, {
@@ -236,6 +245,7 @@ export function BatchAdDialog(props: { onClose: () => void }) {
       }
     >
       <LabelField name="ad-batch-label" label={b.label} value={labelId} onChange={setLabelId} isRequired />
+      {book.needed ? <BookField name="ad-batch-book" value={book.bookId} onChange={book.setBookId} books={book.books} /> : null}
       <label className="flex flex-col gap-1 text-sm">
         {b.text}
         <textarea
@@ -314,16 +324,21 @@ export function EditAdDialog(props: { ad: AdView; onClose: () => void }) {
   const ad = props.ad;
   const own = useOwnLabels();
   const [labelId, setLabelId] = useState(ad.labelId);
+  // D-425: the book the expense charges; its own book until another is chosen
+  const books = useBooksOf(labelId);
+  const [pickedBook, setPickedBook] = useState(ad.bookId ?? '');
+  const bookId = books.some((x) => x.id === pickedBook) ? pickedBook : (books.find((x) => x.isMain)?.id ?? '');
+  const bookChanged = bookId !== '' && bookId !== (ad.bookId ?? '');
   const [comment, setComment] = useState(ad.comment);
   const [confirm, setConfirm] = useState(false);
   const labelChanged = labelId !== '' && labelId !== ad.labelId;
   const commentChanged = comment.trim() !== ad.comment;
   const nameOf = (id: string) => own.find((l) => l.id === id)?.name ?? id;
   const run = useAction(
-    () => api.ads.update(ad.id, { ...(labelChanged ? { labelId } : {}), ...(commentChanged ? { comment: comment.trim() } : {}) }),
+    () => api.ads.update(ad.id, { ...(labelChanged || bookChanged ? { labelId, ...(bookId ? { bookId } : {}) } : {}), ...(commentChanged ? { comment: comment.trim() } : {}) }),
     { invalidate: 'all', success: () => t.edit.toast },
   );
-  const filled = labelId !== '' && (labelChanged || commentChanged);
+  const filled = labelId !== '' && (labelChanged || bookChanged || commentChanged);
   return (
     <>
       <FormDialog
@@ -344,6 +359,7 @@ export function EditAdDialog(props: { ad: AdView; onClose: () => void }) {
       >
         <div className="text-sm">{expenseLine(ad)}</div>
         <LabelField name="ad-edit-label" label={t.edit.label} value={labelId} onChange={setLabelId} isRequired />
+        {books.length > 1 ? <BookField name="ad-edit-book" value={bookId} onChange={setPickedBook} books={books} /> : null}
         <span className="text-xs text-muted">{t.create.labelHint}</span>
         <TextField name="ad-edit-comment" label={t.create.comment} value={comment} onChange={setComment} />
       </FormDialog>

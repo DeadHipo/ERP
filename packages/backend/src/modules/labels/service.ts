@@ -32,6 +32,7 @@ export interface BookView {
   labelId: string;
   name: string;
   isMain: boolean;
+  createdAt: string;
   cabinets: string[];
 }
 
@@ -52,6 +53,7 @@ export function createLabelsService(db: Db, org: OrgScope) {
     labelId: b.labelId,
     name: b.name,
     isMain: b.isMain,
+    createdAt: b.createdAt,
     cabinets: cabinets.filter((c) => c.bookId === b.id).map((c) => c.account),
   });
   const view = (l: LabelRow, aliases: AliasRow[], accounts: AccountRow[], books: BookRow[], cabinets: BookCabinetRow[]): LabelView => ({

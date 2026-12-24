@@ -263,6 +263,8 @@ describe('two organizations behind the login: the API (D-170)', () => {
     answer: string;
     /** D-198: a cut of B's book */
     cut: string;
+    /** D-425: the main book of B's label */
+    book: string;
     /** D-238: a platform entry of B's recording */
     platform: string;
     /** D-266: a platform entry of B's release */
@@ -390,6 +392,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
       contract: cb.id, payee: payeeB.id, hold: holdB.id, answer: answerB.id, deal: dealB.id, buyoutItem: dealB.items[0].id,
       subl: sublB.id, sublTerm: sublTermsB.body.termIds[0], recoupTerm: recoupB.created[0], platform: platformB.id, releasePlatform: releasePlatformB.id,
       cut: (await ok('b', 'post', '/settlements/cuts', { labelId: lb.id, name: 'B cut Secret', cutDate: '2026-08-15' })).id,
+      book: lb.books[0].id,
       // D-171: a member of B and a (revoked) support grant of B
       member: (await ok('b', 'post', '/users', { login: `scope-bm-${sfx}`, password: PASSWORD, role: 'label_manager', labelIds: [lb.id] })).id,
       grant: (await ok('b', 'post', '/support', { login: users.sys })).id,
@@ -402,7 +405,7 @@ describe('two organizations behind the login: the API (D-170)', () => {
     return {
       owner: u(), artist: u(), artist2: u(), track: u(), document: u(), split: u(), participation: u(), label: u(),
       sublabel: u(), file: u(), operation: u(), zeroParticipant: u(), ad: u(), isrc: 'QZTST2698888',
-      upc: '2698800000001', account: '2799666', member: u(), grant: u(), pubFile: u(), songwriter: u(), song: u(), contract: u(), payee: u(), hold: u(), answer: u(), deal: u(), buyoutItem: u(), cut: u(), subl: u(), sublTerm: u(), recoupTerm: u(), platform: u(), releasePlatform: u(),
+      upc: '2698800000001', account: '2799666', member: u(), grant: u(), pubFile: u(), songwriter: u(), song: u(), contract: u(), payee: u(), hold: u(), answer: u(), deal: u(), buyoutItem: u(), cut: u(), book: u(), subl: u(), sublTerm: u(), recoupTerm: u(), platform: u(), releasePlatform: u(),
     };
   };
 
@@ -480,6 +483,10 @@ describe('two organizations behind the login: the API (D-170)', () => {
     'GET /labels': () => ({}),
     'POST /labels/:id/accounts': (x) => ({ params: { id: x.label }, body: { account: '2799777' } }),
     'POST /labels/:id/accounts/:account/remove': (x) => ({ params: { id: x.label, account: x.account } }),
+    'POST /labels/:id/books': (x) => ({ params: { id: x.label }, body: { name: 'Scope book' } }),
+    'PATCH /labels/books/:id': (x) => ({ params: { id: x.book }, body: { name: 'Scope book renamed' } }),
+    'POST /labels/books/:id/cabinets': (x) => ({ params: { id: x.book }, body: { account: '2799778' } }),
+    'POST /labels/books/:id/cabinets/:account/remove': (x) => ({ params: { id: x.book, account: x.account } }),
     'POST /labels/:id/aliases': (x) => ({ params: { id: x.sublabel }, body: { alias: 'Into A alias' } }),
     // D-232: the sublabel rule model removed (POST /labels/:id/rules, POST /labels/rules/:id/close)
     'GET /sources/files': (x) => ({ query: { label: x.label } }),

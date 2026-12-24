@@ -44,6 +44,7 @@ describe('operation coverage', () => {
         'POST /publishing-v2/songs/:id/isrcs', // D-317: the panel of a song sets its source through …/source
         'POST /publishing-v2/songs/:id/owner', // D-317
         'POST /publishing-v2/songs/:id/split', // D-317
+        'POST /settlements/answers', // D-426: the first payout needs no answer «pay»
       ].sort(),
     );
     for (const r of refusals) expect(r.reason.length).toBeGreaterThan(15);

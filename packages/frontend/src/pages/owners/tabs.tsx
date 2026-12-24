@@ -1,4 +1,5 @@
 import { TrackName } from '../../components/TrackName';
+import { bookQuery, useBook } from '../../lib/book';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Balance, OwnerDetail } from '@erp/shared/api-responses';
@@ -114,7 +115,8 @@ export function PublishingTab(props: { detail: OwnerDetail; balance: Balance | u
 
 /** P10 Операции: the owner's operations (`GET /settlements/operations?ownerId=`, under the label those of it, D-168) and «Аванс / вычет / кредит». */
 export function OperationsTab(props: { detail: OwnerDetail; balance: Balance | undefined; labelId?: string }) {
-  const query = useQuery(settlementQueries.operations({ ownerId: props.detail.owner.id, ...(props.labelId ? { label: props.labelId } : {}) }));
+  const { bookId } = useBook(); // D-425: the operations of the book of the view
+  const query = useQuery(settlementQueries.operations({ ownerId: props.detail.owner.id, ...(props.labelId ? { label: props.labelId } : {}), ...bookQuery(bookId) }));
   const [open, setOpen] = useState(false);
   const write = useWriteLabel(); // an operation is written under a label (D-168): closed under «Все»
   return (

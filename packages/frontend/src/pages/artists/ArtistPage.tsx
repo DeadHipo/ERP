@@ -9,6 +9,7 @@ import { StatusChip } from '../../components/StatusChip';
 import { useBreadcrumbLabel } from '../../components/breadcrumb-label';
 import { ru } from '../../i18n/ru';
 import { useLabel } from '../../lib/label';
+import { bookQuery, useBook } from '../../lib/book';
 import { AssignOwnerAction } from '../reference/artists/AssignOwnerAction';
 import { PeriodBar } from '../owners/components/PeriodBar';
 import { usePeriod } from '../work/OverviewPage';
@@ -29,8 +30,10 @@ export function ArtistPage() {
   const [period, setPeriod] = usePeriod();
   // the label view (D-168): the money and the operations of that label; the card stays whole
   const { labelId } = useLabel();
+  // the book of the view (D-425): the money of that book alone; under «Все книги» each book apart and the total
+  const { bookId } = useBook();
   const detail = useQuery(artistQueries.detail(id));
-  const balance = useQuery(artistQueries.balance(id, period, labelId));
+  const balance = useQuery(artistQueries.balance(id, { ...period, ...bookQuery(bookId) }, labelId));
   useBreadcrumbLabel(detail.data?.artist.pseudonym ?? id);
   return (
     <div data-testid="artist-page">

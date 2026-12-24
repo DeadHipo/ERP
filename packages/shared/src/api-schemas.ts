@@ -27,7 +27,11 @@ export type PeriodQuery = z.infer<typeof periodQuery>;
 export const labelQuery = z.object({
   label: z.string().optional().describe('Id of an own label: the answer restricted to that label (D-168); 404 unknown'),
 });
-export const labelPeriodQuery = periodQuery.extend(labelQuery.shape);
+/** D-425: one book of the label (the money is kept per book). */
+export const bookQuery = z.object({
+  book: z.string().optional().describe('Id of a book of the label (D-425): the money of that book alone; without it every book of the label; a book of another label is 400 book_not_of_label, unknown 404'),
+});
+export const labelPeriodQuery = periodQuery.extend(labelQuery.shape).extend(bookQuery.shape);
 /** `GET /zero/participants/:id/balance` (D-304, D-307): `detail=1` adds the breakdown (tracks, publishing, operations, advances, ads). */
 export const zeroBalanceQuery = labelQuery.extend({
   detail: z.enum(['0', '1']).optional().describe('1 = also the breakdown of the position (D-307)'),
@@ -176,7 +180,8 @@ export const cancelBuyoutBody = z.object({ reason: z.string().trim().min(1).desc
 /** `POST /buyouts/:id/closing` (D-335): the closing of one seller in one book; 0 removes it. */
 export const setBuyoutClosingBody = z.object({
   artistId: z.string().min(1).describe('The seller (a pseudonym of a live item of the deal)'),
-  bookLabelId: z.string().min(1).describe('The book (own label) the closing lands in'),
+  bookLabelId: z.string().min(1).optional().describe('The own label of the book the closing lands in (its only book; with several books name bookId)'),
+  bookId: z.string().min(1).optional().describe('The book the closing lands in (D-425)'),
   amount: z.string().regex(/^\d+(\.\d{1,2})?$/, 'expected a non-negative USD amount with up to 2 decimals').describe('What the seller\'s position gains (USD ≥ 0; 0 removes the closing)'),
   comment: z.string().trim().max(500).nullish(),
 });
@@ -215,7 +220,8 @@ export const createOperationBody = z.object({
   paymentProofId: z.string().nullish(),
   operationRef: z.string().nullish(),
   comment: z.string().min(1),
-  labelId: z.string().nullish().describe('The own label the operation belongs to (D-168): required, 400 label_required without it'),
+  labelId: z.string().nullish().describe('The own label the operation belongs to (D-168): required (or bookId), 400 label_required without it'),
+  bookId: z.string().nullish().describe('The book of the label the record goes into (D-425); a label with one book needs none, with several 400 book_required; a book of another label 400 book_not_of_label'),
   area: z
     .enum(['master', 'publishing'])
     .optional()
@@ -225,6 +231,7 @@ export const createOperationBody = z.object({
 
 export const createPayoutBody = z.object({
   labelId: z.string().optional().describe('The own label the payout is made under (D-168): pays the payable of its book; 400 label_required without it'),
+  bookId: z.string().optional().describe('The book that is paid (D-425): each book is paid by its own payout; a label with several books needs it (400 book_required)'),
   comment: z.string().optional(),
   area: z
     .enum(['master', 'publishing', 'all'])
@@ -239,6 +246,7 @@ export const createPayoutBody = z.object({
 /** `PATCH /settlements/operations/:id` (D-168): the label of an existing operation; the reason is required (D-173). */
 export const setOperationLabelBody = z.object({
   labelId: z.string().min(1),
+  bookId: z.string().min(1).optional().describe('The book of that label the operation moves to (D-425); a label with one book needs none'),
   reason: z.string().optional().describe('Why the label changes (D-173): required, 400 reason_required without it; kept in the audit summary'),
 });
 export const proofBody = z.object({ fileRef: z.string().min(1), title: z.string().optional() });
@@ -323,6 +331,7 @@ export const operationsQuery = z.object({
   to: date.optional().describe('Last day or month of the period'),
   ...pageQuery.shape,
   ...labelQuery.shape,
+  ...bookQuery.shape,
 });
 
 /** `GET /owners`, `GET /artists`: the list, restricted to the owners / pseudonyms visible under a label (D-168). */
@@ -501,6 +510,13 @@ export const createLabelBody = z.object({ name: z.string().min(1) });
 export const addAliasBody = z.object({ alias: z.string().min(1) });
 /** `POST /labels/:id/accounts` (D-168): a Believe account of an own label. */
 export const addAccountBody = z.object({ account: z.string().min(1) });
+/** `POST /labels/:id/books` (D-425): a new book of a label, empty; its cabinets are Believe accounts of the label. */
+export const createBookBody = z.object({
+  name: z.string().trim().min(1).max(200).describe('The name of the book, unique in the organization'),
+  cabinets: z.array(z.string().trim().min(1)).max(50).optional().describe('The Believe accounts whose reports may be loaded into the book'),
+});
+/** `PATCH /labels/books/:id` (D-425). */
+export const renameBookBody = z.object({ name: z.string().trim().min(1).max(200) });
 export const closeValidToBody = z.object({ validTo: date });
 
 // ---- participations (D-126, D-129) ----
@@ -687,6 +703,7 @@ export const adExpenseInput = z
     month: month.describe('The month of the expense, YYYY-MM'),
     amount: adAmount.describe('USD, > 0, up to 12 decimals'),
     labelId: z.string().optional().describe('The payer (D-169): the own label whose book the expense charges; required (row error label_required)'),
+    bookId: z.string().optional().describe('The book of the payer the expense charges (D-425); a label with one book needs none (row error book_required with several)'),
     comment: z.string().max(2000).optional().describe('Free text'),
   })
   .strict();
@@ -700,10 +717,11 @@ export const adsBatchBody = z.strictObject({
 export const updateAdBody = z
   .object({
     labelId: z.string().min(1).optional().describe('The payer (D-169): an own label'),
+    bookId: z.string().min(1).optional().describe('The book the expense charges (D-425)'),
     comment: z.string().optional().describe('Free text'),
   })
   .strict()
-  .refine((b) => b.labelId !== undefined || b.comment !== undefined, 'labelId or comment');
+  .refine((b) => b.labelId !== undefined || b.bookId !== undefined || b.comment !== undefined, 'labelId, bookId or comment');
 export const deactivateAdBody = z.object({ reason: z.string().min(1).describe('Why the record is deactivated (not kept in the audit)') });
 export const adsQuery = z.object({
   isrc: z.string().optional().describe('Only this ISRC'),
@@ -713,6 +731,7 @@ export const adsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(5000).optional().describe('Rows of the page'),
   offset: z.coerce.number().int().min(0).optional().describe('Rows to skip from the start of the list'),
   ...labelQuery.shape,
+  ...bookQuery.shape,
 });
 /** `GET /ads/catalog` (D-342): one page of the ISRCs with active expenses, found, filtered and sorted on the server. */
 export const adsCatalogQuery = labelQuery.extend({
@@ -1033,6 +1052,7 @@ export const admissionQuery = z.object({
   ownerId: z.string().optional().describe('Only this owner (id)'),
   label: z.string().optional().describe('Id of an own label: the owners of the book and the holds / answers of it (or of every book); a manager must name one'),
   active: z.enum(['true', 'false']).optional().describe('true (default): only the active rows; false: every row'),
+  ...bookQuery.shape,
 });
 export const setPayeeBody = z.object({
   ownerId: z.string(),
@@ -1046,7 +1066,8 @@ export const setPayeeBody = z.object({
 export const createHoldBody = z.object({
   ownerId: z.string(),
   artistId: z.string().min(1).nullish().describe('D-292, D-362: the pseudonym of the owner the hold is on (required, 400 artist_required without it): it closes the payout of this pseudonym'),
-  labelId: z.string().nullish().describe('The book the hold acts in; empty = every book'),
+  labelId: z.string().nullish().describe('The label the hold acts in; empty = every book'),
+  bookId: z.string().nullish().describe('The book the hold acts in (D-425); a label with one book needs none'),
   kind: z.enum(['decision', 'artist_request', 'question', 'dispute']),
   blocks: z.boolean().optional().describe('Default: true, a dispute false'),
   reason: z.string().trim().min(1).max(4000),
@@ -1098,6 +1119,7 @@ export const PAYROLL_SHEETS = ['payroll', 'waiting', 'buyouts', 'control'] as co
 export const payrollQuery = z.object({
   ...pageQuery.shape,
   label: z.string().optional().describe('Id of an own label (required: 400 label_required; the payroll is the book of a label)'),
+  ...bookQuery.shape,
   ...asOfShape,
   area: z.enum(['master', 'publishing', 'all']).default('master').describe('The area of the payroll: master by default (the button), publishing, all'),
   format: z.enum(['json', 'csv']).default('json').describe('json: every sheet; csv: one sheet (UTF-8 with BOM, `;`, every field quoted, decimal point)'),
@@ -1108,7 +1130,7 @@ export type PayrollQuery = z.infer<typeof payrollQuery>;
 // ---- the cuts (D-198): a label's book at a moment ----
 
 /** `GET /settlements/cuts`: the cuts of one book, or of every book. */
-export const cutListQuery = z.object({ label: z.string().optional().describe('Id of an own label; without it every book') });
+export const cutListQuery = z.object({ label: z.string().optional().describe('Id of an own label; without it every book'), ...bookQuery.shape });
 
 const cutBounds = {
   masterTo: date.optional().describe('Believe: report months before this day are inside (floored to the first day of its month; default the month of cutDate)'),
@@ -1120,6 +1142,7 @@ const cutBounds = {
 /** `POST /settlements/cuts`: a new cut of a book; the bounds default from the date. */
 export const createCutBody = z.object({
   labelId: z.string().min(1).describe('Id of an own label: the book of the cut'),
+  bookId: z.string().min(1).optional().describe('The book of the cut (D-425); a label with one book needs none'),
   name: z.string().trim().min(1).max(200),
   cutDate: date.describe('The moment: operations dated up to this day are inside'),
   ...cutBounds,

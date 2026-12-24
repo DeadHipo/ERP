@@ -16,7 +16,7 @@ import { UploadForm } from '../../../components/fields/UploadForm';
 import { notifyError } from '../../../components/toast';
 import { fmt, ru } from '../../../i18n/ru';
 import { formatMoney } from '../../../lib/money';
-import { useWriteLabel } from '../../../lib/label';
+import { useWriteBook } from '../../../lib/book';
 import { importColumns } from './import-grid';
 import { downloadTemplate } from './template';
 
@@ -31,7 +31,8 @@ const TOTALS = ['rows', 'create', 'unchanged', 'errors', 'warnings'] as const;
  * drops the preview. Entered from P20 only (no sidebar item).
  */
 export function OperationImportPage() {
-  const write = useWriteLabel();
+  // D-425: the rows land in one book: closed under «Все» and under «Все книги» of a label with several books
+  const write = useWriteBook();
   const own = useOwnLabels();
   const [file, setFile] = useState<File | null>(null);
   const [documentId, setDocumentId] = useState<string | null>(null);
@@ -42,17 +43,17 @@ export function OperationImportPage() {
     setPreview(null);
     setResult(null);
     setFile(null);
-  }, [write.labelId]);
+  }, [write.labelId, write.bookId]);
   const previewRun = useMutation({
-    mutationFn: (f: File) => api.settlements.importFile(f, write.labelId, true, documentId ?? undefined),
+    mutationFn: (f: File) => api.settlements.importFile(f, write.labelId, true, documentId ?? undefined, write.bookId),
     onError: (e) => notifyError(e),
   });
-  const apply = useAction((f: File) => api.settlements.importFile(f, write.labelId, false, documentId ?? undefined), {
+  const apply = useAction((f: File) => api.settlements.importFile(f, write.labelId, false, documentId ?? undefined, write.bookId), {
     invalidate: 'all',
     success: (r) => fmt(t.applied, { operations: r.result?.operationIds.length ?? 0, proofs: r.result?.proofIds.length ?? 0 }),
   });
   const columns = useMemo(() => importColumns(), []);
-  const labelName = own.find((l) => l.id === write.labelId)?.name ?? '';
+  const labelName = write.bookName || (own.find((l) => l.id === write.labelId)?.name ?? '');
   const required = OPERATION_IMPORT_COLUMNS.filter((c) => c.required).map((c) => c.name);
   const totals = preview?.totals;
   const nothing = totals !== undefined && totals.create === 0;

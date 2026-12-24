@@ -10,6 +10,7 @@ import { StatusChip } from '../../components/StatusChip';
 import { useBreadcrumbLabel } from '../../components/breadcrumb-label';
 import { fmt, ru } from '../../i18n/ru';
 import { useLabel } from '../../lib/label';
+import { bookQuery, useBook } from '../../lib/book';
 import { usePeriod } from '../work/OverviewPage';
 import { BalanceTab } from './BalanceTab';
 import { AdmissionTab } from './AdmissionTab';
@@ -49,7 +50,9 @@ export function OwnerPage() {
     // another label (or a deleted cut): the cut of the old one goes
   }, [cuts.data, cut]);
   // a cut is read only once it is known to be of the label in view (else a switch would ask the old cut: 409)
-  const moneyPeriod = cut ? { ...period, cut: cut.id } : { ...period, ...asOfQuery(asOf) };
+  // the book of the view (D-425); a cut is a state of its own book, so it carries none
+  const { bookId } = useBook();
+  const moneyPeriod = cut ? { ...period, cut: cut.id } : { ...period, ...asOfQuery(asOf), ...bookQuery(bookId) };
   const balance = useQuery({ ...ownerQueries.balance(id, moneyPeriod, labelId), enabled: !cutId || cuts.data !== undefined });
   // the cut and the month in one URL update (two updates in a row: the second would restore the first's parameter)
   const [, setParams] = useSearchParams();

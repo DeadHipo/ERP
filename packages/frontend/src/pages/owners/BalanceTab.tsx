@@ -334,7 +334,7 @@ export function LabelBooks(props: { books: Balance['byLabel'] }) {
     <Section title={t.byLabel} testId="by-label">
       <SimpleTable head={[c.label, c.earned, c.waiting, c.recouped, c.adsCharged, c.paid, c.returns, c.credits, k.buyouts, k.writtenOff, k.adjustments, c.payable, t.payableShown]}>
         {Object.entries(props.books).map(([label, v]) => (
-          <tr key={label} data-testid={`by-label-${label}`} data-label-id={v.labelId ?? ''}>
+          <tr key={label} data-testid={`by-label-${label}`} data-label-id={v.labelId ?? ''} data-book-id={v.bookId ?? ''}>
             <Td>{label === '?' ? t.unmappedLabel : label}</Td>
             {(['earned', 'waiting', 'recouped', 'adsCharged', 'paid', 'returns', 'credits', 'buyouts', 'writtenOff', 'adjustments', 'payable', 'payableShown'] as const).map((f) => (
               <Td key={f} col={f}>
@@ -344,6 +344,12 @@ export function LabelBooks(props: { books: Balance['byLabel'] }) {
           </tr>
         ))}
       </SimpleTable>
+      {/* D-425: the books are never set against each other */}
+      {Object.keys(props.books).length > 1 ? (
+        <p className="mt-1 text-xs text-muted" data-testid="books-total-help">
+          {ru.shell.book.totalHelp}
+        </p>
+      ) : null}
     </Section>
   );
 }

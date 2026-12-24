@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Balance, Hold, OwnerDetail, Payee, PayoutAnswer } from '@erp/shared/api-responses';
-import { ANSWER_DECISIONS, HOLD_KINDS, PAYEE_CHANNELS } from '@erp/shared/api-responses';
+import type { Balance, Hold, OwnerDetail, Payee } from '@erp/shared/api-responses';
+import { HOLD_KINDS, PAYEE_CHANNELS } from '@erp/shared/api-responses';
 import * as api from '../../api/client';
 import { useAction } from '../../api/queries/core';
 import { settlementQueries } from '../../api/queries/settlements';
 import { ActionButton } from '../../components/ActionButton';
 import { FormDialog } from '../../components/FormDialog';
+import { BookField } from '../../components/fields/BookField';
+import { useBookChoice, useBookNames } from '../../lib/book';
 import { useOwnLabels } from '../../components/LabelSwitch';
 import { Money } from '../../components/Money';
 import { QueryView } from '../../components/PageState';
@@ -23,7 +25,6 @@ const t = ru.operations.admission;
 const d = t.dialogs;
 type Active =
   | { kind: 'payee' }
-  | { kind: 'answer' }
   | { kind: 'threshold' }
   | { kind: 'reason'; what: 'payee' | 'hold' | 'answer'; id: string };
 
@@ -38,7 +39,9 @@ export function AdmissionTab(props: { detail: OwnerDetail; balance: Balance | un
   const list = useQuery(settlementQueries.admission({ ownerId, active: 'false' }));
   const [active, setActive] = useState<Active | null>(null);
   const own = useOwnLabels();
-  const bookName = (id: string | null) => (id ? (own.find((l) => l.id === id)?.name ?? id) : d.everyBook);
+  // D-425: a hold and an answer act in a book; a row before the books names its label, none = every book
+  const nameOfBook = useBookNames();
+  const bookName = (r: { labelId: string | null; bookId?: string | null | undefined }) => nameOfBook(r.bookId) ?? (r.labelId ? (own.find((l) => l.id === r.labelId)?.name ?? r.labelId) : d.everyBook);
   const adm = props.balance?.admission;
   const gate = props.balance?.payout;
   return (
@@ -114,7 +117,7 @@ export function AdmissionTab(props: { detail: OwnerDetail; balance: Balance | un
                         <Td col="period">{h.period ?? '—'}</Td>
                         <Td col="reviewOn">{h.reviewOn ?? '—'}</Td>
                         <Td col="since">{h.since}</Td>
-                        <Td col="label">{bookName(h.labelId)}</Td>
+                        <Td col="label">{bookName(h)}</Td>
                         <Td col="status">{t.holdStatus[h.status]}{h.releasedReason ? ` · ${h.releasedReason}` : ''}</Td>
                         <Td>
                           {h.status === 'active' ? (
@@ -131,11 +134,6 @@ export function AdmissionTab(props: { detail: OwnerDetail; balance: Balance | un
               <Section
                 title={t.answers.title}
                 testId="admission-answers"
-                toolbar={
-                  <ActionButton name="create-answer" op="POST /settlements/answers" variant="secondary" onPress={() => setActive({ kind: 'answer' })}>
-                    {t.answers.add}
-                  </ActionButton>
-                }
               >
                 {data.answers.length === 0 ? (
                   <span className="text-sm text-muted" data-testid="answers-none">
@@ -153,7 +151,7 @@ export function AdmissionTab(props: { detail: OwnerDetail; balance: Balance | un
                         <Td col="why">{a.why}</Td>
                         <Td col="about">{a.about || '—'}</Td>
                         <Td col="by">{a.answeredBy}</Td>
-                        <Td col="label">{bookName(a.labelId)}</Td>
+                        <Td col="label">{bookName(a)}</Td>
                         <Td>
                           {a.active ? (
                             <ActionButton name={`deactivate-answer-${a.id}`} op="POST /settlements/answers/:id/deactivate" compact variant="secondary" onPress={() => setActive({ kind: 'reason', what: 'answer', id: a.id })}>
@@ -186,7 +184,6 @@ export function AdmissionTab(props: { detail: OwnerDetail; balance: Balance | un
         </span>
       </Section>
       {active?.kind === 'payee' ? <PayeeDialog ownerId={ownerId} onClose={() => setActive(null)} /> : null}
-      {active?.kind === 'answer' ? <AnswerDialog ownerId={ownerId} artists={props.detail.artists} labelId={props.labelId} due={gate && props.detail.artists.length === 1 ? centsToText(gate.amountCents) : ''} onClose={() => setActive(null)} /> : null}
       {active?.kind === 'threshold' ? <ThresholdDialog detail={props.detail} onClose={() => setActive(null)} /> : null}
       {active?.kind === 'reason' ? <ReasonDialog what={active.what} id={active.id} onClose={() => setActive(null)} /> : null}
     </div>
@@ -223,6 +220,8 @@ function PayeeDialog(props: { ownerId: string; onClose: () => void }) {
 
 /** The dialog of a new hold (D-176); D-292: `artistId` puts it on a pseudonym (the page of the pseudonym opens it). */
 export function HoldDialog(props: { ownerId: string; artistId?: string; labelId: string; onClose: () => void }) {
+  // D-425: a hold acts in one book; a label with several books asks which (default: the book of the switch, else the main one)
+  const book = useBookChoice(props.labelId);
   const [kind, setKind] = useState<Hold['kind']>('decision');
   const [blocks, setBlocks] = useState(true);
   const [reason, setReason] = useState('');
@@ -237,6 +236,7 @@ export function HoldDialog(props: { ownerId: string; artistId?: string; labelId:
         ownerId: props.ownerId,
         ...(props.artistId ? { artistId: props.artistId } : {}),
         labelId: props.labelId || null,
+        ...(props.labelId && book.bookId ? { bookId: book.bookId } : {}),
         kind,
         blocks,
         reason: reason.trim(),
@@ -260,6 +260,7 @@ export function HoldDialog(props: { ownerId: string; artistId?: string; labelId:
         </ActionButton>
       }
     >
+      {book.needed ? <BookField name="hold-book" value={book.bookId} onChange={book.setBookId} books={book.books} /> : null}
       <SelectField name="hold-kind" label={d.kind} value={kind} onChange={(v) => { setKind(v as Hold['kind']); setBlocks(v !== 'dispute'); }} options={HOLD_KINDS.map((k) => ({ id: k, label: t.holdKinds[k] }))} />
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={blocks} onChange={(e) => setBlocks(e.target.checked)} data-testid="field-hold-blocks" />
@@ -271,40 +272,6 @@ export function HoldDialog(props: { ownerId: string; artistId?: string; labelId:
       <TextField name="hold-period" label={d.period} value={period} onChange={setPeriod} />
       <TextField name="hold-review-on" label={d.reviewOn} type="date" value={reviewOn} onChange={setReviewOn} />
       <TextField name="hold-since" label={d.since} type="date" value={since} onChange={setSince} isRequired />
-    </FormDialog>
-  );
-}
-
-/** D-362: an answer «pay» names its pseudonym (one of the owner's); it opens the first payout of that pseudonym only. */
-export function AnswerDialog(props: { ownerId: string; artists: { id: string; pseudonym: string }[]; labelId: string; due: string; onClose: () => void }) {
-  const [artistId, setArtistId] = useState(props.artists.length === 1 ? (props.artists[0]?.id ?? '') : '');
-  const [due, setDue] = useState(props.due);
-  const [decision, setDecision] = useState<PayoutAnswer['decision']>('pay');
-  const [why, setWhy] = useState('');
-  const [about, setAbout] = useState('');
-  const [by, setBy] = useState('');
-  const run = useAction(
-    () => api.settlements.createAnswer({ ownerId: props.ownerId, artistId, labelId: props.labelId || null, due: due.trim(), decision, why: why.trim(), about: about.trim(), answeredBy: by.trim() }),
-    { invalidate: 'all', success: () => t.toasts.answer },
-  );
-  return (
-    <FormDialog
-      isOpen
-      onOpenChange={(o) => (o ? null : props.onClose())}
-      title={d.answerTitle}
-      subtitle={d.answerSubtitle}
-      footer={
-        <ActionButton name="answer-submit" op="POST /settlements/answers" isPending={run.isPending} isDisabled={artistId === '' || due.trim() === '' || why.trim() === '' || by.trim() === ''} onPress={() => run.mutate(undefined, { onSuccess: props.onClose })}>
-          {d.submit}
-        </ActionButton>
-      }
-    >
-      <SelectField name="answer-artist" label={d.answerArtist} value={artistId} onChange={setArtistId} options={props.artists.map((a) => ({ id: a.id, label: a.pseudonym }))} />
-      <TextField name="answer-due" label={d.due} value={due} onChange={setDue} isRequired />
-      <SelectField name="answer-decision" label={d.decision} value={decision} onChange={(v) => setDecision(v as PayoutAnswer['decision'])} options={ANSWER_DECISIONS.map((k) => ({ id: k, label: t.decisions[k] }))} />
-      <TextField name="answer-why" label={d.why} value={why} onChange={setWhy} isRequired />
-      <TextField name="answer-about" label={d.about} value={about} onChange={setAbout} />
-      <TextField name="answer-by" label={d.answeredBy} value={by} onChange={setBy} isRequired />
     </FormDialog>
   );
 }

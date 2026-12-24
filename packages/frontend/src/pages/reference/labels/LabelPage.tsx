@@ -13,6 +13,7 @@ import { QueryView } from '../../../components/PageState';
 import { TextField } from '../../../components/fields/TextField';
 import { fmt, ru } from '../../../i18n/ru';
 import { AddAccountDialog, RemoveAccountDialog } from './AccountDialogs';
+import { Books } from './Books';
 
 const t = ru.reference.labels;
 
@@ -96,6 +97,7 @@ export function LabelPage() {
                     </ul>
                   )}
                 </section>
+              <Books label={l} />
               {dialog?.kind === 'alias' ? <AddAliasDialog label={l} onClose={close} /> : null}
               {dialog?.kind === 'account' ? <AddAccountDialog label={l} onClose={close} /> : null}
               {dialog?.kind === 'remove' ? <RemoveAccountDialog label={l} account={dialog.account} onClose={close} /> : null}

@@ -377,11 +377,23 @@ export type ParticipationListItem = z.infer<typeof participationListSchema>['ite
 
 // ---- labels ----
 
+/** A book of a label (D-425): all the finances; a new book starts at zero. */
+export const bookSchema = z.object({
+  id: z.string(),
+  labelId: z.string().describe(D.labelId),
+  name: z.string().describe('The name of the book, unique in the organization; the main book is named like its label'),
+  isMain: z.boolean().describe('The main book of the label: where its history lives'),
+  cabinets: z.array(z.string()).describe('The Believe accounts whose reports may be loaded into the book; one account may serve several books of its label'),
+  createdAt: timestamp,
+});
+export type Book = z.infer<typeof bookSchema>;
+
 export const labelSchema = z.object({
   id: z.string(),
   name: z.string(),
   aliases: z.array(z.string()).describe('Believe label strings that lead to this label'),
   accounts: z.array(z.string()).describe('The Believe accounts registered under the label (D-168)'),
+  books: z.array(bookSchema).describe('The books of the label (D-425), the main one first: the money is kept per book and nothing nets between books'),
 });
 /** Every label is an own label since D-232; the list item is the label. */
 export const labelListItemSchema = labelSchema;
@@ -523,6 +535,8 @@ export const sourceFileSchema = z.object({
   grossTotal: money.nullable().describe(D.grossTotal),
   uploadedBy: z.string().describe('The operator (X-Operator) who uploaded the file, or the loading script'),
   labelId: z.string().nullable().describe('The own label the file was loaded under (D-169); null = loaded before the labels'),
+  bookId: z.string().nullable().optional().describe('The book of the record (D-425): the money is kept per book; null = without a label'),
+  bookName: z.string().nullable().optional().describe('The name of the book (D-425)'),
   createdAt: timestamp,
   updatedAt: timestamp,
 });
@@ -1458,6 +1472,8 @@ const kindBookFields = {
 /** The book of one label of an owner (D-168): every money field of `total`, partitioned by label. */
 export const labelBookSchema = z.object({
   labelId: z.string().nullable().describe('null = without a label (an unmapped label string, publishing, an operation or a charge without a label)'),
+  bookId: z.string().nullable().optional().describe('The book of the record (D-425): the money is kept per book; null = without a label'),
+  bookName: z.string().nullable().optional().describe('The name of the book (D-425)'),
   earned: money.describe(D.earned),
   waiting: money.describe(D.waiting),
   recouped: money.describe('By the label of the income consumed: a position under a label is recouped from that label only'),
@@ -1502,6 +1518,8 @@ export const holdSchema = z.object({
   artistId: z.string().nullable().optional().describe('D-292, D-362: the pseudonym the hold is on (always named since D-362)'),
   pseudonym: z.string().nullable().optional().describe('The name of that pseudonym, where the answer names it'),
   labelId: z.string().nullable().describe('The book the hold acts in; null = every book'),
+  bookId: z.string().nullable().optional().describe('The book of the record (D-425): the money is kept per book; null = without a label'),
+  bookName: z.string().nullable().optional().describe('The name of the book (D-425)'),
   kind: z.enum(HOLD_KINDS).describe('decision, artist_request, question or dispute: what holds the payout'),
   blocks: z.boolean().describe('Closes the payout (a hold, a dispute that blocks the row) or informs only'),
   reason: z.string().describe(D.reason),
@@ -1649,6 +1667,7 @@ export const balanceSchema = z.object({
         z.string(),
         z.object({
           labelId: z.string().nullable().describe(D.labelId),
+          bookId: z.string().nullable().optional().describe('The book (D-425)'),
           earned: money.describe(D.earned),
           waiting: money.describe(D.waiting),
           recouped: money.describe(D.recouped),
@@ -1689,6 +1708,7 @@ export const balanceSchema = z.object({
       scope: recoupScopeSchema.describe('Which income may recoup it'),
       date,
       labelId: z.string().nullable().describe('The label of the operation (D-168); null = recouped from any income'),
+      bookId: z.string().nullable().optional().describe('The book (D-425): the position is recouped from the income of this book only'),
     }),
   ).describe('Advances and deductions of the owner: what is recouped from income'),
   ads: z
@@ -1701,6 +1721,7 @@ export const balanceSchema = z.object({
         role: z.enum(['artist']).describe('artist: the recovered part of a pseudonym (the sublabel bearer left with D-232)').describe(D.role),
         amount: money.describe('The charge'),
         labelId: z.string().nullable().describe("The label of record of the expense (D-168); null = none"),
+        bookId: z.string().nullable().optional().describe('The book (D-425): the position is recouped from the income of this book only'),
       }),
     )
     .describe('Advertising charged to the owner (D-157): taken off payable at once, newest month first'),
@@ -1761,6 +1782,7 @@ export const artistBalanceSchema = z.object({
       z.string(),
       z.object({
         labelId: z.string().nullable().describe(D.labelId),
+        bookId: z.string().nullable().optional().describe('The book (D-425)'),
         earned: money.describe(D.earned),
         waiting: money.describe(D.waiting),
         recouped: money.describe(D.recouped),
@@ -1965,6 +1987,8 @@ export const operationSchema = z.object({
     .enum(['payout', 'recoupable_payout', 'deduction', 'credit', 'return'])
     .describe('The alias of `kind` before D-173 (`recoupable_payout` = `advance`)'),
   labelId: z.string().nullable().describe('The own label of the operation (D-168); null = without a label'),
+  bookId: z.string().nullable().optional().describe('The book of the record (D-425): the money is kept per book; null = without a label'),
+  bookName: z.string().nullable().optional().describe('The name of the book (D-425)'),
   kind: z.enum(OPERATION_KINDS).describe('The stored kind of the operation (D-173)'),
   labelSource: z
     .enum(LABEL_SOURCES)
@@ -2074,6 +2098,8 @@ export const buyoutClosingSchema = z.object({
         z.object({
           labelId: z.string().nullable().describe('The book (own label) of the closing; null = files without a label'),
           labelName: z.string().nullable().describe('The name of the book'),
+          bookId: z.string().nullable().optional().describe('The book of the closing (D-425)'),
+          bookName: z.string().nullable().optional().describe('The name of the book (D-425)'),
           recommended: money.describe("The seller's confirmed row money on the bought ISRCs before the bound month (USD, cents)"),
           closing: z
             .object({ operationId: z.string().describe('The adjustment operation of the closing'), amount: money.describe("What the seller's position gains (USD)"), date, comment: z.string(), createdAt: z.string() })
@@ -2393,6 +2419,8 @@ export const payoutSnapshotSchema = z.object({
   computedAt: timestamp,
   ownerId: z.string().describe(D.ownerId),
   labelId: z.string().optional().describe('The label the payout was made under (D-168); absent in snapshots before it'),
+  bookId: z.string().nullable().optional().describe('The book of the record (D-425): the money is kept per book; null = without a label'),
+  bookName: z.string().nullable().optional().describe('The name of the book (D-425)'),
   labelName: z.string().optional().describe(D.labelName),
   amountCents: z.number().int().describe(D.amountCents),
   area: z.enum(['master', 'publishing', 'all']).optional().describe('The area paid (D-173); absent in snapshots before it').describe(D.area),
@@ -2513,6 +2541,8 @@ export const adExpenseSchema = z.object({
   month,
   amount: money.describe('USD, up to 12 decimals'),
   labelId: z.string().describe('The payer (D-169): the own label whose book the expense charges'),
+  bookId: z.string().nullable().optional().describe('The book of the record (D-425): the money is kept per book; null = without a label'),
+  bookName: z.string().nullable().optional().describe('The name of the book (D-425)'),
   comment: z.string(),
   createdAt: timestamp,
   active: z.boolean(),
@@ -3362,6 +3392,8 @@ export type Payroll = z.infer<typeof payrollSchema>;
 export const cutSchema = z.object({
   id: z.string(),
   labelId: z.string().describe('The book of the cut (an own label)'),
+  bookId: z.string().nullable().optional().describe('The book of the record (D-425): the money is kept per book; null = without a label'),
+  bookName: z.string().nullable().optional().describe('The name of the book (D-425)'),
   name: z.string(),
   cutDate: date.describe('The moment: operations dated up to this day are inside, plus those attributed to this or an earlier cut'),
   masterTo: date.describe('Believe: report months before this first day are inside'),
@@ -3421,6 +3453,8 @@ export const ownerCutsSchema = z.object({
   labels: z.array(
     z.object({
       labelId: z.string().describe(D.labelId),
+      bookId: z.string().optional().describe('The book of the section (D-425)'),
+      bookName: z.string().optional().describe('The name of the book (D-425)'),
       cuts: z.array(
         z.object({
           cut: cutSchema,

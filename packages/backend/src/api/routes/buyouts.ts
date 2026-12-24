@@ -30,7 +30,7 @@ export function buyoutsRouter(facade: Facade) {
   r.get('/buyouts/:id/closing', async (req, res) => res.json(await facade.getBuyoutClosing(param(req, 'id'))));
   r.post('/buyouts/:id/closing', async (req, res) => {
     const { bookLabelId, ...body } = parse(S.setBuyoutClosingBody, req.body);
-    res.json(await facade.setBuyoutClosing(param(req, 'id'), { ...body, labelId: bookLabelId }, operator(res)));
+    res.json(await facade.setBuyoutClosing(param(req, 'id'), { ...body, labelId: bookLabelId }, operator(res))); // `bookId` rides in the body (D-425)
   });
   r.get('/buyouts/:id', async (req, res) => res.json(await facade.getBuyout(param(req, 'id'))));
   r.patch('/buyouts/:id', async (req, res) => {

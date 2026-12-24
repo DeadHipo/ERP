@@ -5,6 +5,9 @@ import { ActionButton } from '../../../components/ActionButton';
 import { FormDialog } from '../../../components/FormDialog';
 import { useOwnLabels } from '../../../components/LabelSwitch';
 import { LabelField, useLabelChoice } from '../../../components/fields/LabelField';
+import { BookField } from '../../../components/fields/BookField';
+import { useBookChoice } from '../../../lib/book';
+
 import { TextField } from '../../../components/fields/TextField';
 import { fmt, ru } from '../../../i18n/ru';
 
@@ -21,8 +24,10 @@ const r = ru.operations.relabel;
 export function SetOperationLabelDialog(props: { operationId: string; currentLabel?: string | null; onClose: () => void }) {
   const { labelId, setLabelId, labelName: name } = useLabelChoice();
   const own = useOwnLabels();
+  // D-425: the operation moves to one book of the label
+  const book = useBookChoice(labelId);
   const [reason, setReason] = useState('');
-  const run = useAction(() => api.settlements.setLabel(props.operationId, { labelId, reason: reason.trim() }), {
+  const run = useAction(() => api.settlements.setLabel(props.operationId, { labelId, ...(book.bookId ? { bookId: book.bookId } : {}), reason: reason.trim() }), {
     invalidate: 'all',
     success: (o) =>
       o.fromLabelId
@@ -54,6 +59,7 @@ export function SetOperationLabelDialog(props: { operationId: string; currentLab
         </div>
       ) : null}
       <LabelField name="op-label" label={t.setLabelField} value={labelId} onChange={setLabelId} isRequired />
+      {book.needed ? <BookField name="op-book" value={book.bookId} onChange={book.setBookId} books={book.books} /> : null}
       <TextField name="op-label-reason" label={r.reason} value={reason} onChange={setReason} isRequired />
     </FormDialog>
   );

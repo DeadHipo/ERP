@@ -484,6 +484,21 @@ const OPERATOR = 'contract-test';
       params: { id: own.id, account: '2799001' },
     });
     expect(withoutAccount.accounts).toEqual([]);
+    // D-425: the books of a label: a new book with a cabinet, renamed, the cabinet detached and attached again
+    expect(own.books).toMatchObject([{ labelId: own.id, name: own.name, isMain: true, cabinets: [] }]);
+    const withBook = await call('post', '/labels/:id/books', { params: { id: own.id }, body: { name: 'Contract book', cabinets: ['2799003'] } });
+    expect(withBook.books.map((b: { name: string; isMain: boolean; cabinets: string[] }) => [b.name, b.isMain, b.cabinets])).toEqual([[own.name, true, []], ['Contract book', false, ['2799003']]]);
+    expect(withBook.accounts).toEqual(['2799003']);
+    const contractBook = withBook.books[1].id as string;
+    expect((await call('patch', '/labels/books/:id', { params: { id: contractBook }, body: { name: 'Contract book 2' } })).books[1].name).toBe('Contract book 2');
+    expect((await call('post', '/labels/books/:id/cabinets/:account/remove', { params: { id: contractBook, account: '2799003' } })).books[1].cabinets).toEqual([]);
+    expect((await call('post', '/labels/books/:id/cabinets', { params: { id: contractBook }, body: { account: '2799003' } })).books[1].cabinets).toEqual(['2799003']);
+    // a label of several books: a write names its book, a read may
+    const noBook = await R.post('/api/v1/settlements/cuts').set('X-Operator', OPERATOR).send({ labelId: own.id, name: 'Contract cut', cutDate: '2026-08-15' });
+    expect([noBook.status, noBook.body.error.code]).toEqual([400, 'book_required']);
+    const foreign = await R.get(`/api/v1/owners/payables?label=${zero.id}&book=${contractBook}`);
+    expect([foreign.status, foreign.body.error.code]).toEqual([400, 'book_not_of_label']);
+    expect((await R.get('/api/v1/owners/payables?book=nope')).status).toBe(404);
 
     // participations
     const part = await call('post', '/participations', {
@@ -837,7 +852,7 @@ const OPERATOR = 'contract-test';
     expect([noReason.status, noReason.body.error?.code]).toEqual([400, 'reason_required']);
     const relabelled = await call('patch', '/settlements/operations/:id', {
       params: { id: deduction.id },
-      body: { labelId: own.id, reason: 'paid by the other book' },
+      body: { labelId: own.id, bookId: contractBook, reason: 'paid by the other book' },
       labelId: own.id,
     });
     expect([relabelled.labelId, relabelled.labelSource, relabelled.fromLabelId, relabelled.kind]).toEqual([own.id, 'operator', zero.id, 'deduction']);

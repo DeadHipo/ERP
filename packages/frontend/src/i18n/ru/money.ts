@@ -122,6 +122,7 @@ export const money = {
         amount: 'К выплате нику',
         lines: {
           label: 'Лейбл: {label}',
+          book: 'Книга: {book}',
           owner: 'Получатель — ник {pseudonym}; юридическая сторона (владелец): {owner}',
           payable: 'К выплате: {amount} (будет отправлено {cents} центов)',
           formula: 'Остаток ника: заработано {earned} + зачисления {credits} − удержано {recouped} − реклама {ads} − выплачено {paid} = {position}',
@@ -216,7 +217,8 @@ export const money = {
     pay: 'Выплатить',
     waitingByReason: 'Ждёт по причинам',
     waitingEmpty: 'ничего не ждёт',
-    byLabel: 'По лейблам (книги)',
+    byLabel: 'По книгам',
+    bookPosition: 'Позиция',
     label: 'Лейбл',
     unmappedLabel: 'без лейбла',
     labelView: 'Лейбл',
@@ -309,6 +311,7 @@ export const money = {
     title: 'Выплатить владельцу',
     lines: {
       label: 'Лейбл: {label}',
+      book: 'Книга: {book}',
       payable: 'К выплате: {amount} (будет отправлено {cents} центов)',
       formula: 'Заработано {earned} − удержано {recouped} − выплачено {paid} + возвраты {returns} + зачисления {credits}',
       artist: '{pseudonym}: заработано {earned}, удержано {recouped}',
@@ -468,6 +471,7 @@ export const money = {
       excluded: 'Исключены ISRC: {isrcs}',
       document: 'Основание: {title}',
       label: 'Лейбл: {label}',
+      book: 'Книга: {book}',
       sameToday: 'Такая же операция уже есть с этой датой: будет создана вторая',
     },
     createToast: 'Операция записана: {meaning} {amount}',

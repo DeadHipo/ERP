@@ -50,6 +50,8 @@ export interface PayrollRow extends Money {
 export interface Payroll {
   calculatedAt: string;
   label: { id: string; name: string };
+  /** D-425: the book the payroll is of. */
+  book: { id: string; name: string };
   asOf: string | null;
   area: PayoutArea;
   rows: PayrollRow[];
@@ -115,21 +117,25 @@ export function payrollSheet(p: Payroll, sheet: PayrollSheet): { header: string[
 }
 
 /** The file name of a csv sheet: `payroll_<label>_<asOf|all>_<area>_<sheet>.csv`. */
-export const payrollFileName = (p: Payroll, sheet: PayrollSheet) => `payroll_${p.label.name}_${p.asOf ?? 'all'}_${p.area}_${sheet}.csv`;
+export const payrollFileName = (p: Payroll, sheet: PayrollSheet) => `payroll_${p.book.name}_${p.asOf ?? 'all'}_${p.area}_${sheet}.csv`;
 
 const sum = (xs: Decimal[]) => xs.reduce((s, x) => s.add(x), ZERO);
 
 export function payrollApi(ctx: FacadeContext) {
-  const { db, owners, settlements, audit, modules, opDocIds, gateOf, labelContext, assertOwnLabel } = ctx;
+  const { db, owners, settlements, audit, modules, opDocIds, gateOf, labelContext, assertOwnLabel, bookOfWrite } = ctx;
 
   const api = {
     /**
      * The payroll of the book of one own label (D-173 §1.4); `area` master by default (the button), `asOf` the cut.
      * A viewer of some labels (D-171): one of its labels, else 403 `label_forbidden`.
      */
-    async payroll(labelId: string | undefined, opts: { asOf?: string; area?: PayoutArea } = {}, viewer: Viewer = ALL_VIEWER): Promise<Payroll> {
-      if (!labelId) throw new ValidationError('The payroll is the book of one label (label=)', undefined, 'label_required');
+    async payroll(labelIdIn: string | undefined, opts: { asOf?: string; area?: PayoutArea; bookId?: string | undefined } = {}, viewer: Viewer = ALL_VIEWER): Promise<Payroll> {
+      // D-425: the payroll is of one book; a label with one book needs no `book`, with several `400 book_required`
+      const named = await bookOfWrite({ labelId: labelIdIn, bookId: opts.bookId });
+      if (!named) throw new ValidationError('The payroll is the book of one label (label=)', undefined, 'label_required');
+      const { labelId, bookId } = named;
       const label = await assertOwnLabel(labelId);
+      const book = label.books.find((b) => b.id === bookId) as { id: string; name: string };
       if (viewer.kind !== 'all') assertViewerHolds(viewer, labelId);
       const area = opts.area ?? 'master';
       const asOf = opts.asOf;
@@ -154,7 +160,7 @@ export function payrollApi(ctx: FacadeContext) {
       const opsOf = new Map<string, typeof ops>();
       for (const o of cut) if (o.ownerId) (opsOf.get(o.ownerId) ?? opsOf.set(o.ownerId, []).get(o.ownerId))?.push(o);
       const opById = new Map(ops.map((o) => [o.id, o]));
-      const view = { labelId };
+      const view = { labelId, bookId };
 
       // the contract under the label: its own label before «any label», then the newest approval
       const contractOf = new Map<string, Contract>();
@@ -207,8 +213,8 @@ export function payrollApi(ctx: FacadeContext) {
         // the pseudonym rows (master): its earned, recoupedFromMaster (by the artist of the income, FIX-10), the
         // unrecouped and forgiven of the positions it holds, its advertising
         const pseudonymRows: PayrollRow[] = [];
-        const adm = admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId, operations: ops.filter((x) => x.ownerId === o.id), canon: (x) => calc.artistIndex.get(x)?.id ?? x });
-        const otherLabel = (reason: string | null) => reason === 'payout_blocked' && b.blockingPayouts.every((id) => opById.get(id)?.labelId !== labelId);
+        const adm = admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId, bookId, operations: ops.filter((x) => x.ownerId === o.id), canon: (x) => calc.artistIndex.get(x)?.id ?? x });
+        const otherLabel = (reason: string | null) => reason === 'payout_blocked' && b.blockingPayouts.every((id) => opById.get(id)?.bookId !== bookId);
           for (const a of b.artists) {
             const m = zeroMoney();
             // the money columns of a pseudonym are its master (in the area «publishing» they stay 0: the publishing
@@ -258,7 +264,7 @@ export function payrollApi(ctx: FacadeContext) {
       }
 
       const buyouts: Payroll['buyouts'] = cut
-        .filter((o) => o.kind === 'buyout' && o.active && o.labelId === labelId && o.ownerId)
+        .filter((o) => o.kind === 'buyout' && o.active && o.bookId === bookId && o.ownerId)
         .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
         .map((o) => ({
           operationId: o.id,
@@ -273,9 +279,9 @@ export function payrollApi(ctx: FacadeContext) {
       // A = B + C + ours of the book of the label, by account and month, inside the cut (believe = master, b17 = publishing)
       const sources = area === 'master' ? ['believe'] : area === 'publishing' ? ['b17'] : ['believe', 'b17'];
       const control: Payroll['control'] = reconcile(full, asOf === undefined ? {} : { to: asOf })
-        .filter((r) => sources.includes(r.source) && r.byLabel[label.name])
+        .filter((r) => sources.includes(r.source) && r.byLabel[book.name])
         .map((r) => {
-          const x = r.byLabel[label.name] as NonNullable<(typeof r.byLabel)[string]>;
+          const x = r.byLabel[book.name] as NonNullable<(typeof r.byLabel)[string]>;
           return {
             source: r.source,
             account: r.account,
@@ -294,6 +300,7 @@ export function payrollApi(ctx: FacadeContext) {
       return {
         calculatedAt: new Date().toISOString(),
         label: { id: label.id, name: label.name },
+        book: { id: book.id, name: book.name },
         asOf: asOf ?? null,
         area,
         rows,
@@ -314,7 +321,7 @@ export function payrollApi(ctx: FacadeContext) {
     },
 
     /** One sheet of the payroll as a csv file (`csvText`): the same rows as the json. */
-    async payrollCsv(labelId: string | undefined, opts: { asOf?: string; area?: PayoutArea; sheet?: PayrollSheet } = {}, viewer: Viewer = ALL_VIEWER) {
+    async payrollCsv(labelId: string | undefined, opts: { asOf?: string; area?: PayoutArea; sheet?: PayrollSheet; bookId?: string | undefined } = {}, viewer: Viewer = ALL_VIEWER) {
       const p = await api.payroll(labelId, opts, viewer);
       const sheet = opts.sheet ?? 'payroll';
       const { header, rows } = payrollSheet(p, sheet);

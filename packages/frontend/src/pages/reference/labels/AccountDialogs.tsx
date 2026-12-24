@@ -16,12 +16,15 @@ const t = ru.reference.labels;
  */
 export function AddAccountDialog(props: {
   label: { id: string; name: string };
+  /** D-425: the book the account becomes a cabinet of (an upload into a book that is not the main one); none = the label's main book. */
+  book?: { id: string; name: string } | undefined;
   account?: string;
   onClose: () => void;
   onAdded?: () => void;
 }) {
   const [account, setAccount] = useState(props.account ?? '');
-  const run = useAction(() => api.labels.addAccount(props.label.id, { account: account.trim() }), {
+  const book = props.book;
+  const run = useAction(() => (book ? api.labels.addBookCabinet(book.id, { account: account.trim() }) : api.labels.addAccount(props.label.id, { account: account.trim() })), {
     invalidate: 'all',
     success: (l) => fmt(t.accountAdded, { account: account.trim(), label: l.name }),
   });
@@ -30,11 +33,11 @@ export function AddAccountDialog(props: {
     <FormDialog
       isOpen
       onOpenChange={(o) => (o ? null : props.onClose())}
-      title={register ? fmt(t.registerAccount, { account: props.account ?? '', label: props.label.name }) : t.addAccount}
+      title={register ? fmt(t.registerAccount, { account: props.account ?? '', label: book?.name ?? props.label.name }) : t.addAccount}
       subtitle={register ? t.registerHint : t.accountsHint}
       footer={
         <ActionButton
-          name="account-submit" op="POST /labels/:id/accounts"
+          name="account-submit" op={book ? 'POST /labels/books/:id/cabinets' : 'POST /labels/:id/accounts'}
           isPending={run.isPending}
           isDisabled={account.trim() === ''}
           reason={ru.actions.hints.fillFields}

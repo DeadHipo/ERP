@@ -375,6 +375,14 @@ export const labels = {
   /** Removes an account from an own label while no file of it is loaded (D-169; 409 `account_has_files`). */
   removeAccount: (labelId: string, account: string) =>
     call('POST', `/labels/${id(labelId)}/accounts/${id(account)}/remove`, { schema: R.labelSchema }),
+  /** A new book of a label (D-425): all the finances are kept per book; answers the label with its books. */
+  createBook: (labelId: string, body: z.input<typeof S.createBookBody>) => call('POST', `/labels/${id(labelId)}/books`, { body, schema: R.labelSchema }),
+  renameBook: (bookId: string, body: z.input<typeof S.renameBookBody>) => call('PATCH', `/labels/books/${id(bookId)}`, { body, schema: R.labelSchema }),
+  /** A cabinet of a book: a Believe account whose reports may be loaded into it. */
+  addBookCabinet: (bookId: string, body: z.input<typeof S.addAccountBody>) =>
+    call('POST', `/labels/books/${id(bookId)}/cabinets`, { body, schema: R.labelSchema }),
+  removeBookCabinet: (bookId: string, account: string) =>
+    call('POST', `/labels/books/${id(bookId)}/cabinets/${id(account)}/remove`, { schema: R.labelSchema }),
 };
 
 export const sources = {
@@ -385,8 +393,8 @@ export const sources = {
   facets: (query: z.input<typeof S.sourceFacetsQuery> = {}) =>
     call('GET', '/sources/lines/facets', { query, schema: R.sourceFacetsSchema }),
   /** Loaded under an own label (D-169): the account of the file name must be registered under it. */
-  uploadBelieve: (file: File, labelId: string) =>
-    call('POST', '/sources/believe', { query: uploadQuery(labelId), body: fileForm(file), schema: R.sourceFileSchema }),
+  uploadBelieve: (file: File, labelId: string, bookId = '') =>
+    call('POST', '/sources/believe', { query: { ...uploadQuery(labelId), ...(bookId ? { book: bookId } : {}) }, body: fileForm(file), schema: R.sourceFileSchema }),
 };
 
 /** Publishing v2 (D-182): the report summaries, no owner link. */
@@ -493,9 +501,9 @@ export const settlements = {
   forgive: (operationId: string, body: z.input<typeof S.forgiveBody>) =>
     call('POST', `/settlements/operations/${id(operationId)}/forgive`, { body, schema: R.operationSchema }),
   /** The operation import (D-173, P29): `dryRun` true = the preview (nothing written), false = the apply (all or nothing). */
-  importFile: (file: File, labelId: string, dryRun: boolean, documentId?: string) =>
+  importFile: (file: File, labelId: string, dryRun: boolean, documentId?: string, bookId = '') =>
     call('POST', '/settlements/operations/import', {
-      query: { label: labelId, dryRun: dryRun ? '1' : '0', ...(documentId ? { documentId } : {}) } satisfies z.input<typeof S.operationImportQuery>,
+      query: { label: labelId, ...(bookId ? { book: bookId } : {}), dryRun: dryRun ? '1' : '0', ...(documentId ? { documentId } : {}) } satisfies z.input<typeof S.operationImportQuery>,
       body: fileForm(file),
       schema: R.operationImportSchema,
     }),
@@ -518,7 +526,6 @@ export const settlements = {
     call('POST', `/settlements/payees/${id(payeeId)}/deactivate`, { body, schema: R.payeeSchema }),
   createHold: (body: z.input<typeof S.createHoldBody>) => call('POST', '/settlements/holds', { body, schema: R.holdSchema }),
   releaseHold: (holdId: string, body: z.input<typeof S.reasonBody>) => call('POST', `/settlements/holds/${id(holdId)}/release`, { body, schema: R.holdSchema }),
-  createAnswer: (body: z.input<typeof S.createAnswerBody>) => call('POST', '/settlements/answers', { body, schema: R.payoutAnswerSchema }),
   deactivateAnswer: (answerId: string, body: z.input<typeof S.reasonBody>) =>
     call('POST', `/settlements/answers/${id(answerId)}/deactivate`, { body, schema: R.payoutAnswerSchema }),
   /** The payout threshold of a contract (D-176). */

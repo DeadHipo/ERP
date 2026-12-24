@@ -25,6 +25,7 @@ export function adsRouter(facade: Facade) {
         ...(limit !== undefined ? { limit } : {}),
         ...(q.offset !== undefined ? { offset: q.offset } : {}),
         ...(q.label ? { labelId: q.label } : {}),
+        ...(q.book ? { bookId: q.book } : {}),
       }),
     );
   });

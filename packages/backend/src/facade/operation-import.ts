@@ -360,7 +360,7 @@ async function classify(raw: RawRow[], w: World, ctx: { defaultDocumentId: strin
 export function operationImportApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payoutsApi>, 'createOperation'>) {
   const { db, owners, settlements, assertOwnLabel, balanceWithFiles } = ctx;
 
-  async function worldOf(labelId: string): Promise<World> {
+  async function worldOf(labelId: string, bookId: string): Promise<World> {
     const [index, ownerList, resolveOwner, documents, operations] = await Promise.all([
       owners.artistIndex(),
       owners.listOwners(),
@@ -385,7 +385,7 @@ export function operationImportApi(ctx: FacadeContext, writes: Pick<ReturnType<t
       })),
       confirmedUnder: (ownerId) => owners.isOwnerConfirmedUnder(ownerId, labelId),
       writeoffAvailable: async (ownerId) => {
-        const { balance } = await balanceWithFiles(ownerId, {}, { labelId });
+        const { balance } = await balanceWithFiles(ownerId, {}, { labelId, bookId }); // D-425: the publishing of the book
         const pub = balance.total.byArea.publishing;
         return pub.earned.sub(pub.recouped).sub(balance.total.writtenOff);
       },
@@ -442,13 +442,15 @@ export function operationImportApi(ctx: FacadeContext, writes: Pick<ReturnType<t
      * while writing = 422 `import_invalid` with `details.line` and `details.cause`; nothing is written either way. The
      * ability is `pay` (the organization's administrator), so no viewer narrows it.
      */
-    async importOperations(input: { path: string; fileName: string; labelId: string | undefined; dryRun: boolean; documentId?: string | undefined }) {
-      if (!input.labelId) throw new ValidationError(LABEL_REQUIRED, undefined, 'label_required');
-      const label = await assertOwnLabel(input.labelId);
+    async importOperations(input: { path: string; fileName: string; labelId: string | undefined; bookId?: string | undefined; dryRun: boolean; documentId?: string | undefined }) {
+      // D-425: the rows go into one book (a label with one book needs none, with several `400 book_required`)
+      const book = await ctx.bookOfWrite(input);
+      if (!book) throw new ValidationError(LABEL_REQUIRED, undefined, 'label_required');
+      const label = await assertOwnLabel(book.labelId);
       const raw = await readOperationImportFile(input.path, input.fileName);
       const sha256 = await sha256Of(input.path);
       const meta = { labelId: label.id, fileName: input.fileName, sha256, dryRun: input.dryRun };
-      const run = async () => classify(raw, await worldOf(label.id), { defaultDocumentId: input.documentId ?? null });
+      const run = async () => classify(raw, await worldOf(label.id, book.bookId), { defaultDocumentId: input.documentId ?? null });
 
       if (input.dryRun) return answer(await db.snapshot(run), meta, null);
 
@@ -491,6 +493,7 @@ export function operationImportApi(ctx: FacadeContext, writes: Pick<ReturnType<t
               comment: r.cells.comment ? r.cells.comment : `Imported from ${input.fileName}, line ${r.line}`,
               migration: true,
               labelId: label.id,
+              bookId: book.bookId,
               externalRef: r.externalRef,
               channel: r.channel,
             });

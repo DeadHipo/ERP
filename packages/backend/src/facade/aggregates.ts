@@ -209,7 +209,7 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
      * `ownerBalance()` per owner. `from` / `to` / `basis` shape `waitingBreakdown` only (the totals are all-time).
      */
     async ownerPayables(
-      f: { from?: string; to?: string; basis?: 'report' | 'sales'; ids?: string; label?: string; asOf?: string; area?: PayoutArea } = {},
+      f: { from?: string; to?: string; basis?: 'report' | 'sales'; ids?: string; label?: string; book?: string; asOf?: string; area?: PayoutArea } = {},
     ) {
       // D-173: `asOf` cuts the inputs of every balance (one calculation, `as-of.ts`); `area` changes only the gate (FIX-7)
       const { asOf, area } = f;
@@ -217,8 +217,9 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
       // `ids` (the visible rows of P9, D-163): only these owners, from a calculation of the units of their reach;
       // under a label (D-168): the owners visible under it, each balance projected to the label's book
       const only = f.ids === undefined ? undefined : parseIdList(f.ids);
-      const lc = await labelContext(f.label);
-      const view = lc ? { labelId: lc.book.id } : undefined;
+      // D-425: `book` = the money of one book of the label (a book alone names its label)
+      const view = await ctx.viewOf(f.label, f.book);
+      const lc = await labelContext(view?.labelId);
       const { list, ops, admission } = await db.snapshot(async () => ({
         list: (await owners.listOwners()).filter((o) => (only === undefined || only.has(o.id)) && (!lc || lc.visible.ownerIds.has(o.id))),
         ops: await settlements.listOperations({}),
@@ -237,8 +238,8 @@ export function aggregatesApi(ctx: FacadeContext, lists: ReturnType<typeof split
       );
       const items = list.map((o) => {
         const b = ownerBalance(calc, o.id, opsOf.get(o.id) ?? [], period, index.get(o.id) ?? { units: [], publishing: [] }, view);
-        const payouts = (opsOf.get(o.id) ?? []).filter((x) => x.active && x.kind === 'payout' && (!view || x.labelId === view.labelId));
-        const adm = admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId: view?.labelId, operations: opsOf.get(o.id) ?? [], canon });
+        const payouts = (opsOf.get(o.id) ?? []).filter((x) => x.active && x.kind === 'payout' && (!view || (view.bookId ? x.bookId === view.bookId : x.labelId === view.labelId)));
+        const adm = admissionOf(admission.byOwner.get(o.id), { active: admission.active, thresholdCents: admission.thresholdOf(o.id), labelId: view?.labelId, bookId: view?.bookId, operations: opsOf.get(o.id) ?? [], canon });
         const lastOf = (xs: typeof payouts) => xs.reduce<string | null>((m, x) => (m === null || x.date > m ? x.date : m), null);
         return {
           ownerId: o.id,
