@@ -35,8 +35,9 @@ export interface Position {
   ownerId: string;
   artistId: string;
   /**
-   * Month of the operation date; only income with report month >= this month recoups it (advances: "after the date").
-   * null: no date restriction (deductions reduce what is payable from any income in scope).
+   * Month of the operation date; only income with report month >= this month recoups it (since D-423 only an
+   * advance with the scope `publishing`: "after the date").
+   * null: no date restriction (deductions and every other advance reduce what is payable from any income in scope).
    */
   month: string | null;
   amount: Decimal;

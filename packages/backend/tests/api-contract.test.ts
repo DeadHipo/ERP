@@ -884,7 +884,8 @@ const OPERATOR = 'contract-test';
       body: { kind: 'advance_basis', title: 'Advance', ownerId: owner.id, fileRef: 'dummy://adv.pdf', requiresApproval: false },
     });
     const advanceOp = await call('post', '/settlements/operations', {
-      body: { kind: 'advance', direction: 'out', amount: '5.00', artistId: a1.id, date: '2026-12-01', scope: { kind: 'any' }, documentId: advanceBasis.id, comment: 'advance', labelId: zero.id },
+      // D-423: an advance for publishing still waits for the income from its month on, so nothing recoups it here
+      body: { kind: 'advance', direction: 'out', amount: '5.00', artistId: a1.id, date: '2026-12-01', scope: { kind: 'publishing' }, documentId: advanceBasis.id, comment: 'advance', labelId: zero.id },
       labelId: zero.id,
     });
     await call('post', '/settlements/operations/:id/proof', { params: { id: advanceOp.id }, body: { fileRef: 'dummy://adv-proof.pdf' }, labelId: zero.id });

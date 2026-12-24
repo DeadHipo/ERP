@@ -1071,10 +1071,11 @@ describe('asOf and the areas of a book (D-173)', () => {
     await c.load('2026-05', [{ isrc: I(2), net: '20', label: 'Echo8' }], ACC2);
     await f.ingestB17(await writeB17('Q22026', [{ writer: 'OWNER, A', title: 'Song', payable: '40' }]), echo);
     const basis = await approvedDoc(f, 'advance_basis', a);
-    const late = await f.createOperation({ labelId: echo, direction: 'out', amount: '100', artistId: c.id('A'), date: '2026-05-10', scope: { kind: 'any' }, documentId: basis.id, comment: 'late advance' });
+    const late = await f.createOperation({ labelId: echo, direction: 'out', amount: '1000', artistId: c.id('A'), date: '2026-05-10', scope: { kind: 'any' }, documentId: basis.id, comment: 'late advance' });
     await f.attachPaymentProof(late.id, { fileRef: 'dummy://proof-late.pdf' });
     const adjBasis = await approvedDoc(f, 'adjustment_basis', a);
-    // the late advance cannot take all of the Echo8 income: 1 of its unrecouped part forgiven
+    // the late advance is above the whole Echo8 income (D-423: the earlier income recoups it too): 1 of its
+    // unrecouped part forgiven
     await f.forgiveAdvance(late.id, { amount: '1', date: '2026-05-15', documentId: adjBasis.id, comment: 'forgiven' });
     await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-7.5', artistId: c.id('A'), date: '2026-06-01', documentId: adjBasis.id, comment: 'adjustment', labelId: zero });
     await f.createOperation({ direction: 'out', amount: '3', artistId: c.id('A'), date: '2026-05-20', comment: 'paid outside', migration: true, labelId: zero });

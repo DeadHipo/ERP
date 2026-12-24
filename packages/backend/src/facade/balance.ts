@@ -725,7 +725,9 @@ export function ownerBalance(
           id: o.id,
           ownerId,
           artistId: calc.artistIndex.get(o.artistId as string)?.id ?? (o.artistId as string),
-          month: o.kind === 'advance' ? monthOf(o.date) : null,
+          // D-423: only an advance «for publishing» waits for the income from its month on; any other advance, like a
+          // deduction, is recouped from the income in its scope of any month
+          month: o.kind === 'advance' && o.scope?.kind === 'publishing' ? monthOf(o.date) : null,
           amount,
           scope: o.scope ?? { kind: 'any' },
           labelId: o.labelId,

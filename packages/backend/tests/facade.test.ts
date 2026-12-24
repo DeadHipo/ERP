@@ -342,6 +342,30 @@ describe('facade: publishing B17 (08)', () => {
   });
 
   // D-234: «unknown author → an owner waiting for documents» was the resolution of the old module (v2 links by the operator)
+  it('D-423: an advance is recouped from earlier income too; only an advance for publishing waits for its month', async () => {
+    const f = await newFacade();
+    const { a, a1 } = await world(f);
+    await f.modules.owners.addOwnerAlias(a.owner.id, 'OWNER, A');
+    const termsDoc = await approvedDoc(f, 'contract', a.owner.id);
+    await f.setPublishingTerms({ ownerId: a.owner.id, percent: '50', validFrom: '2020-01-01', documentId: termsDoc.id });
+    await loadJuly(f); // A1 earns 60, A2 earns 40 (master), report month 2026-07
+    await f.ingestB17(await writeB17('Q22026', [{ writer: 'OWNER, A', title: 'Song', payable: '400' }]), f.testLabels['0to8']); // author 200
+    const basis = await approvedDoc(f, 'advance_basis', a.owner.id);
+    // an advance given after the income: the master income of July recoups it
+    const late = await f.createOperation({ labelId: f.testLabels['0to8'], direction: 'out', amount: '1000', artistId: a1.id, date: '2026-11-15', scope: { kind: 'master' }, documentId: basis.id, comment: 'advance after the income' });
+    await f.attachPaymentProof(late.id, { fileRef: 'dummy://late.pdf' });
+    // an advance for publishing given after the statement: the earlier publishing does not recoup it
+    const pub = await f.createOperation({ labelId: f.testLabels['0to8'], direction: 'out', amount: '500', artistId: a1.id, date: '2026-11-15', scope: { kind: 'publishing' }, documentId: basis.id, comment: 'publishing advance after the statement' });
+    await f.attachPaymentProof(pub.id, { fileRef: 'dummy://pub.pdf' });
+    const b = await f.ownerBalance(a.owner.id);
+    const of = (id: string) => b.positions.find((p) => p.operationId === id);
+    expect(of(late.id)?.recouped.toFixed()).toBe('60');
+    expect(of(late.id)?.remaining.toFixed()).toBe('940');
+    expect(of(pub.id)?.recouped.toFixed()).toBe('0');
+    expect(of(pub.id)?.remaining.toFixed()).toBe('500');
+    expect(b.total.recouped.toFixed()).toBe('60');
+  });
+
   it('owner publishing recoups a publishing-only advance of any of its artists', async () => {
     const f = await newFacade();
     const { a, a1 } = await world(f);
