@@ -8,6 +8,9 @@ function eligible(p: Position, i: IncomeItem): boolean {
   if (i.ownerId !== p.ownerId || (p.month !== null && i.reportMonth < p.month)) return false;
   if (i.isrc && p.scope.excludeIsrcs?.includes(i.isrc)) return false;
   const k = p.scope.kind;
+  // A position of a book is recouped from the income of that book only, master and publishing (D-425): nothing nets
+  // between books. A position without a book (the old shape) keeps the rules below.
+  if ((p.bookId ?? null) !== null && (i.bookId ?? null) !== p.bookId) return false;
   if (i.stream === 'publishing') {
     // The owner's publishing recoups an advance of any of the owner's artists if the scope includes publishing.
     return k === 'any' || k === 'publishing' || k === 'master_publishing';

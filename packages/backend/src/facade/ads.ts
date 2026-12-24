@@ -50,6 +50,8 @@ export interface AdResult {
   /** The payer (D-169, R9): the record's own label, the book the expense charges. */
   ourLabelId: string;
   ourLabelName: string | null;
+  /** The book the expense charges (D-425): the record's book, a book of the payer. */
+  bookId: string | null;
   /**
    * The book of the ISRC's income at the month of the expense (the label of the files of its units, D-169); null when
    * the ISRC has no unit or its units sit in files without a label. Information only: decides no money.
@@ -182,6 +184,7 @@ export function allocateAd(ad: AdExpense, ctx: AdContext): AdResult {
     status,
     ourLabelId,
     ourLabelName: ctx.labelName(ourLabelId) ?? null,
+    bookId: ad.bookId || null,
     incomeBookLabelId,
     incomeBookLabelName: incomeBookLabelId ? (ctx.labelName(incomeBookLabelId) ?? null) : null,
     parts,
@@ -225,6 +228,7 @@ export function adPositionsByOwner(results: AdResult[]): Map<string, AdPosition[
         amount: p.recovered,
         scope: scopeOf(),
         labelId: r.ourLabelId,
+        bookId: r.bookId,
         adId: r.adId,
         isrc: r.isrc,
         adMonth: r.month,

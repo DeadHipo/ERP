@@ -58,6 +58,9 @@ export interface UnitResult {
   /** The book of the unit's money: the own label its file was loaded under (D-169); null = a file without a label ('?'). */
   bookLabelId: string | null;
   bookLabelName: string | null;
+  /** The book of the unit's money (D-425): the book its file was loaded into; null = a file without a label ('?'). */
+  bookId: string | null;
+  bookName: string | null;
   /** The sublabel of the label string and the rule in force at the report month (signals only, no amount). */
   /** What remains of the net after every allocation (the layer state, D-127). */
   labelShare: Decimal;
@@ -84,6 +87,8 @@ export interface PublishingResult {
   reason: CReason | null;
   /** The book of the line (D-169): the label of its statement; null = without a label ('?'). */
   labelId: string | null;
+  /** The book of the line (D-425): the book of its statement; null = without a label ('?'). */
+  bookId: string | null;
   /** D-280: the pseudonym of the owner the line lands on (from the publishing source); null = the owner's own position. */
   artistId: string | null;
 }
@@ -104,6 +109,10 @@ export interface Calculation {
   documentKind: (id: string | null | undefined) => string | undefined;
   /** The name of a label by id (the books of the balance are named, D-168). */
   labelName: (id: string) => string | undefined;
+  /** The name of a book, its label and the books of a label, the main one first (D-425). */
+  bookName: (id: string) => string | undefined;
+  labelOfBook: (id: string) => string | undefined;
+  booksOf: (labelId: string) => { id: string; name: string; isMain: boolean }[];
   /** Every own label (id, name). */
   ownLabels: { id: string; name: string }[];
   /** Every active advertising expense with who bears it (D-155, D-156). */
@@ -265,6 +274,8 @@ export async function calculate(
       ourLabelName: state.ourLabelName,
       bookLabelId: u.labelId,
       bookLabelName: u.labelId === null ? null : (labelIndex.labelName(u.labelId) ?? null),
+      bookId: u.bookId,
+      bookName: u.bookId === null ? null : (labelIndex.bookName(u.bookId) ?? null),
       labelShare: state.labelShare,
       labelShareCategory: state.labelShareCategory,
       ours: state.labelShareCategory === 'ours' ? state.labelShare : ZERO,
@@ -313,6 +324,7 @@ export async function calculate(
         category: p.category,
         reason: p.reason,
         labelId: l.labelId,
+        bookId: l.bookId ?? null,
         artistId: l.artistId ?? null,
       }));
     }),
@@ -382,6 +394,9 @@ export async function calculate(
     documentStatus,
     documentKind,
     labelName: (id) => labelIndex.labelName(id),
+    bookName: (id) => labelIndex.bookName(id),
+    labelOfBook: (id) => labelIndex.labelOfBook(id),
+    booksOf: (id) => labelIndex.booksOf(id),
     ownLabels: labelIndex.ownLabels(),
     ads,
     adPositions: adPositionsByOwner(ads),
@@ -462,14 +477,14 @@ export function reconcile(calc: Calculation, f: PeriodFilter = {}): Reconciliati
   };
   const bookOf = (it: CItem): string =>
     (it.unit
-      ? it.unit.bookLabelName
-      : it.pub && it.pub.labelId !== null
-        ? calc.labelName(it.pub.labelId)
+      ? it.unit.bookName
+      : it.pub && it.pub.bookId !== null
+        ? calc.bookName(it.pub.bookId)
         : undefined) ?? '?';
   for (const u of calc.units) {
     if (!unitInPeriod(u, f)) continue;
     const r = row('believe', u.account, (f.basis ?? 'report') === 'sales' ? u.salesMonth : u.reportingMonth);
-    const b = book(r, u.bookLabelName ?? '?');
+    const b = book(r, u.bookName ?? '?');
     r.A_received = r.A_received.add(u.net);
     b.A_received = b.A_received.add(u.net);
     for (const a of u.allocations) {
@@ -493,7 +508,7 @@ export function reconcile(calc: Calculation, f: PeriodFilter = {}): Reconciliati
   for (const p of calc.publishing) {
     if (!pubInPeriod(p, f)) continue;
     const r = row('b17', 'b17', p.reportMonth);
-    const b = book(r, (p.labelId === null ? undefined : calc.labelName(p.labelId)) ?? '?');
+    const b = book(r, (p.bookId === null ? undefined : calc.bookName(p.bookId)) ?? '?');
     r.A_received = r.A_received.add(p.payable);
     b.A_received = b.A_received.add(p.payable);
     if (p.ownerId && p.category === 'B') {

@@ -55,6 +55,7 @@ export function payoutGate(input: {
   if (a?.held) return deny('hold');
   if (input.blocking.length > 0) return deny('payout_blocked');
   if (a?.active && !a.hasPayee) return deny('no_payee');
-  if (a?.active && !a.hadPayout && !a.answeredCents.includes(amountCents)) return deny('needs_answer');
+  // D-425: the check «the first payout needs an answer» (`needs_answer`, D-176) is gone: a payout is made on a pseudonym
+  // and the owner is only the legal side; the code stays in the enum for the old rows and snapshots.
   return { allowed: true, reason: null, amountCents };
 }

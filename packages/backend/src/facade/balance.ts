@@ -20,6 +20,8 @@ import {
  */
 export interface ArtistLabelBook {
   labelId: string | null;
+  /** The book (D-425); null = without a label. */
+  bookId: string | null;
   earned: Decimal;
   waiting: Decimal;
   recouped: Decimal;
@@ -71,6 +73,8 @@ export interface PositionView {
   date: string;
   /** The label of the operation (D-168); null = without a label (recouped from any income). */
   labelId: string | null;
+  /** The book of the operation (D-425): recouped from the income of that book only. */
+  bookId: string | null;
 }
 
 /**
@@ -86,6 +90,8 @@ export interface AdChargeView {
   amount: Decimal;
   /** The label of record of the expense (D-168): the ISRC's line at the month, else the record's label; null = none. */
   labelId: string | null;
+  /** The book the expense charges (D-425). */
+  bookId: string | null;
 }
 
 /**
@@ -120,6 +126,8 @@ export type Area = 'master' | 'publishing';
  */
 export interface LabelBook {
   labelId: string | null;
+  /** The book (D-425): the entry is one book of that label; null = without a label. */
+  bookId: string | null;
   earned: Decimal;
   waiting: Decimal;
   recouped: Decimal;
@@ -151,9 +159,13 @@ export interface LabelBook {
   byArea: Record<Area, AreaBook>;
 }
 
-/** A balance restricted to one label (D-168): the same computation projected to that label's book. */
+/**
+ * A balance restricted to one label (D-168) or to one of its books (D-425): the same computation projected. The
+ * contract and the threshold are the label's; the money is the book's (with `bookId`), else of every book of the label.
+ */
 export interface BalanceView {
   labelId: string;
+  bookId?: string;
 }
 
 export interface OwnerBalance {
@@ -266,9 +278,16 @@ export function classifyOperation(
   return { counted: true };
 }
 
-/** The internal key of a label: its id, '' for «without a label». */
+/** The internal key of a book (D-425: the money is kept per book): its id, '' for «without a label». */
 const NONE = '';
-const keyOf = (labelId: string | null | undefined): string => labelId ?? NONE;
+const keyOf = (bookId: string | null | undefined): string => bookId ?? NONE;
+/** Whether a book key is inside a view: the named book, else any book of the view's label. */
+const viewHolds = (calc: Calculation, view: BalanceView | undefined) => (key: string) =>
+  !view || (view.bookId !== undefined ? key === view.bookId : key !== NONE && calc.labelOfBook(key) === view.labelId);
+/** The keys a view always shows, even empty: its book, else the books of its label. */
+const viewKeys = (calc: Calculation, view: BalanceView | undefined): string[] =>
+  !view ? [] : view.bookId !== undefined ? [view.bookId] : calc.booksOf(view.labelId).map((b) => b.id);
+const labelOfKey = (calc: Calculation, key: string): string | null => (key === NONE ? null : (calc.labelOfBook(key) ?? null));
 
 /** A map of accumulators by label key, created on demand. */
 class ByKey<T> {
@@ -484,7 +503,7 @@ const sumOver = <T>(items: T[], pick: (t: T) => Decimal) => items.reduce((s, t) 
 
 /** The name of a label key for the output ('?' = without a label); keys ordered by name, '?' last. */
 function namedKeys(calc: Calculation, keys: Iterable<string>): { key: string; name: string }[] {
-  const out = [...new Set(keys)].map((key) => ({ key, name: key === NONE ? '?' : (calc.labelName(key) ?? '?') }));
+  const out = [...new Set(keys)].map((key) => ({ key, name: key === NONE ? '?' : (calc.bookName(key) ?? '?') }));
   return out.sort((a, b) => (a.key === NONE ? 1 : b.key === NONE ? -1 : a.name.localeCompare(b.name) || a.key.localeCompare(b.key)));
 }
 
@@ -519,7 +538,8 @@ export function ownerBalance(
   const basis = f.basis ?? 'report';
   const confirmedAny = calc.confirmedOwners.has(ownerId);
   const confirmed = view ? calc.confirmedOwnersUnder(view.labelId).has(ownerId) : confirmedAny;
-  const inView = (key: string) => !view || key === view.labelId;
+  const inView = viewHolds(calc, view);
+  const forced = new Set(viewKeys(calc, view));
   const artistsOfOwner = new Map<string, { id: string; pseudonym: string }>();
   for (const [, a] of calc.artistIndex)
     if (a.ownerId === ownerId && !artistsOfOwner.has(a.id)) artistsOfOwner.set(a.id, { id: a.id, pseudonym: a.pseudonym });
@@ -553,7 +573,7 @@ export function ownerBalance(
   const itemInPeriod = new Set<string>();
 
   for (const u of index.units ?? calc.units) {
-    const key = keyOf(u.bookLabelId);
+    const key = keyOf(u.bookId);
     const mine = u.allocations.filter((a) => a.ownerId === ownerId);
     if (mine.length === 0) continue;
     const book = books.of(key);
@@ -589,6 +609,7 @@ export function ownerBalance(
             reportMonth: u.reportingMonth,
             amount: a.amount,
             labelId: u.bookLabelId,
+            bookId: u.bookId,
           };
           incomeById.set(id, item);
           income.push(item);
@@ -624,7 +645,7 @@ export function ownerBalance(
   const publishing: (OwnerBalance['publishing'][number] & { key: string })[] = [];
   (index.publishing ?? calc.publishing).forEach((p) => {
     if (p.ownerId !== ownerId) return;
-    const key = keyOf(p.labelId);
+    const key = keyOf(p.bookId);
     const book = books.of(key);
     const period = periods.of(key);
     const inP = pubInPeriod(p, f);
@@ -636,7 +657,8 @@ export function ownerBalance(
       const nick = p.artistId ? (calc.artistIndex.get(p.artistId)?.id ?? p.artistId) : null;
       const holder = nick ? artistOf(nick, key) : undefined;
       (holder ? holder.pos : pools.of(key)).publishing.earned = (holder ? holder.pos : pools.of(key)).publishing.earned.add(p.authorAmount);
-      const id = holder ? `p|${nick}|${p.reportMonth}` : `p|${p.reportMonth}`;
+      // the book is a suffix (D-425), as for master: a quarter of two books gives two items
+      const id = `${holder ? `p|${nick}|${p.reportMonth}` : `p|${p.reportMonth}`}${key === NONE ? '' : `|${key}`}`;
       const prev = incomeById.get(id);
       if (prev) prev.amount = prev.amount.add(p.authorAmount);
       else {
@@ -649,6 +671,7 @@ export function ownerBalance(
           reportMonth: p.reportMonth,
           amount: p.authorAmount,
           labelId: p.labelId,
+          bookId: p.bookId,
         };
         incomeById.set(id, item);
         income.push(item);
@@ -693,7 +716,7 @@ export function ownerBalance(
   const forgivenOf = new Map<string, { date: string; id: string; amount: Decimal }[]>();
   for (const o of ops) {
     const c = classifyOperation(o, calc.documentStatus);
-    const key = keyOf(o.labelId);
+    const key = keyOf(o.bookId);
     if (!c.counted) {
       if (o.active) pending.push({ operationId: o.id, why: c.why ?? 'pending', key });
       continue;
@@ -731,6 +754,7 @@ export function ownerBalance(
           amount,
           scope: o.scope ?? { kind: 'any' },
           labelId: o.labelId,
+          bookId: o.bookId,
         });
         break;
       case 'return': {
@@ -799,12 +823,13 @@ export function ownerBalance(
     role: ad.role,
     amount: ad.amount,
     labelId: ad.labelId,
+    bookId: ad.bookId ?? null,
   }));
   adViews.sort((a, b) => (a.month !== b.month ? (a.month < b.month ? 1 : -1) : a.adId.localeCompare(b.adId)));
   for (const a of adViews) {
-    books.of(keyOf(a.labelId)).adsCharged = books.of(keyOf(a.labelId)).adsCharged.add(a.amount);
-    addArea(books.of(keyOf(a.labelId)), 'master', 'adsCharged', a.amount);
-    const target = posOf(a.artistId, keyOf(a.labelId), 'master');
+    books.of(keyOf(a.bookId)).adsCharged = books.of(keyOf(a.bookId)).adsCharged.add(a.amount);
+    addArea(books.of(keyOf(a.bookId)), 'master', 'adsCharged', a.amount);
+    const target = posOf(a.artistId, keyOf(a.bookId), 'master');
     target.adsCharged = target.adsCharged.add(a.amount);
   }
 
@@ -816,7 +841,7 @@ export function ownerBalance(
     for (const c of r.consumed) {
       const item = incomeById.get(c.itemId) as IncomeItem;
       onConsumed?.(p, item, c.amount);
-      const key = keyOf(item.labelId);
+      const key = keyOf(item.bookId);
       const book = books.of(key);
       book.recouped = book.recouped.add(c.amount);
       addArea(book, item.stream, 'recouped', c.amount);
@@ -833,11 +858,11 @@ export function ownerBalance(
       const target = posOf(item.artistId, key, item.stream);
       target.recouped = target.recouped.add(c.amount);
     }
-    const holder = artistOf(p.artistId, keyOf(p.labelId));
+    const holder = artistOf(p.artistId, keyOf(p.bookId));
     if (holder) holder.unrecouped = holder.unrecouped.add(r.remaining);
     // the effective forgiveness (D-173) in the book of the position's label and of its holder
     if (!r.forgiven.isZero()) {
-      books.of(keyOf(p.labelId)).forgiven = books.of(keyOf(p.labelId)).forgiven.add(r.forgiven);
+      books.of(keyOf(p.bookId)).forgiven = books.of(keyOf(p.bookId)).forgiven.add(r.forgiven);
       if (holder) holder.forgiven = holder.forgiven.add(r.forgiven);
     }
     const op = ops.find((o) => o.id === r.positionId) as OperationView;
@@ -852,7 +877,8 @@ export function ownerBalance(
       scope: p.scope,
       date: op.date,
       labelId: p.labelId,
-      key: keyOf(p.labelId),
+      bookId: p.bookId ?? null,
+      key: keyOf(p.bookId),
     });
   }
 
@@ -891,13 +917,14 @@ export function ownerBalance(
   const ownerPositionOf = (key: string, area?: Area) => positionsOf(key, area).find((x) => x.id === OWNER_POSITION)?.position ?? ZERO;
 
   // The answer: every book, or the one of the view.
-  const named = namedKeys(calc, [...books.map.keys(), ...periods.map.keys(), ...(view ? [view.labelId] : [])]).filter((k) =>
+  const named = namedKeys(calc, [...books.map.keys(), ...periods.map.keys(), ...forced]).filter((k) =>
     inView(k.key),
   );
   const bookOf = (acc: BookAcc, labelId: string | null, key: string): LabelBook => {
     const payable = payableOf(acc);
     return {
       labelId,
+      bookId: key === NONE ? null : key,
       earned: acc.earned,
       waiting: acc.waiting,
       recouped: acc.recouped,
@@ -926,9 +953,9 @@ export function ownerBalance(
     );
   for (const { key, name } of named) {
     const acc = books.of(key);
-    const book = bookOf(acc, key === NONE ? null : key, key);
+    const book = bookOf(acc, labelOfKey(calc, key), key);
     // a key touched by nothing that counts (a position recouped in full, a pending operation) is not a book
-    if (isZero(book) && !(view && key === view.labelId)) continue;
+    if (isZero(book) && !forced.has(key)) continue;
     byLabel[name] = book;
     selectedBooks.push(acc);
     selectedPeriods.push(periods.of(key));
@@ -976,9 +1003,10 @@ export function ownerBalance(
       addPos(parts.publishing, acc.pos.publishing);
       const positionByArea = { master: positionOf(acc.pos.master), publishing: positionOf(acc.pos.publishing) };
       const position = positionByArea.master.add(positionByArea.publishing);
-      if ([acc.earned, acc.waiting, acc.recouped, acc.unrecouped, acc.recoupedFromMaster, acc.forgiven, position].every((x) => x.isZero()) && acc.tracks.size === 0 && !(view && key === view.labelId)) continue;
+      if ([acc.earned, acc.waiting, acc.recouped, acc.unrecouped, acc.recoupedFromMaster, acc.forgiven, position].every((x) => x.isZero()) && acc.tracks.size === 0 && !forced.has(key)) continue;
       row.byLabel[name] = {
-        labelId: key === NONE ? null : key,
+        labelId: labelOfKey(calc, key),
+        bookId: key === NONE ? null : key,
         earned: acc.earned,
         waiting: acc.waiting,
         recouped: acc.recouped,
@@ -1058,7 +1086,7 @@ export function ownerBalance(
     publishingRecouped: tot((b) => b.publishingRecouped),
     publishing: publishing.filter((p) => inView(p.key)).map(({ key: _k, ...p }) => p),
     positions: positionViews.filter((p) => inView(p.key)).map(({ key: _k, ...p }) => p),
-    ads: adViews.filter((a) => inView(keyOf(a.labelId))),
+    ads: adViews.filter((a) => inView(keyOf(a.bookId))),
     pendingOperations: pending.filter((p) => inView(p.key)).map(({ key: _k, ...p }) => p),
     blockingPayouts: ops // the same rule as the facade's payout gate: no proof, deferred, or proof not approved
       .filter(
@@ -1067,6 +1095,8 @@ export function ownerBalance(
           (BLOCKING_KINDS as readonly string[]).includes(o.kind) &&
           o.active &&
           !o.migration &&
+          // D-425: an unproved payout closes the payouts of its own book only
+          inView(keyOf(o.bookId)) &&
           (o.paymentProofId === null || o.deferred || calc.documentStatus(o.paymentProofId) !== 'approved'),
       )
       .map((o) => o.id),
@@ -1118,6 +1148,7 @@ export function artistUnitIndex(calc: Calculation): Map<string, UnitResult[]> {
 /** The money of one pseudonym under one label (D-168): the fields of `ArtistMoney.total` per label key. */
 export interface ArtistMoneyBook {
   labelId: string | null;
+  bookId: string | null;
   earned: Decimal;
   waiting: Decimal;
   recouped: Decimal;
@@ -1211,7 +1242,7 @@ export function artistBalance(
   const entry = calc.artistIndex.get(artistId);
   const id = entry?.id ?? artistId;
   const ownerId = entry?.ownerId ?? null;
-  const inView = (key: string) => !view || key === view.labelId;
+  const inView = viewHolds(calc, view);
   const owner = ownerId ? ownerBalance(calc, ownerId, ops, f, index.owner ?? {}, view) : null;
   const row = owner?.artists.find((a) => a.artistId === id);
 
@@ -1222,7 +1253,7 @@ export function artistBalance(
   const earnedBy = new ByKey(() => ({ earned: ZERO, waiting: ZERO }));
   const trackAgg = new Map<string, TrackAcc>();
   for (const u of index.units ?? calc.units) {
-    const key = keyOf(u.bookLabelId);
+    const key = keyOf(u.bookId);
     if (!inView(key)) continue;
     const mine = u.allocations.filter((a) => a.artistId === id);
     if (mine.length === 0) continue;
@@ -1256,7 +1287,7 @@ export function artistBalance(
   if (ownerId)
     for (const p of index.owner?.publishing ?? calc.publishing) {
       if (p.ownerId !== ownerId || !p.artistId || (calc.artistIndex.get(p.artistId)?.id ?? p.artistId) !== id) continue;
-      if (!inView(keyOf(p.labelId))) continue;
+      if (!inView(keyOf(p.bookId))) continue;
       const inP = pubInPeriod(p, f);
       if (p.category === 'B') {
         pub.earned = pub.earned.add(p.authorAmount);
@@ -1278,9 +1309,9 @@ export function artistBalance(
   const years = new Map<string, { count: number; amount: Decimal }>();
   for (const o of ops) {
     if (o.kind !== 'payout' || !o.artistId || (calc.artistIndex.get(o.artistId)?.id ?? o.artistId) !== id) continue;
-    if (!inView(keyOf(o.labelId))) continue;
+    if (!inView(keyOf(o.bookId))) continue;
     if (!classifyOperation(o, calc.documentStatus).counted) continue;
-    paidBy.of(keyOf(o.labelId)).paid = paidBy.of(keyOf(o.labelId)).paid.add(centsToDecimal(o.amountCents));
+    paidBy.of(keyOf(o.bookId)).paid = paidBy.of(keyOf(o.bookId)).paid.add(centsToDecimal(o.amountCents));
     const y = years.get(o.date.slice(0, 4)) ?? { count: 0, amount: ZERO };
     years.set(o.date.slice(0, 4), { count: y.count + 1, amount: y.amount.add(centsToDecimal(o.amountCents)) });
   }
@@ -1297,17 +1328,18 @@ export function artistBalance(
   };
   const ads = (owner?.ads ?? []).filter((a) => a.artistId === id);
   const adsBy = new ByKey(() => ({ adsCharged: ZERO }));
-  for (const a of ads) adsBy.of(keyOf(a.labelId)).adsCharged = adsBy.of(keyOf(a.labelId)).adsCharged.add(a.amount);
+  for (const a of ads) adsBy.of(keyOf(a.bookId)).adsCharged = adsBy.of(keyOf(a.bookId)).adsCharged.add(a.amount);
 
   const byLabel: ArtistMoney['byLabel'] = {};
   const rowBooks = row?.byLabel ?? {};
-  const rowKeyOf = new Map(Object.entries(rowBooks).map(([name, b]) => [keyOf(b.labelId), name]));
+  const rowKeyOf = new Map(Object.entries(rowBooks).map(([name, b]) => [keyOf(b.bookId), name]));
   const keys = namedKeys(calc, [...earnedBy.map.keys(), ...paidBy.map.keys(), ...adsBy.map.keys(), ...rowKeyOf.keys()]);
   const total: ArtistMoney['total'] = { earned: ZERO, waiting: ZERO, publishingEarned: pub.earned, publishingWaiting: pub.waiting, recouped: ZERO, unrecouped: ZERO, recoupedFromMaster: ZERO, adsCharged: ZERO, paid: ZERO, position: ZERO };
   for (const { key, name } of keys) {
     const rb = rowBooks[rowKeyOf.get(key) ?? ''];
     const b: ArtistMoneyBook = {
-      labelId: key === NONE ? null : key,
+      labelId: labelOfKey(calc, key),
+      bookId: key === NONE ? null : key,
       earned: earnedBy.of(key).earned,
       waiting: earnedBy.of(key).waiting,
       recouped: rb?.recouped ?? ZERO,

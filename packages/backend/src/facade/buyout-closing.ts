@@ -24,6 +24,9 @@ export interface BuyoutClosingBook {
   /** The book (own label) of the money; null = files without a label. */
   labelId: string | null;
   labelName: string | null;
+  /** The book of the money (D-425); null = files without a label. */
+  bookId: string | null;
+  bookName: string | null;
   /** The seller's confirmed row money on the bought ISRCs before the month of the buyout, in cents rounded half up. */
   recommended: string;
   /** The active closing of this seller and book, if any (its amount as the seller's gain, positive). */
@@ -79,6 +82,8 @@ export function buyoutClosingApi(ctx: FacadeContext, buyouts: BuyoutsService, wr
       const ops = await closingOps(dealId);
       const own = await labels.listLabels();
       const names = new Map(own.map((l) => [l.id, l.name]));
+      // D-425: a closing is of a seller in a book
+      const bookOf = new Map(own.flatMap((l) => l.books.map((b) => [b.id, b] as const)));
       const recommended = new Map<string, Map<string | null, Decimal>>();
       const allIsrcs = [...new Set([...sellers.values()].flatMap((s) => [...s.isrcs]))];
       if (allIsrcs.length > 0) {
@@ -92,7 +97,7 @@ export function buyoutClosingApi(ctx: FacadeContext, buyouts: BuyoutsService, wr
             const s = sellers.get(a.artistId);
             if (!s || !s.isrcs.has(u.isrc) || u.reportingMonth >= s.buyoutDate.slice(0, 7)) continue;
             const byBook = recommended.get(a.artistId) ?? new Map<string | null, Decimal>();
-            byBook.set(u.bookLabelId, (byBook.get(u.bookLabelId) ?? ZERO).add(a.amount));
+            byBook.set(u.bookId, (byBook.get(u.bookId) ?? ZERO).add(a.amount));
             recommended.set(a.artistId, byBook);
           }
         }
@@ -102,22 +107,25 @@ export function buyoutClosingApi(ctx: FacadeContext, buyouts: BuyoutsService, wr
         const s = sellers.get(artistId);
         const rec = recommended.get(artistId) ?? new Map<string | null, Decimal>();
         const mine = ops.filter((o) => o.artistId !== null && live(o.artistId) === artistId);
-        const books = new Set<string | null>([...rec.keys(), ...mine.map((o) => o.labelId)]);
+        const books = new Set<string | null>([...rec.keys(), ...mine.map((o) => o.bookId)]);
         // nothing earned and nothing closed yet: the buying label of the deal, else every own label (a closing may be
         // needed for a payout of the history without any income in the loaded reports)
-        if (books.size === 0) for (const l of deal.labelId ? [deal.labelId] : own.map((x) => x.id)) books.add(l);
+        if (books.size === 0) for (const l of own) if (!deal.labelId || deal.labelId === l.id) for (const b of l.books) books.add(b.id);
         return {
           artistId,
           pseudonym: index.get(artistId)?.pseudonym ?? '?',
           buyoutDate: s?.buyoutDate ?? null,
           boundMonth: s ? s.buyoutDate.slice(0, 7) : null,
           isrcCount: s?.isrcs.size ?? 0,
-          books: [...books].map((labelId) => {
-            const op = mine.find((o) => o.labelId === labelId);
+          books: [...books].map((bookId) => {
+            const op = mine.find((o) => o.bookId === bookId);
+            const labelId = bookId ? (bookOf.get(bookId)?.labelId ?? null) : null;
             return {
               labelId,
               labelName: labelId ? (names.get(labelId) ?? null) : null,
-              recommended: cents(rec.get(labelId) ?? ZERO).toFixed(2),
+              bookId,
+              bookName: bookId ? (bookOf.get(bookId)?.name ?? null) : null,
+              recommended: cents(rec.get(bookId) ?? ZERO).toFixed(2),
               closing: op
                 ? { operationId: op.id, amount: new Decimal(-op.amountCents).div(100).toFixed(2), date: op.date, comment: op.comment, createdAt: op.createdAt }
                 : null,
@@ -139,7 +147,7 @@ export function buyoutClosingApi(ctx: FacadeContext, buyouts: BuyoutsService, wr
      * ≥ 0; 0 removes it). The active closing of the pair is deactivated and the new one written in one transaction:
      * an adjustment of the amount negated, dated the seller's earliest buyout date, citing the deal's contract.
      */
-    async setBuyoutClosing(dealId: string, input: { artistId: string; labelId: string; amount: string; comment?: string | null | undefined }, operator: string) {
+    async setBuyoutClosing(dealId: string, input: { artistId: string; labelId?: string | undefined; bookId?: string | undefined; amount: string; comment?: string | null | undefined }, operator: string) {
       const amount = new Decimal(input.amount);
       if (amount.isNegative() || !amount.mul(100).isInteger())
         throw new ValidationError('The closing is a non-negative amount in whole cents', { amount: input.amount }, 'invalid_amount');
@@ -147,7 +155,10 @@ export function buyoutClosingApi(ctx: FacadeContext, buyouts: BuyoutsService, wr
         const { deal, live, sellers } = await sellersOf(dealId);
         if (deal.cancelledAt !== null) throw new ConflictError('The deal is cancelled', 'buyout_cancelled');
         const artistId = live(input.artistId);
-        const ops = (await closingOps(dealId)).filter((o) => o.artistId !== null && live(o.artistId) === artistId && o.labelId === input.labelId);
+        // D-425: the book of the closing (a label alone = its only book, else `400 book_required`)
+        const book = await ctx.bookOfWrite(input);
+        if (!book) throw new ValidationError('A closing is set in a book of a label (labelId or bookId)', undefined, 'label_required');
+        const ops = (await closingOps(dealId)).filter((o) => o.artistId !== null && live(o.artistId) === artistId && o.bookId === book.bookId);
         const s = sellers.get(artistId);
         if (!s && !(amount.isZero() && ops.length > 0))
           throw new RuleViolationError('The pseudonym sells nothing live in this deal', 'buyout_closing_seller', { artistId: input.artistId });
@@ -163,7 +174,8 @@ export function buyoutClosingApi(ctx: FacadeContext, buyouts: BuyoutsService, wr
           documentId: deal.documentId,
           date: s.buyoutDate,
           comment: input.comment?.trim() || `Закрыто выкупом: выплаченное за выкупленные треки до ${s.buyoutDate.slice(0, 7)}`,
-          labelId: input.labelId,
+          labelId: book.labelId,
+          bookId: book.bookId,
           externalRef: BUYOUT_CLOSING + dealId,
         });
       });

@@ -463,7 +463,7 @@ export function reportsApi(ctx: FacadeContext) {
     /** The owner balance from the units of the owner's reach (D-163, D-164); under a label its book (D-168). */
     async ownerBalance(
       ownerId: string,
-      f: PeriodFilter & { asOf?: string; area?: PayoutArea; cut?: string } = {},
+      f: PeriodFilter & { asOf?: string; area?: PayoutArea; cut?: string; /** D-425: one book of the label. */ book?: string } = {},
       labelId?: string,
       viewer: Viewer = ALL_VIEWER,
     ) {
@@ -473,8 +473,8 @@ export function reportsApi(ctx: FacadeContext) {
         await ctx.scopeOf(viewer).assertOwnerVisible(ownerId);
       }
       // D-173: `asOf` cuts the inputs, `area` decides the gate only
-      const { asOf, area, cut: cutId, ...period } = f;
-      if (cutId === undefined) return (await balanceWithFiles(ownerId, period, await ctx.viewOf(labelId), { asOf, area })).balance;
+      const { asOf, area, cut: cutId, book: bookId, ...period } = f;
+      if (cutId === undefined) return (await balanceWithFiles(ownerId, period, await ctx.viewOf(labelId, bookId), { asOf, area })).balance;
       // D-208: the balance at a cut: the book of the cut's label (a label of the view must be the same), never with asOf
       if (asOf !== undefined) throw new ValidationError('A balance is either at a cut or at the end of a month, not both', undefined, 'cut_with_as_of');
       const cut = await ctx.settlements.getCut(cutId);
@@ -483,7 +483,7 @@ export function reportsApi(ctx: FacadeContext) {
       if (labelId !== undefined && labelId !== cut.labelId)
         throw new ConflictError('The cut belongs to another label than the view', 'cut_label_mismatch', { cutLabelId: cut.labelId, labelId });
       const cuts = await ctx.settlements.listCuts({ labelId: cut.labelId });
-      return (await balanceWithFiles(ownerId, period, await ctx.viewOf(cut.labelId), { area, cut: { cut, cuts } })).balance;
+      return (await balanceWithFiles(ownerId, period, await ctx.viewOf(cut.labelId, cut.bookId), { area, cut: { cut, cuts } })).balance;
     },
 
     /** The reach of an owner (D-163): its pseudonyms and the ISRCs their money can come from. */

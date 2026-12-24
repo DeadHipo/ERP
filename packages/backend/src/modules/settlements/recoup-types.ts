@@ -28,6 +28,8 @@ export interface IncomeItem {
   amount: Decimal;
   /** The label of record of the income (D-168): the unit's own label; publishing has none. */
   labelId: string | null;
+  /** The book of the income (D-425): the book of its file; absent or null = without a book. */
+  bookId?: string | null;
 }
 
 export interface Position {
@@ -44,6 +46,8 @@ export interface Position {
   scope: Scope;
   /** The label of the position (D-168): recouped from the master income of that label only; null = any label. */
   labelId: string | null;
+  /** The book of the position (D-425): recouped from the income of that book only, publishing too; absent or null = any book. */
+  bookId?: string | null;
   /**
    * The counted forgivenesses of the position (D-173, `operation_ref` = the advance): the month of each date and its
    * amount, in the order (date, id). A forgiveness frees the income of the months from its date on; absent = none.

@@ -159,7 +159,7 @@ export function payoutsApi(ctx: FacadeContext) {
               { labelId: input.labelId },
             );
           }
-          const blocking = await blockingPayoutsOf(ownerId);
+          const blocking = await blockingPayoutsOf(ownerId, input.bookId);
           if (blocking.length > 0) {
             throw new RuleViolationError(
               'A previous payout has no approved payment proof yet: new payouts are blocked',
@@ -172,7 +172,7 @@ export function payoutsApi(ctx: FacadeContext) {
         }
         // a write-off takes at most the publishing the book still has (D-173 К6): earned − recouped from it − write-offs
         if (kind === 'writeoff' && ownerId) {
-          const { balance } = await balanceWithFiles(ownerId, {}, input.labelId ? { labelId: input.labelId } : undefined);
+          const { balance } = await balanceWithFiles(ownerId, {}, input.labelId ? { labelId: input.labelId, ...(input.bookId ? { bookId: input.bookId } : {}) } : undefined);
           const pub = balance.total.byArea.publishing;
           const available = pub.earned.sub(pub.recouped).sub(balance.total.writtenOff);
           if (cents.div(100).gt(available))
@@ -227,7 +227,7 @@ export function payoutsApi(ctx: FacadeContext) {
         if (!a.ownerId || (await owners.resolveOwnerId(a.ownerId)) !== id)
           throw new ValidationError('The pseudonym does not belong to this owner', undefined, 'artist_not_of_owner');
         const artistId = a.id;
-        const { balance, files: believeFiles } = await balanceWithFiles(id, {}, { labelId }, { area, artistId });
+        const { balance, files: believeFiles } = await balanceWithFiles(id, {}, { labelId, bookId }, { area, artistId });
         // One decision for the button and the screen (N19): the order owner_not_confirmed, no_contract_for_label,
         // payout_blocked, nothing_to_pay, below_threshold is the order of payoutGate().
         const gate = balance.payout;
@@ -296,6 +296,8 @@ export function payoutsApi(ctx: FacadeContext) {
           ownerId: id,
           labelId: label.id,
           labelName: label.name,
+          bookId,
+          bookName: label.books.find((b) => b.id === bookId)?.name ?? null,
           amountCents: cents,
           area,
           artistId,
@@ -318,10 +320,11 @@ export function payoutsApi(ctx: FacadeContext) {
           ads: balance.ads,
           // the files of the book that was paid (D-169): the Believe files and the B17 statements loaded under the label
           files: await (async () => {
-            const ofLabel = new Set((await sources.filesOfLabel(label.id)).map((f) => f.id));
+            // D-425: the files of the book that was paid
+            const ofBook = new Set((await sources.filesOfLabel(label.id)).filter((f) => f.bookId === bookId).map((f) => f.id));
             return {
-              believe: believeFiles.filter((f) => ofLabel.has(f.id)),
-              b17: (await publishing.activeStatements()).filter((s) => s.labelId === label.id),
+              believe: believeFiles.filter((f) => ofBook.has(f.id)),
+              b17: (await publishing.activeStatements()).filter((s) => s.bookId === bookId),
             };
           })(),
         };

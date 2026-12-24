@@ -41,6 +41,8 @@ export interface PublishingLineRow {
   workTitle: string;
   operationType: string | null;
   labelId: string | null;
+  /** The book of the file of the line (D-425); null = without a label. */
+  bookId?: string | null;
   payablePico: bigint;
   /** D-280: the pseudonym of the owner the line lands on (through the song's confirmed ISRCs); null = the owner's own position. */
   artistId: string | null;
@@ -61,6 +63,8 @@ export interface StatementView {
   totalPayable: string;
   warnings: string[];
   labelId: string | null;
+  /** The book the report was loaded into (D-425). */
+  bookId: string | null;
   replacedBy: string | null;
 }
 
@@ -206,7 +210,7 @@ export function pubV2Source(
         const own = songOwner.get(l.songId);
         const writerNorm = own === undefined ? l.songwriterId : `${SONG_WRITER_PREFIX}${l.songId}`;
         const linked = own ?? decided.get(l.songwriterId);
-        const base = { period: l.period, writerName: l.songwriter, workTitle: l.title, labelId: l.labelId };
+        const base = { period: l.period, writerName: l.songwriter, workTitle: l.title, labelId: l.labelId, bookId: l.bookId };
         const date = monthStart(quarterEndMonth(l.period));
         const version = splitsOf.get(l.songId)?.find((v) => v.validFrom <= date && (v.validTo === null || date < v.validTo));
         const source = songSourceOf({
@@ -323,6 +327,7 @@ export function pubV2Source(
     totalPayable: f.payable,
     warnings: f.difference && f.difference !== '0' ? [`the total the file names differs by ${f.difference}`] : [],
     labelId: f.labelId,
+    bookId: f.bookId,
     replacedBy: f.replacedBy,
   });
   const listStatements = async () => (await m.pubv2.listFiles()).map(statementOf);

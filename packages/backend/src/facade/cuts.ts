@@ -66,15 +66,15 @@ function inputsAt(w: World, cut: CutView | null) {
 }
 
 /** One owner's book of a label from those inputs: its positions (every pseudonym with the book, and the owner's own) and the book. */
-function ownerBookAt(inputs: ReturnType<typeof inputsAt>, owner: { id: string; name: string }, labelId: string) {
+function ownerBookAt(inputs: ReturnType<typeof inputsAt>, owner: { id: string; name: string }, labelId: string, bookId: string) {
   const { calc, index, opsOf } = inputs;
-  const b = ownerBalance(calc, owner.id, opsOf.get(owner.id) ?? [], {}, index.get(owner.id) ?? { units: [], publishing: [] }, { labelId });
+  const b = ownerBalance(calc, owner.id, opsOf.get(owner.id) ?? [], {}, index.get(owner.id) ?? { units: [], publishing: [] }, { labelId, bookId });
   const positions: CutPosition[] = [];
   for (const a of b.artists) {
-    const book = Object.values(a.byLabel).find((x) => x.labelId === labelId);
+    const book = Object.values(a.byLabel).find((x) => x.bookId === bookId);
     if (book) positions.push({ ownerId: owner.id, ownerName: owner.name, artistId: a.artistId, pseudonym: a.pseudonym, balance: book.position, settled: book.position.abs().lt(CENT) });
   }
-  const book = Object.values(b.byLabel).find((x) => x.labelId === labelId);
+  const book = Object.values(b.byLabel).find((x) => x.bookId === bookId);
   if (book) positions.push({ ownerId: owner.id, ownerName: owner.name, artistId: null, pseudonym: null, balance: book.ownerPosition, settled: book.ownerPosition.abs().lt(CENT) });
   return { positions, book };
 }
@@ -83,7 +83,7 @@ function ownerBookAt(inputs: ReturnType<typeof inputsAt>, owner: { id: string; n
 async function positionsAt(ctx: Ctx, w: World, cut: CutView, visible?: Set<string>): Promise<CutPosition[]> {
   const ownerIds = visible ?? (await ctx.labelContext(cut.labelId))?.visible.ownerIds;
   const inputs = inputsAt(w, cut);
-  const out = w.ownerList.filter((o) => ownerIds?.has(o.id)).flatMap((o) => ownerBookAt(inputs, o, cut.labelId).positions);
+  const out = w.ownerList.filter((o) => ownerIds?.has(o.id)).flatMap((o) => ownerBookAt(inputs, o, cut.labelId, cut.bookId).positions);
   return out.sort((x, y) => x.ownerName.localeCompare(y.ownerName) || (x.pseudonym ?? '').localeCompare(y.pseudonym ?? ''));
 }
 
@@ -174,7 +174,7 @@ export function cutsApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payou
       // the position is read inside the write transaction (one advisory lock): no write between the read and the rows
       return db.transaction(async () => {
         const w = await ownerWorld(ctx, ownerId);
-        const position = ownerBookAt(inputsAt(w, cut), owner, cut.labelId).positions.find((p) => p.artistId === (input.artistId ?? null));
+        const position = ownerBookAt(inputsAt(w, cut), owner, cut.labelId, cut.bookId).positions.find((p) => p.artistId === (input.artistId ?? null));
         const amount = (position?.balance ?? ZERO).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
         if (amount.isZero()) throw new ValidationError('Nothing to transfer: the position at the cut is zero', undefined, 'transfer_zero');
         return { atCut: await row(amount, true), after: await row(amount.neg(), false) };
@@ -194,14 +194,17 @@ export function cutsApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payou
       const owner = await owners.getOwner(ownerId);
       const cuts = await settlements.listCuts(labelId === undefined ? {} : { labelId });
       const w = cuts.length === 0 ? null : await ownerWorld(ctx, ownerId);
-      const labels = [...new Set(cuts.map((c) => c.labelId))];
+      // D-425: a cut is a state of one book; the sections go per book
+      const bookIds = [...new Set(cuts.map((c) => c.bookId))];
+      const labelOfBookId = new Map(cuts.map((c) => [c.bookId, c.labelId]));
       const now = w ? inputsAt(w, null) : null;
       const pick = (p: CutPosition) => ({ artistId: p.artistId, pseudonym: p.pseudonym, balance: p.balance, settled: p.settled });
       const out = [];
-      for (const L of labels) {
+      for (const B of bookIds) {
         if (!w || !now) break;
-        const nowBook = ownerBookAt(now, owner, L);
-        const states = cuts.filter((c) => c.labelId === L).map((cut) => ({ cut, ...ownerBookAt(inputsAt(w, cut), owner, L) }));
+        const L = labelOfBookId.get(B) as string;
+        const nowBook = ownerBookAt(now, owner, L, B);
+        const states = cuts.filter((c) => c.bookId === B).map((cut) => ({ cut, ...ownerBookAt(inputsAt(w, cut), owner, L, B) }));
         if ([nowBook, ...states].every(emptyBook)) continue; // the owner has nothing in this book
         let prev: Book | undefined;
         const sections = states.map(({ cut, positions, book }) => {
@@ -215,7 +218,7 @@ export function cutsApi(ctx: FacadeContext, writes: Pick<ReturnType<typeof payou
           prev = book;
           return section;
         });
-        out.push({ labelId: L, cuts: sections, after: { positions: nowBook.positions.map(pick), movement: movement(prev, nowBook.book) } });
+        out.push({ labelId: L, bookId: B, cuts: sections, after: { positions: nowBook.positions.map(pick), movement: movement(prev, nowBook.book) } });
       }
       return { ownerId, calculatedAt: new Date().toISOString(), labels: out };
     },

@@ -51,13 +51,16 @@ export function admissionOf(
     active: boolean;
     thresholdCents: number | null;
     labelId: string | undefined;
-    operations: Pick<OperationView, 'kind' | 'active' | 'labelId'>[];
+    /** D-425: the book of the view; a hold and an answer act in their own book (or in every book when they name none). */
+    bookId?: string | undefined;
+    operations: Pick<OperationView, 'kind' | 'active' | 'labelId' | 'bookId'>[];
     /** D-292: the surviving id of a pseudonym (a merge); without it the stored id. */
     canon?: (artistId: string) => string;
   },
 ): Admission {
-  const inBook = (labelId: string | null) => labelId === null || o.labelId === undefined || labelId === o.labelId;
-  const blocking = (rows?.holds ?? []).filter((h) => h.status === 'active' && h.blocks && inBook(h.labelId));
+  const inBook = (r: { labelId: string | null; bookId: string | null }) =>
+    r.labelId === null || (o.bookId !== undefined ? r.bookId === o.bookId : o.labelId === undefined || r.labelId === o.labelId);
+  const blocking = (rows?.holds ?? []).filter((h) => h.status === 'active' && h.blocks && inBook(h));
   return {
     active: o.active,
     thresholdCents: o.thresholdCents,
@@ -65,9 +68,9 @@ export function admissionOf(
     // D-292: a hold names its pseudonym; one without a pseudonym (before D-292) closes every pseudonym of the owner
     held: blocking.some((h) => h.artistId === null),
     heldArtistIds: [...new Set(blocking.flatMap((h) => (h.artistId === null ? [] : [o.canon ? o.canon(h.artistId) : h.artistId])))],
-    hadPayout: o.operations.some((op) => op.kind === 'payout' && op.active && (o.labelId === undefined || op.labelId === o.labelId)),
-    answeredCents: (rows?.answers ?? []).filter((a) => a.active && inBook(a.labelId)).map((a) => a.dueCents),
-    answeredByArtist: (rows?.answers ?? []).filter((a) => a.active && inBook(a.labelId)).map((a) => ({ artistId: o.canon ? o.canon(a.artistId) : a.artistId, dueCents: a.dueCents })),
+    hadPayout: o.operations.some((op) => op.kind === 'payout' && op.active && inBook(op)),
+    answeredCents: (rows?.answers ?? []).filter((a) => a.active && inBook(a)).map((a) => a.dueCents),
+    answeredByArtist: (rows?.answers ?? []).filter((a) => a.active && inBook(a)).map((a) => ({ artistId: o.canon ? o.canon(a.artistId) : a.artistId, dueCents: a.dueCents })),
   };
 }
 

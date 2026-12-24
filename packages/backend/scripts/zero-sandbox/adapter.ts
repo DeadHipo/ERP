@@ -956,7 +956,7 @@ export async function readSandbox(pool: pg.Pool, companyId: string, opts: ReadOp
           id: v.id, songId: v.song_id, songwriterId: v.songwriter_id, validFrom: v.valid_from, validTo: v.valid_to, source: 'manual', note: null, decidedBy: '', createdAt: v.created,
           rows: sharesOfSong.get(v.id) ?? [],
         })),
-        accruals: lineRows.map((l) => ({ labelId: l.label_id, period: l.period, songwriterId: l.songwriter_id, songwriter: l.name, songId: l.song_id, title: l.title, payablePico: BigInt(l.payable) })),
+        accruals: lineRows.map((l) => ({ labelId: l.label_id, bookId: l.label_id, period: l.period, songwriterId: l.songwriter_id, songwriter: l.name, songId: l.song_id, title: l.title, payablePico: BigInt(l.payable) })),
       };
     } else {
       // no table of publishing reports, links, terms or song splits in the schema (I-048, I-049)

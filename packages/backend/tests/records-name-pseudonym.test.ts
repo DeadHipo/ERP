@@ -120,7 +120,7 @@ describe('every financial record names its pseudonym (D-362)', () => {
     expect((await f.listAdmission({ ownerId: a.owner.id })).answers.map((x) => [x.artistId, x.pseudonym])).toEqual([[(two as { id: string }).id, 'Record Synth Two']]);
   });
 
-  it('an answer «pay» opens the first payout of its own pseudonym only', async () => {
+  it('the first payout of a pseudonym needs no answer «pay» (D-425); an answer still names its pseudonym', async () => {
     const f = await newFacade();
     const L = f.testLabels['0to8'] as string;
     const a = await confirmedOwner(f, 'Answer Owner Synth', ['Answer Synth One', 'Answer Synth Two']);
@@ -130,11 +130,11 @@ describe('every financial record names its pseudonym (D-362)', () => {
       await f.createOperation({ kind: 'adjustment', direction: 'in', amount: '-70.00', artistId, date: '2026-02-01', documentId: basis, comment: 'synthetic', labelId: L });
     // the admission is in use once the organization has a payee row
     await f.setPayee({ ownerId: a.owner.id, channel: 'other', basis: 'synthetic', validFrom: '2026-01-01', status: 'confirmed' });
-    expect((await f.artistBalance(one, {}, L)).payout).toMatchObject({ allowed: false, reason: 'needs_answer', amountCents: 7000 });
+    expect((await f.artistBalance(one, {}, L)).payout).toMatchObject({ allowed: true, reason: null, amountCents: 7000 });
     await f.createAnswer({ ownerId: a.owner.id, artistId: one, labelId: L, due: '70.00', decision: 'pay', why: 'synthetic', about: 'synthetic', answeredBy: 'synthetic' });
     expect((await f.artistBalance(one, {}, L)).payout).toMatchObject({ allowed: true, amountCents: 7000 });
-    // the same amount on the other pseudonym is not answered by it
-    expect((await f.artistBalance(two, {}, L)).payout).toMatchObject({ allowed: false, reason: 'needs_answer' });
-    await expect(f.createPayout(a.owner.id, { labelId: L, artistId: two })).rejects.toMatchObject({ code: 'needs_answer' });
+    // the other pseudonym is paid without an answer of its own
+    expect((await f.artistBalance(two, {}, L)).payout).toMatchObject({ allowed: true, reason: null });
+    expect((await f.createPayout(a.owner.id, { labelId: L, artistId: two })).artistId).toBe(two);
   });
 });

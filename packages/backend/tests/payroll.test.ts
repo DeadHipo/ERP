@@ -169,13 +169,13 @@ describe('the payroll of a label (D-173)', () => {
     expect(await readCsv(q.slice(1))).toEqual([['a', 'b'], ['x;"y"', '1.5']]);
   });
 
-  it('the gate: a payout blocked by another label shows no amount; below the threshold; a manager under its own label', async () => {
+  it('the gate: an unproved payout closes its own book only (D-425); below the threshold; a manager under its own label', async () => {
     const { c, f, zero, echo, a } = await world();
-    // a payout of A under Echo8 without proof blocks A everywhere; under 0to8 it shows no amount
+    // a payout of A under Echo8 without proof closes the book of Echo8 only: 0to8 still pays
     await c.load('2026-04', [{ isrc: I(1), net: '100' }], ACC2);
     const pay = await f.createPayout(a, { labelId: echo, area: 'all', artistId: c.id('A') });
     const totalA = (await f.payroll(zero, { area: 'all' })).rows.find((r) => r.ownerId === a && r.rowKind === 'total');
-    expect(totalA?.gate).toEqual({ allowed: false, reason: 'payout_blocked', amountCents: null, blockedByOtherLabel: true });
+    expect(totalA?.gate).toEqual({ allowed: true, reason: null, amountCents: 10334, blockedByOtherLabel: false });
     const underEcho = (await f.payroll(echo, { area: 'all' })).rows.find((r) => r.ownerId === a && r.rowKind === 'total');
     expect(underEcho?.gate?.blockedByOtherLabel).toBe(false);
     expect(underEcho?.gate?.amountCents).not.toBeNull();

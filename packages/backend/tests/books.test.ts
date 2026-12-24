@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { confirmedOwner, newFacade, writeBelieve } from './helpers/fixtures';
+import { approvedAppendix, approvedDoc, confirmedOwner, newFacade, writeBelieve } from './helpers/fixtures';
 
 // The book of a label (D-425): an entity of its own that every money record names. Synthetic names and ISRCs only.
 
@@ -76,5 +76,91 @@ describe('the book of a label (D-425)', () => {
     const b = await f.createCut({ bookId: f.testBooks['0to8'], name: 'Cut', cutDate: '2026-10-15' }, 'test'); // the same name in another book
     expect([a.bookId, b.bookId, a.labelId]).toEqual([second.id, f.testBooks['0to8'], zero]);
     await expect(f.createCut({ bookId: second.id, name: 'Cut', cutDate: '2026-11-15' }, 'test')).rejects.toMatchObject({ code: 'cut_name_taken' });
+  });
+});
+
+// The owner's case (24.12.2026): the catalog was sold; the reports after the sale go into a second book and are paid
+// at once, never set against the old minus of the main book.
+describe('the money of two books of one label (D-425)', () => {
+  const I = 'QZTST2609101';
+
+  async function vasya() {
+    const f = await newFacade();
+    const zero = f.testLabels['0to8'];
+    const main = f.testBooks['0to8'];
+    const { owner, artists } = await confirmedOwner(f, 'Vasya Owner Synthetic', ['Vasya']);
+    const artistId = artists[0]?.id as string;
+    const appendix = await approvedAppendix(f, owner.id);
+    await f.modules.owners.createTrack({ title: 'Vasya track', isrc: I, upc: UPC });
+    await f.createSplit({ isrc: I, validFrom: '2025-01-01', shares: [{ artistId, percent: '50', documentId: appendix.id }] });
+    const basis = (await approvedDoc(f, 'advance_basis', owner.id)).id;
+    // the old world: 200 earned in the main book against an advance of 1 000 → 800 still owed
+    await f.ingestBelieve(writeBelieve('2026-07', [{ isrc: I, upc: UPC, net: '400' }]), zero);
+    const advance = await f.createOperation({ kind: 'advance', direction: 'out', amount: '1000', artistId, date: '2026-01-10', scope: { kind: 'any' }, documentId: basis, comment: 'synthetic', labelId: zero, migration: true });
+    // the sale: a second book with the same cabinet; the November report goes into it
+    const fresh = await f.modules.labels.createBook({ labelId: zero, name: '0to8 new', cabinets: [ACC], createdBy: 'test' });
+    await f.ingestBelieve(writeBelieve('2026-11', [{ isrc: I, upc: UPC, net: '2000' }]), zero, fresh.id);
+    return { f, zero, main, fresh: fresh.id, owner, artistId, advance, basis };
+  }
+  const money = (b: { earned: { toFixed(): string }; recouped: { toFixed(): string }; payableShown: { toFixed(): string } }) => [b.earned.toFixed(), b.recouped.toFixed(), b.payableShown.toFixed()];
+
+  it('a new book starts at zero: its income is paid at once and never recoups the advance of the main book', async () => {
+    const { f, zero, main, fresh, owner, artistId, advance } = await vasya();
+    const all = await f.ownerBalance(owner.id, {}, zero);
+    expect(Object.keys(all.byLabel)).toEqual(['0to8', '0to8 new']);
+    expect(money(all.byLabel['0to8'] as never)).toEqual(['200', '200', '0']); // the advance took the whole old income
+    expect(money(all.byLabel['0to8 new'] as never)).toEqual(['1000', '0', '1000']); // nothing of it went to the old minus
+    expect([all.byLabel['0to8']?.bookId, all.byLabel['0to8 new']?.bookId, all.byLabel['0to8 new']?.labelId]).toEqual([main, fresh, zero]);
+    expect(all.positions).toMatchObject([{ operationId: advance.id, bookId: main }]);
+    expect(all.positions[0]?.remaining.toFixed()).toBe('800');
+    // the label as a whole: what is payable is Σ of the positive books, the minus of the old one is not subtracted
+    expect(all.total.payableShown.toFixed()).toBe('1000');
+    // each book alone
+    const oldBook = await f.ownerBalance(owner.id, { book: main });
+    const newBook = await f.ownerBalance(owner.id, { book: fresh });
+    expect([Object.keys(oldBook.byLabel), oldBook.total.payableShown.toFixed(), oldBook.payout.reason]).toEqual([['0to8'], '0', 'nothing_to_pay']);
+    expect([Object.keys(newBook.byLabel), newBook.total.payableShown.toFixed(), newBook.payout]).toEqual([['0to8 new'], '1000', { allowed: true, reason: null, amountCents: 100000 }]);
+    expect(newBook.positions).toEqual([]); // the advance is not a position of the new book
+
+    // Vasya is paid 1 000 in the new book; the next report brings 1 000 more: 2 000 − 1 000 paid = 1 000 to pay again
+    await expect(f.createPayout(owner.id, { labelId: zero, artistId })).rejects.toMatchObject({ code: 'book_required' });
+    const paid = await f.createPayout(owner.id, { bookId: fresh, artistId });
+    expect([paid.bookId, paid.labelId, paid.amountCents]).toEqual([fresh, zero, 100000]);
+    await f.attachPaymentProof(paid.id, { fileRef: 'dummy://proof.pdf' });
+    await f.ingestBelieve(writeBelieve('2026-12', [{ isrc: I, upc: UPC, net: '2000' }]), zero, fresh);
+    const after = await f.ownerBalance(owner.id, { book: fresh });
+    expect([after.total.earned.toFixed(), after.total.paid.toFixed(), after.total.payableShown.toFixed()]).toEqual(['2000', '1000', '1000']);
+    // the main book did not move
+    const still = await f.ownerBalance(owner.id, { book: main });
+    expect([still.total.earned.toFixed(), still.total.recouped.toFixed(), still.positions[0]?.remaining.toFixed()]).toEqual(['200', '200', '800']);
+  });
+
+  it('an unproved payout and a hold close their own book only; a return and a forgiveness stay in the book of their operation', async () => {
+    const { f, zero, main, fresh, owner, artistId, advance, basis } = await vasya();
+    const gate = async (bookId: string) => (await f.artistBalance(artistId, { book: bookId })).payout;
+    // forgive the old advance: the main book frees later income, the new book is untouched
+    const forgive = (await approvedDoc(f, 'adjustment_basis', owner.id)).id;
+    const forgiveness = await f.forgiveAdvance(advance.id, { amount: '800', date: '2026-08-01', documentId: forgive, comment: 'synthetic' });
+    expect(forgiveness.bookId).toBe(main);
+    await f.ingestBelieve(writeBelieve('2026-08', [{ isrc: I, upc: UPC, net: '100' }]), zero, main);
+    expect(await gate(main)).toEqual({ allowed: true, reason: null, amountCents: 5000 });
+    expect((await gate(fresh)).amountCents).toBe(100000);
+    // a payout of the new book without a proof: the new book waits, the main book pays
+    const paid = await f.createPayout(owner.id, { bookId: fresh, artistId });
+    expect((await gate(fresh)).reason).toBe('payout_blocked');
+    expect((await gate(main)).allowed).toBe(true);
+    await f.attachPaymentProof(paid.id, { fileRef: 'dummy://proof.pdf' });
+    expect((await gate(fresh)).reason).toBe('nothing_to_pay');
+    // a return of that payout goes back to the new book whatever is asked
+    const back = await f.returnPayout(paid.id, { fileRef: 'dummy://return.pdf', date: '2099-01-01', comment: 'synthetic' });
+    expect([back.bookId, back.labelId]).toEqual([fresh, zero]);
+    // a hold on the main book closes the main book only
+    await f.createHold({ ownerId: owner.id, artistId, bookId: main, kind: 'question', reason: 'synthetic' });
+    expect((await gate(main)).reason).toBe('hold');
+    expect((await gate(fresh)).allowed).toBe(true);
+    // an advance of the new book is recouped there, not from the main book
+    await f.createOperation({ kind: 'advance', direction: 'out', amount: '30', artistId, date: '2026-12-01', scope: { kind: 'any' }, documentId: basis, comment: 'synthetic', bookId: fresh, migration: true });
+    const b = await f.ownerBalance(owner.id, {}, zero);
+    expect([b.byLabel['0to8']?.recouped.toFixed(), b.byLabel['0to8 new']?.recouped.toFixed()]).toEqual(['200', '30']);
   });
 });

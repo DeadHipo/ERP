@@ -133,10 +133,11 @@ export function createFacadeContext(
    * Payouts of an owner that block new money going out: no payment proof, a deferred one, or a proof that is not
    * approved (counted only once approved). Migrated payouts never block.
    */
-  async function blockingPayoutsOf(ownerId: string) {
+  async function blockingPayoutsOf(ownerId: string, bookId?: string | null) {
     // the blocking kinds (D-173 FIX-5): payouts and advances, never a buyout; the same rule as the module's and the balance's
+    // D-425: an unproved payout closes the payouts of its own book only (`bookId`); without one, of every book
     const pending = (await settlements.listOperations({ ownerId })).filter(
-      (o) => (BLOCKING_KINDS as readonly string[]).includes(o.kind) && o.active && !o.migration,
+      (o) => (BLOCKING_KINDS as readonly string[]).includes(o.kind) && o.active && !o.migration && (!bookId || o.bookId === bookId),
     );
     const statuses = await owners.documentStatuses(
       pending.map((o) => o.paymentProofId).filter((x): x is string => !!x),
@@ -244,7 +245,14 @@ export function createFacadeContext(
   }
 
   /** The view of a balance under a label (D-168): the label must be an own label. */
-  async function viewOf(labelId: string | undefined): Promise<BalanceView | undefined> {
+  async function viewOf(labelId: string | undefined, bookId?: string): Promise<BalanceView | undefined> {
+    // D-425: a book alone names its label; a book of another label is `400 book_not_of_label`
+    if (bookId !== undefined) {
+      const b = await labels.getBook(bookId);
+      if (labelId !== undefined && labelId !== b.labelId)
+        throw new ValidationError('The book belongs to another label', { bookId: b.id, labelId: b.labelId }, 'book_not_of_label');
+      return { labelId: b.labelId, bookId: b.id };
+    }
     if (labelId === undefined) return undefined;
     await assertOwnLabel(labelId);
     return { labelId };
@@ -307,7 +315,7 @@ export function createFacadeContext(
       ownerBalance(calc, id, opsAt(operations), cutFilter(f, opts.asOf), {}, view),
     );
     // the payouts the owner had are those of the cut (`asOf`): a payout after it does not count
-    const admission = admissionOf(rows, { active, thresholdCents: thresholds.get(id) ?? null, labelId: view?.labelId, operations: opsAt(operations), canon: (a) => calc.artistIndex.get(a)?.id ?? a });
+    const admission = admissionOf(rows, { active, thresholdCents: thresholds.get(id) ?? null, labelId: view?.labelId, bookId: view?.bookId, operations: opsAt(operations), canon: (a) => calc.artistIndex.get(a)?.id ?? a });
     return {
       files: calc.believeFiles,
       balance: {
@@ -362,6 +370,7 @@ export function createFacadeContext(
               active: (await settlements.listPayees({})).length > 0,
               thresholdCents: contractThresholds(await owners.approvedContracts(), view?.labelId).get(ownerId) ?? null,
               labelId: view?.labelId,
+              bookId: view?.bookId,
               operations,
             },
           ),

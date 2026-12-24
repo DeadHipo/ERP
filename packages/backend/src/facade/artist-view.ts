@@ -210,13 +210,15 @@ export function artistViewApi(ctx: FacadeContext, splitsPart: ReturnType<typeof 
     },
 
     /** The money of one pseudonym from the units of its reach (D-165); under a label its book (D-168). */
-    async artistBalance(artistId: string, f: PeriodFilter = {}, labelId?: string, viewer: Viewer = ALL_VIEWER) {
+    async artistBalance(artistId: string, fIn: PeriodFilter & { book?: string } = {}, labelId?: string, viewer: Viewer = ALL_VIEWER) {
+      // D-425: `book` narrows the money to one book of the label
+      const { book: bookId, ...f } = fIn;
       // a viewer of some labels (D-171): a pseudonym visible under one of them, else 404
       if (viewer.kind !== 'all') {
         await owners.getArtist(artistId);
         await scopeOf(viewer).assertArtistVisible(artistId);
       }
-      return artistBalanceWithReach(artistId, f, await viewOf(labelId));
+      return artistBalanceWithReach(artistId, f, await viewOf(labelId, bookId));
     },
 
     /** The reach of a pseudonym (D-165): its ids and the ISRCs its money can come from. */

@@ -572,13 +572,15 @@ export function createSettlementsService(db: Db, org: OrgScope) {
      * Payouts and advances of an owner that are not confirmed by a payment proof yet (or deferred): they block new
      * payouts (`BLOCKING_KINDS`, D-173: a buyout never blocks).
      */
-    async blockingPayouts(ownerId: string): Promise<OperationView[]> {
+    async blockingPayouts(ownerId: string, bookId?: string | null): Promise<OperationView[]> {
       return (await repo.operationsOfOwner(ownerId))
         .filter(
           (o) =>
             BLOCKING_KINDS.includes(o.kind as (typeof BLOCKING_KINDS)[number]) &&
             o.deactivatedAt === null &&
             !o.migration &&
+            // D-425: an unproved payout closes the payouts of its own book only
+            (!bookId || o.bookId === bookId) &&
             (o.paymentProofId === null || o.deferred),
         )
         .map(view);
@@ -633,7 +635,7 @@ export function createSettlementsService(db: Db, org: OrgScope) {
       snapshot: unknown;
     }): Promise<OperationView> {
       return repo.transaction(async () => {
-        if ((await service.blockingPayouts(input.ownerId)).length > 0) {
+        if ((await service.blockingPayouts(input.ownerId, input.bookId)).length > 0) {
           throw new RuleViolationError(
             'A previous payout of this owner has no payment proof yet',
             'payout_blocked',

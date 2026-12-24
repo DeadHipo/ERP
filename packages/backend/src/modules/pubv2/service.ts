@@ -257,6 +257,7 @@ export function createPubV2Service(db: Db, org: OrgScope, storageDir: string) {
     async linesForCalculation() {
       return (await repo.linesForCalculation()).map((r) => ({
         labelId: r.label_id,
+        bookId: r.book_id,
         period: r.period,
         songwriterId: r.songwriter_id,
         songwriter: r.name,

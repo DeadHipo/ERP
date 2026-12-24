@@ -38,8 +38,9 @@ describe('the admission (D-176): the gate', () => {
     expect(payoutGate({ ...base, admission: { ...adm, held: true, hasPayee: false }, blocking: ['x'] }).reason).toBe('hold');
     expect(payoutGate({ ...base, admission: { ...adm, hasPayee: false }, blocking: ['x'] }).reason).toBe('payout_blocked');
     expect(payoutGate({ ...base, admission: { ...adm, hasPayee: false } }).reason).toBe('no_payee');
-    expect(payoutGate({ ...base, admission: { ...adm, hadPayout: false } }).reason).toBe('needs_answer');
-    expect(payoutGate({ ...base, admission: { ...adm, hadPayout: false, answeredCents: [4999] } }).reason).toBe('needs_answer');
+    // D-425: the first payout needs no answer «pay» any more, whatever the answers say
+    expect(payoutGate({ ...base, admission: { ...adm, hadPayout: false } }).allowed).toBe(true);
+    expect(payoutGate({ ...base, admission: { ...adm, hadPayout: false, answeredCents: [4999] } }).allowed).toBe(true);
     expect(payoutGate({ ...base, admission: { ...adm, hadPayout: false, answeredCents: [5000] } }).allowed).toBe(true);
     // an inactive admission (no payee row in the organization) keeps the old checks only
     expect(payoutGate({ ...base, admission: { ...adm, active: false, hasPayee: false, hadPayout: false } }).allowed).toBe(true);
@@ -57,11 +58,10 @@ describe('the admission (D-176): the gate', () => {
     expect((await f.ownerBalance(a, {}, zero)).payout).toEqual({ allowed: false, reason: 'no_payee', amountCents: 5000 });
     await expect(payOwner(f, a, { labelId: zero })).rejects.toMatchObject({ code: 'no_payee' });
     const pa = await f.setPayee({ ownerId: a, channel: 'tipalti', payeeRef: '103', basis: 'the owner\'s decision', validFrom: '2026-10-18', source: 'test:1' });
-    expect((await f.ownerBalance(a, {}, zero)).payout).toEqual({ allowed: false, reason: 'needs_answer', amountCents: 5000 });
-    await expect(payOwner(f, a, { labelId: zero })).rejects.toMatchObject({ code: 'needs_answer', details: { amountCents: 5000 } });
-    // an answer for another amount does not count; for the exact amount it does
+    // D-425: with a payee the first payout is open, no answer «pay» is asked; the answers are still recorded
+    expect((await f.ownerBalance(a, {}, zero)).payout).toEqual({ allowed: true, reason: null, amountCents: 5000 });
     await f.createAnswer({ ownerId: a, artistId: aa, due: '49.99', decision: 'pay', why: 'wrong amount', about: 'first payout', answeredBy: 'tester' });
-    expect((await f.ownerBalance(a, {}, zero)).payout.reason).toBe('needs_answer');
+    expect((await f.ownerBalance(a, {}, zero)).payout.reason).toBeNull();
     const ans = await f.createAnswer({ ownerId: a, artistId: aa, labelId: zero, due: '50', decision: 'pay', why: 'the history is regular', about: 'first payout', answeredBy: 'tester' });
     expect([ans.dueCents, ans.labelId, ans.active]).toEqual([5000, zero, true]);
     const bal = await f.ownerBalance(a, {}, zero);

@@ -810,10 +810,10 @@ const OPERATOR = 'contract-test';
 
     // settlements: the first payout of the owner needs an answer «pay» for its amount (D-176)
     const beforePayout = await call('get', '/owners/:id/balance', { params: { id: owner.id }, query: { label: zero.id, area: 'all' } });
-    expect(beforePayout.payout.reason).toBe('needs_answer');
+    expect(beforePayout.payout.reason).toBeNull(); // D-425: no answer «pay» is asked
     // D-362: the payout and its answer name the pseudonym; the amount is the position of that pseudonym
     const artistBefore = await call('get', '/artists/:id/balance', { params: { id: a1.id }, query: { label: zero.id } });
-    expect(artistBefore.payout.reason).toBe('needs_answer');
+    expect(artistBefore.payout.reason).toBeNull();
     await call('post', '/settlements/answers', { body: { ownerId: owner.id, artistId: a1.id, labelId: zero.id, due: centsText(artistBefore.payout.amountCents), decision: 'pay', why: 'contract', answeredBy: 'contract' } });
     const payout = await call('post', '/owners/:id/payouts', { params: { id: owner.id }, body: { labelId: zero.id, area: 'all', artistId: a1.id }, labelId: zero.id });
     expect(payout.labelId).toBe(zero.id);
