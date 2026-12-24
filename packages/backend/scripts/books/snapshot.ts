@@ -64,7 +64,12 @@ try {
   writeFileSync(join(dir, 'payables-all.json'), text(await f.ownerPayables({})));
   for (const l of labels) {
     writeFileSync(join(dir, `payables-${l.id}.json`), text(await f.ownerPayables({ label: l.id })));
-    writeFileSync(join(dir, `payroll-${l.id}.json`), text(await f.payroll(l.id)));
+    // the payroll is of one book (D-427): the main book keeps the label's file name, so the runs before the books compare
+    for (const b of l.books) {
+      writeFileSync(join(dir, b.isMain ? `payroll-${l.id}.json` : `payroll-${l.id}-book-${b.id}.json`), text(await f.payroll(l.id, { bookId: b.id })));
+      if (!b.isMain) writeFileSync(join(dir, `payables-${l.id}-book-${b.id}.json`), text(await f.ownerPayables({ label: l.id, book: b.id })));
+    }
+    if (l.books.length > 1) writeFileSync(join(dir, `payables-${l.id}-main.json`), text(await f.ownerPayables({ label: l.id, book: l.books.find((b) => b.isMain)?.id })));
     console.log(`label ${l.name}: payables, payroll`);
   }
 
